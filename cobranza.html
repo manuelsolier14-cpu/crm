@@ -78,6 +78,23 @@ a.zen{font-size:12px;font-weight:600;color:var(--mu)}
 @media(min-width:700px){.modal{align-items:center}}
 .top10 .num{width:26px;height:26px;border-radius:8px;background:var(--tx);color:#fff;font-weight:800;display:flex;align-items:center;justify-content:center;font-size:12px;flex:0 0 26px}
 select.cob{width:auto;padding:6px 10px;font-size:13px}
+.btn:active{transform:scale(.97)}
+.caso.st-contesto{background:#ECFDF3;border-color:#ABEFC6;border-left-color:#12B76A}
+.caso.st-no_contesta{background:#FEF3F2;border-color:#FECDCA;border-left-color:#F04438}
+.caso.st-promete{background:#FFFAEB;border-color:#FEDF89;border-left-color:#F79009}
+.tag.contesto{background:#D1FADF;color:#067647}.tag.no_contesta{background:#FEE4E2;color:#B42318}.tag.promete{background:#FEF0C7;color:#B54708}
+.clave{flex-direction:column;align-items:stretch;gap:6px}
+.clave .l1{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.clave .l2{font-size:15px}.clave .l2 b{font-size:19px;letter-spacing:.08em}
+.busq{max-width:1100px;margin:0 auto;padding:12px 16px 0;display:flex;flex-direction:column;gap:10px}
+.busq .in{display:flex;gap:8px}.busq input{font-size:15px}
+.res-t{font-weight:800;display:flex;justify-content:space-between;align-items:center}
+.ops{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.ops .btn{padding:14px 8px;font-size:14px;white-space:normal}
+.ops .btn.sel{outline:3px solid var(--tx);outline-offset:1px;font-weight:800}
+.ret{font-size:11.5px;font-weight:800;border-radius:99px;padding:3px 9px}
+.ret.si{background:#EFF4FF;color:#1849A9}.ret.no{background:#F2F4F7;color:#475467}
+.resumen{display:flex;gap:10px;flex-wrap:wrap;font-weight:700}
 </style>
 </head>
 <body>
@@ -100,6 +117,7 @@ select.cob{width:auto;padding:6px 10px;font-size:13px}
     <a class="btn sm" href="./" title="Volver al CRM">CRM</a>
     <button class="btn sm" id="salir">Salir</button>
   </header>
+  <div class="busq"><div class="in"><input id="q" type="search" inputmode="search" placeholder="🔎 Buscar cliente por celular, DNI, N° de pedido o código Zentro (de cualquier cobradora)" autocomplete="off"><button class="btn hidden" id="q-x" type="button">✕</button></div><div id="res" class="lista hidden"></div></div>
   <main id="main"></main>
 </section>
 
@@ -115,17 +133,39 @@ const $ = (s) => document.querySelector(s);
 const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const soles = (n) => 'S/ ' + Number(n || 0).toLocaleString('es-PE', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
 const NIVELES = {
-  top: { t: '⭐ Los 10 de hoy' },
-  sin_llamar: { t: '📵 Faltan llamadas', a: 'Clientes urgentes que todavía no tienen sus 2 llamadas de hoy' },
-  se_pierde: { t: '🚨 Se pierde hoy', a: 'Llamar primero, antes de las 9 am' },
-  cobrar_hoy: { t: '🔴 Cobrar hoy', a: 'Llamar en la mañana' },
-  preparar: { t: '🟠 Preparar', a: 'Mandar WhatsApp de aviso; llamar si no responde' },
-  rescate: { t: '⚫ Rescate', a: 'Pasar a la supervisora con una última oferta' },
-  automatico: { t: '🔵 Automático', a: 'Lo atiende el WhatsApp; no gastes llamadas aquí' },
-  cerrado: { t: '✅ Cobrados' },
+  se_pierde: { t: '🚨 Se pierde hoy' }, cobrar_hoy: { t: '🔴 Cobrar hoy' }, preparar: { t: '🟠 Preparar' },
+  rescate: { t: '✖ Rechazado' }, automatico: { t: '🔵 Automático' }, cerrado: { t: '✅ Cerrado' },
 };
-let llam = {}, seg = [], META_LL = 2;
+const TABS = {
+  top: { t: '⭐ Los 10 de hoy', a: 'Los más urgentes que todavía no gestionaste hoy' },
+  caliente: { t: '🔥 Calientes', a: 'Ya llegaron (o prometieron recoger hoy): van a recoger, ¡cóbralos primero!' },
+  tibio: { t: '🌤️ Tibios', a: 'Llevan algunos días en agencia: llamar en la mañana' },
+  frio: { t: '🧊 Muchos días', a: 'Llevan muchos días o la promesa venció: se devuelven si no recogen hoy' },
+  sin_llamar: { t: '📵 Faltan llamadas', a: 'Clientes urgentes que todavía no tienen sus 2 llamadas de hoy' },
+  contesto: { t: '✅ Contestó', a: 'Gestionados hoy: contestaron' },
+  no_contesta: { t: '📵 No contesta', a: 'Gestionados hoy: no contestaron (vuelve a llamar o manda WhatsApp)' },
+  promete: { t: '📅 Promete', a: 'Gestionados hoy: prometieron recoger' },
+  preparar: { t: '🟠 Preparar', a: 'Mandar WhatsApp de aviso; llamar si no responde' },
+  rescate: { t: '✖ Rechazados / retorno', a: 'Solo se manda a retorno (devolución) si el pedido tiene MÁS de 2 unidades' },
+  automatico: { t: '🔵 Automático', a: 'Lo atiende el WhatsApp; no gastes llamadas aquí' },
+  cerrado: { t: '💰 Cobrados y entregados hoy', a: 'Todo lo que se logró hoy' },
+};
+const ESTADOS = { contesto: '✅ Contestó hoy', no_contesta: '📵 No contesta hoy', promete: '📅 Promete' };
+let llam = {}, seg = [], META_LL = 2, marca = {}, extra = {};
 let yo = null, casos = [], avance = [], duelo = [], tab = 'top', filtroCob = '', canal = null;
+const hoyLima = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Lima' });
+const diaLima = (t) => t ? new Date(t).toLocaleDateString('en-CA', { timeZone: 'America/Lima' }) : '';
+const horaLima = (t) => t ? new Date(t).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Lima' }) : '';
+function unidades(x) {
+  if (x.unidades) return Number(x.unidades);
+  let n = 0; String(x.producto || '').replace(/(\d+)\s*x\s/gi, (m, d) => { n += +d; return m; }); return Math.max(1, n);
+}
+function estadoHoy(x) {
+  if (marca[x.id]) return marca[x.id];
+  if (!x.gestion_at && !x.ultima_gestion_at) return null;
+  if (diaLima(x.gestion_at || x.ultima_gestion_at) !== hoyLima()) return null;
+  return { contactado: 'contesto', no_contesta: 'no_contesta', promete: 'promete' }[x.etapa] || null;
+}
 
 function toast(t) { const el = $('#toast'); el.textContent = t; el.classList.remove('hidden'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.add('hidden'), 2600); }
 const correo = (u) => { u = String(u || '').trim().toLowerCase(); return u.includes('@') ? u : `${u}@${DOMINIO}`; };
@@ -149,7 +189,7 @@ async function iniciar() {
   $('#v-login').classList.add('hidden'); $('#v-app').classList.remove('hidden');
   $('#yo-nombre').textContent = p.nombre;
   $('#yo-rol').textContent = { admin: 'Administrador', supervisora: 'Supervisora', cobranza: 'Cobranza', despacho: 'Despacho' }[p.rol];
-  if (p.rol === 'despacho') return pintarDespacho();
+  if (p.rol === 'despacho') { document.querySelector('.busq').classList.add('hidden'); return pintarDespacho(); }
   if (esJefe()) {
     const { data: cobs } = await sb.from('perfiles').select('id,nombre').eq('rol', 'cobranza').eq('activo', true).order('nombre');
     $('#f-cob').innerHTML = '<option value="">Todo el equipo</option>' + (cobs || []).map((c) => `<option value="${c.id}">${esc(c.nombre)}</option>`).join('');
@@ -173,21 +213,41 @@ async function cargar() {
     sb.rpc('cobranza_seguimiento_hoy'),
   ]);
   llam = Object.fromEntries((l.data || []).map((x) => [x.caso_id, x])); seg = sg.data || [];
-  const hoy = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/Lima' })).toISOString().slice(0, 10);
-  const { data: cerr } = await sb.from('cobranza_prioridad').select('*').eq('nivel', 'cerrado').gte('cobrado_at', hoy + 'T05:00:00Z').order('cobrado_at', { ascending: false }).limit(200);
-  casos = [...(c.data || []), ...(cerr || [])]; avance = a.data || []; duelo = d.data || [];
+  const desde = hoyLima() + 'T05:00:00Z';
+  const { data: cerr } = await sb.from('cobranza_prioridad').select('*').eq('nivel', 'cerrado').or(`cobrado_at.gte.${desde},entregado_at.gte.${desde}`).limit(300);
+  const vistos = new Set();
+  casos = [...(c.data || []), ...(cerr || [])].filter((x) => !vistos.has(x.id) && vistos.add(x.id)); avance = a.data || []; duelo = d.data || [];
+  marca = {};
   pintar();
+  if ($('#q').value.trim()) buscar();
+}
+
+function grupos(mios) {
+  const hoy = hoyLima();
+  const abiertos = mios.filter((x) => x.nivel !== 'cerrado');
+  const libres = abiertos.filter((x) => !estadoHoy(x));
+  const porPuntaje = (a, b) => a.nivel_orden - b.nivel_orden || b.puntaje - a.puntaje;
+  const L = {};
+  L.caliente = libres.filter((x) => x.nivel === 'cobrar_hoy' && ((x.dias_en_agencia ?? 0) <= 1 || x.promesa_fecha === hoy)).sort((a, b) => b.puntaje - a.puntaje);
+  L.tibio = libres.filter((x) => x.nivel === 'cobrar_hoy' && !L.caliente.includes(x)).sort((a, b) => (a.dias_en_agencia ?? 0) - (b.dias_en_agencia ?? 0) || b.puntaje - a.puntaje);
+  L.frio = libres.filter((x) => x.nivel === 'se_pierde').sort((a, b) => (b.dias_en_agencia ?? 0) - (a.dias_en_agencia ?? 0) || b.puntaje - a.puntaje);
+  L.top = [...L.caliente, ...L.tibio, ...L.frio, ...libres.filter((x) => ['preparar', 'rescate'].includes(x.nivel))].sort(porPuntaje).slice(0, 10)
+    .sort((a, b) => orden3(a) - orden3(b) || b.puntaje - a.puntaje);
+  for (const k of ['contesto', 'no_contesta', 'promete']) L[k] = abiertos.filter((x) => estadoHoy(x) === k).sort(porPuntaje);
+  L.preparar = libres.filter((x) => x.nivel === 'preparar');
+  L.rescate = abiertos.filter((x) => x.nivel === 'rescate').sort((a, b) => unidades(b) - unidades(a) || b.saldo - a.saldo);
+  L.automatico = libres.filter((x) => x.nivel === 'automatico');
+  L.cerrado = mios.filter((x) => x.nivel === 'cerrado').sort((a, b) => String(b.cobrado_at || b.entregado_at).localeCompare(String(a.cobrado_at || a.entregado_at)));
+  const urgente = (x) => x.nivel === 'se_pierde' || x.nivel === 'cobrar_hoy';
+  const cumple = (x) => { const r = llam[x.id]; return r && (r.llamadas >= META_LL || r.contesto_hoy); };
+  L.sin_llamar = abiertos.filter((x) => urgente(x) && !cumple(x)).sort((a, b) => (llam[a.id]?.llamadas || 0) - (llam[b.id]?.llamadas || 0) || orden3(a) - orden3(b) || b.puntaje - a.puntaje);
+  function orden3(x) { return x.nivel === 'cobrar_hoy' && ((x.dias_en_agencia ?? 0) <= 1 || x.promesa_fecha === hoy) ? 0 : x.nivel === 'cobrar_hoy' ? 1 : x.nivel === 'se_pierde' ? 2 : 3; }
+  return { L, abiertos };
 }
 
 function pintar() {
   const mios = casos.filter((x) => !filtroCob || x.cobrador_id === filtroCob);
-  const abiertos = mios.filter((x) => x.nivel !== 'cerrado');
-  const llamables = abiertos.filter((x) => ['se_pierde', 'cobrar_hoy', 'preparar', 'rescate'].includes(x.nivel));
-  const listas = { top: llamables.slice().sort((a, b) => a.nivel_orden - b.nivel_orden || b.puntaje - a.puntaje).slice(0, 10) };
-  for (const k of Object.keys(NIVELES)) if (k !== 'top' && k !== 'sin_llamar') listas[k] = mios.filter((x) => x.nivel === k);
-  const urgente = (x) => x.nivel === 'se_pierde' || x.nivel === 'cobrar_hoy';
-  const cumple = (x) => { const r = llam[x.id]; return r && (r.llamadas >= META_LL || r.contesto_hoy); };
-  listas.sin_llamar = abiertos.filter((x) => urgente(x) && !cumple(x)).sort((a, b) => (llam[a.id]?.llamadas || 0) - (llam[b.id]?.llamadas || 0) || a.nivel_orden - b.nivel_orden || b.puntaje - a.puntaje);
+  const { L: listas, abiertos } = grupos(mios);
   const sg = seg.filter((x) => yo.rol === 'cobranza' ? x.cobrador_id === yo.id : (!filtroCob || x.cobrador_id === filtroCob));
   const sgs = (k) => sg.reduce((s, x) => s + Number(x[k] || 0), 0);
   const obl = sgs('obligatorios'), cum = sgs('cumplidos'), una = sgs('una_llamada'), sinll = sgs('sin_llamar'), lltot = sgs('llamadas_total');
@@ -197,9 +257,14 @@ function pintar() {
   const metaC = sum('meta_cobros') || 25, metaM = sum('meta_monto') || 3000, cob = sum('cobrados_hoy'), mon = sum('monto_hoy');
   const enRiesgo = abiertos.filter((x) => x.nivel === 'se_pierde' || x.nivel === 'cobrar_hoy').reduce((s, x) => s + Number(x.saldo || 0), 0);
   const lider = duelo.length > 1 && Number(duelo[0].monto_hoy) > Number(duelo[1].monto_hoy) ? duelo[0].nombre : null;
+  // VS logrado vs rechazados
+  const S = (arr, k = 'saldo') => arr.reduce((s, x) => s + Number(x[k] || 0), 0);
+  const logrado = listas.cerrado, rech = listas.rescate, hoy = hoyLima();
+  const rechHoy = rech.filter((x) => diaLima(x.gestion_at || x.ultima_gestion_at) === hoy);
+  const ret = rech.filter((x) => unidades(x) > 2), noRet = rech.filter((x) => unidades(x) <= 2);
   $('#main').innerHTML = `
   <div class="grid">
-    <div class="card kpi riesgo"><div class="l">Plata en riesgo</div><div class="n">${soles(enRiesgo)}</div><div style="font-size:12.5px;opacity:.9">Se devuelve si no se recoge: ${listas.se_pierde.length} se pierden hoy · ${listas.cobrar_hoy.length} por cobrar hoy</div></div>
+    <div class="card kpi riesgo"><div class="l">Plata en riesgo</div><div class="n">${soles(enRiesgo)}</div><div style="font-size:12.5px;opacity:.9">🔥 ${listas.caliente.length} calientes · 🌤️ ${listas.tibio.length} tibios · 🧊 ${listas.frio.length} con muchos días</div></div>
     <div class="card kpi"><div class="l">Cobros de hoy</div><div class="n">${cob} <span class="muted" style="font-size:15px">/ ${metaC}</span></div><div class="bar"><i style="width:${Math.min(100, cob / metaC * 100)}%"></i></div></div>
     <div class="card kpi"><div class="l">Soles cobrados hoy</div><div class="n">${soles(mon)} <span class="muted" style="font-size:15px">/ ${soles(metaM)}</span></div><div class="bar"><i style="width:${Math.min(100, mon / metaM * 100)}%"></i></div></div>
     <div class="card kpi"><div class="l">Seguimiento de hoy · ${META_LL} llamadas por cliente</div>
@@ -209,56 +274,100 @@ function pintar() {
       ${esJefe() && !filtroCob ? sg.map((x) => `<div class="muted" style="font-size:12px">${esc(x.nombre)}: ${x.cumplidos}/${x.obligatorios} al día · ${x.sin_llamar} sin llamar · ${x.llamadas_total} llamadas</div>`).join('') : ''}</div>
     <div class="card"><div class="kpi"><div class="l" style="margin-bottom:8px">Duelo de hoy</div></div>
       <div class="duelo">${duelo.slice(0, 2).map((d, i) => `${i ? '<div class="vs">VS</div>' : ''}<div class="lado ${lider === d.nombre ? 'gana' : ''}"><div style="font-weight:800">${lider === d.nombre ? '👑 ' : ''}${esc(d.nombre)}</div><div style="font-size:18px;font-weight:800">${soles(d.monto_hoy)}</div><div class="muted" style="font-size:12px">${d.cobrados_hoy} cobros · semana ${soles(d.monto_semana)}</div></div>`).join('') || '<div class="muted">Aún sin cobradores</div>'}</div></div>
+    <div class="card"><div class="kpi"><div class="l" style="margin-bottom:8px">Logrado hoy VS rechazados</div></div>
+      <div class="duelo"><div class="lado gana" data-ir="cerrado" style="cursor:pointer"><div style="font-weight:800">💰 Cobrados / entregados</div><div style="font-size:18px;font-weight:800;color:#067647">${soles(S(logrado))}</div><div class="muted" style="font-size:12px">${logrado.length} pedidos hoy</div></div>
+      <div class="vs">VS</div>
+      <div class="lado" data-ir="rescate" style="cursor:pointer;background:#FEF3F2"><div style="font-weight:800">✖ Rechazados</div><div style="font-size:18px;font-weight:800;color:#B42318">${soles(S(rech, 'total'))}</div><div class="muted" style="font-size:12px">${rech.length} pedidos · ${rechHoy.length} hoy</div></div></div>
+      <div style="font-size:12.5px;margin-top:8px"><span class="ret si">🔁 A retorno (más de 2 uds): ${ret.length} · ${soles(S(ret, 'total'))}</span> <span class="ret no">⛔ No retornar (2 uds o menos): ${noRet.length} · ${soles(S(noRet, 'total'))}</span></div></div>
   </div>
-  <div class="tabs">${Object.entries(NIVELES).map(([k, v]) => `<button data-tab="${k}" class="${tab === k ? 'on' : ''}">${v.t}<span class="c">${listas[k].length}</span></button>`).join('')}</div>
-  ${NIVELES[tab].a ? `<div class="muted" style="font-weight:600;margin-top:-6px">👉 ${NIVELES[tab].a}</div>` : ''}
+  <div class="tabs">${Object.entries(TABS).map(([k, v]) => `<button type="button" data-tab="${k}" class="${tab === k ? 'on' : ''}">${v.t}<span class="c">${listas[k].length}</span></button>`).join('')}</div>
+  ${TABS[tab].a ? `<div class="muted" style="font-weight:600;margin-top:-6px">👉 ${TABS[tab].a}</div>` : ''}
+  ${tab === 'cerrado' && listas.cerrado.length ? `<div class="card resumen"><span>💰 ${listas.cerrado.filter((x) => x.cobrado_at && diaLima(x.cobrado_at) === hoy).length} cobrados</span><span>📦 ${listas.cerrado.filter((x) => x.entregado_at && diaLima(x.entregado_at) === hoy).length} entregados</span><span style="color:#067647">Total ${soles(S(listas.cerrado))}</span></div>` : ''}
+  ${tab === 'rescate' && rech.length ? `<div class="card resumen"><span class="ret si">🔁 Mandar a retorno: ${ret.length} pedidos · ${soles(S(ret, 'total'))}</span><span class="ret no">⛔ No retornar: ${noRet.length} pedidos · se pierden ${soles(S(noRet, 'total'))}</span></div>` : ''}
   <div class="lista ${tab === 'top' ? 'top10' : ''}">${listas[tab].map((x, i) => tarjeta(x, tab === 'top' ? i + 1 : 0)).join('') || `<div class="card vacio">${tab === 'top' ? '¡Nada urgente! Revisa "Preparar" para adelantarte.' : tab === 'sin_llamar' ? '🎉 ¡Todos los clientes urgentes tienen su seguimiento de hoy!' : 'No hay clientes aquí.'}</div>`}</div>`;
   document.querySelectorAll('[data-tab]').forEach((b) => b.onclick = () => { tab = b.dataset.tab; pintar(); });
+  document.querySelectorAll('[data-ir]').forEach((b) => b.onclick = () => { tab = b.dataset.ir; pintar(); document.querySelector('.tabs').scrollIntoView({ block: 'start', behavior: 'smooth' }); });
+}
+
+/* ===== Buscador libre (cualquier cobradora) ===== */
+$('#q').addEventListener('input', () => { $('#q-x').classList.toggle('hidden', !$('#q').value); clearTimeout(buscar.t); buscar.t = setTimeout(buscar, 350); });
+$('#q').addEventListener('keydown', (e) => { if (e.key === 'Enter') { clearTimeout(buscar.t); buscar(); } });
+$('#q-x').onclick = () => { $('#q').value = ''; $('#q-x').classList.add('hidden'); $('#res').classList.add('hidden'); $('#res').innerHTML = ''; extra = {}; };
+async function buscar() {
+  const q = $('#q').value.trim(), box = $('#res');
+  if (q.length < 3) { box.classList.add('hidden'); box.innerHTML = ''; return; }
+  let filas = null;
+  const { data, error } = await sb.rpc('cobranza_buscar', { q });
+  if (!error) filas = data || [];
+  else { // respaldo: busca en lo que ya está cargado
+    const d = q.replace(/\D/g, ''), t = q.toLowerCase();
+    filas = casos.filter((x) => (d.length >= 4 && (String(x.celular || '').replace(/\D/g, '').includes(d.slice(-9)) || String(x.dni || '').includes(d) || String(x.numero) === d)) || String(x.zentro_id || '').toLowerCase() === t || String(x.codigo_envio || '').toLowerCase() === t || (d.length < 4 && String(x.cliente || '').toLowerCase().includes(t)));
+  }
+  if ($('#q').value.trim() !== q) return;
+  extra = Object.fromEntries(filas.map((x) => [x.id, x]));
+  box.innerHTML = `<div class="res-t"><span>🔎 ${filas.length} resultado(s) para “${esc(q)}”</span><button class="btn sm" type="button" onclick="document.getElementById('q-x').click()">Cerrar búsqueda</button></div>`
+    + (filas.map((x) => tarjeta(x, 0, true)).join('') || '<div class="card vacio">No encontré ese cliente. Prueba con el celular, DNI, N° de pedido o código Zentro.</div>');
+  box.classList.remove('hidden');
 }
 
 function tel(x) { const d = String(x.celular || '').replace(/\D/g, ''); return d ? (d.length === 9 ? '51' + d : d) : ''; }
-function mensajeWA(x) {
-  const nom = (x.cliente || '').split(' ')[0] || '';
-  const ag = x.agencia_nombre ? `${x.courier || 'Shalom'} ${x.agencia_nombre}` : (x.courier || 'la agencia');
-  const base = x.estado_envio === 'en_agencia'
-    ? `Hola ${nom} 👋, te saluda Unbox Nutrition. Tu pedido N° ${x.numero} ya llegó a la agencia ${ag} y está listo para que lo recojas con tu DNI.`
-    : `Hola ${nom} 👋, te saluda Unbox Nutrition. Tu pedido N° ${x.numero} está en camino a la agencia ${ag}. Te avisamos apenas llegue.`;
-  return `${base}${x.clave_recojo ? ` Tu clave de recojo es: ${x.clave_recojo}.` : ''} Saldo a pagar al recoger: ${soles(x.saldo)}. ¿A qué hora podrías pasar? 🙌`;
-}
-function tarjeta(x, n) {
-  const t = tel(x), cerrado = x.nivel === 'cerrado';
+function tarjeta(x, n, busq) {
+  const t = tel(x), cerrado = x.nivel === 'cerrado', st = cerrado ? null : estadoHoy(x);
   const dias = x.dias_en_agencia != null && x.estado_envio === 'en_agencia' ? `${x.dias_en_agencia} d en agencia` : (x.estado_envio === 'en_camino' ? 'En camino' : '');
-  return `<div class="card caso ${x.nivel}" data-id="${x.id}">
+  const uds = unidades(x);
+  const logro = cerrado ? (x.cobrado_at && diaLima(x.cobrado_at) === hoyLima() ? `💰 Cobrado ${horaLima(x.cobrado_at)}` : x.entregado_at ? `📦 Entregado ${horaLima(x.entregado_at)}` : '✅ Cerrado') : '';
+  return `<div class="card caso ${x.nivel} ${st ? 'st-' + st : ''}" data-id="${x.id}">
     <div class="entre"><div class="fila" style="gap:10px;flex-wrap:nowrap">${n ? `<div class="num">${n}</div>` : ''}<div>
       <div style="font-weight:800;font-size:15px">${esc(x.cliente || 'Pedido ' + x.numero)}</div>
       <div class="muted" style="font-size:12.5px">${x.zentro_id ? `<a class="zen" target="_blank" href="https://zentro.one/dashboard/orders/${esc(x.zentro_id)}">#${esc(x.numero)} ↗</a>` : '#' + esc(x.numero)} · ${esc(x.courier || '')}${x.agencia_nombre ? ' · ' + esc(x.agencia_nombre) : ''} · ${esc([x.provincia, x.departamento].filter(Boolean).join(', '))}</div></div></div>
       <div style="text-align:right"><div class="saldo">${soles(x.saldo)}</div>${!cerrado ? `<span class="pts" title="Puntaje de prioridad">${x.puntaje}</span>` : ''}</div></div>
-    <div class="fila"><span class="tag ${x.nivel}">${NIVELES[x.nivel]?.t || x.nivel}</span><span class="motivo">${esc(x.motivo)}</span>${dias ? `<span class="muted">· ${dias}</span>` : ''}${cerrado ? '' : insigniaLlamadas(x)}</div>
-    <div class="muted" style="font-size:12.5px">${esc(x.producto || '')}${x.adelanto > 0 ? ` · adelantó ${soles(x.adelanto)}` : ' · sin adelanto'}${x.intentos ? ` · ${x.intentos} intento(s)` : ''}${esFiltroTodos() && x.cobrador ? ` · <b>${esc(x.cobrador)}</b>` : ''}</div>
+    <div class="fila">${cerrado ? `<span class="tag cerrado">${logro}</span>` : `<span class="tag ${x.nivel}">${NIVELES[x.nivel]?.t || x.nivel}</span>`}${st ? `<span class="tag ${st}">${ESTADOS[st]}</span>` : ''}<span class="motivo">${cerrado ? '' : esc(x.motivo)}</span>${dias && !cerrado ? `<span class="muted">· ${dias}</span>` : ''}${cerrado ? '' : insigniaLlamadas(x)}${x.nivel === 'rescate' ? (uds > 2 ? `<span class="ret si">🔁 Mandar a retorno (${uds} uds)</span>` : `<span class="ret no">⛔ No retornar (${uds} ud${uds > 1 ? 's' : ''})</span>`) : ''}</div>
+    <div class="muted" style="font-size:12.5px">${esc(x.producto || '')}${x.adelanto > 0 ? ` · adelantó ${soles(x.adelanto)}` : ' · sin adelanto'}${x.intentos ? ` · ${x.intentos} intento(s)` : ''}${(esFiltroTodos() || busq) && x.cobrador ? ` · <b>${esc(x.cobrador)}</b>` : ''}</div>
     ${cajaClave(x)}
-    ${x.ultima_nota ? `<div style="font-size:12.5px;background:var(--p3);border-radius:8px;padding:6px 9px">📝 ${esc(x.ultima_nota)}</div>` : ''}
+    ${x.ultima_nota ? `<div style="font-size:12.5px;background:#FFFFFFB3;border-radius:8px;padding:6px 9px">📝 ${esc(x.ultima_nota)}</div>` : ''}
     ${x.nota_zentro && x.nota_zentro !== x.ultima_nota ? `<div class="muted" style="font-size:12px">Zentro: ${esc(x.nota_zentro)}</div>` : ''}
     ${cerrado ? '' : `<div class="acciones">
-      ${t ? `<button class="btn b-ll" data-a="llamar">📞 Llamar</button><button class="btn b-wa" data-a="wa">💬 WhatsApp</button><button class="btn b-chat" data-a="chat">🗨️ Ver conversación</button>` : '<span class="muted" style="font-size:12px">Sin celular todavía (llega en la próxima sincronización)</span>'}
+      ${t ? `<button type="button" class="btn b-ll" data-a="llamar">📞 Llamar</button><button type="button" class="btn b-wa" data-a="wa">💬 WhatsApp</button><button type="button" class="btn b-chat" data-a="chat">🗨️ Ver conversación</button>` : '<span class="muted" style="font-size:12px">Sin celular todavía (llega en la próxima sincronización)</span>'}
     </div><div class="acciones">
-      <button class="btn b-ok" data-a="contesto">✅ Contestó</button>
-      <button class="btn b-no" data-a="no_contesta">📵 No contesta</button>
-      <button class="btn b-pr" data-a="promete">📅 Promete</button>
-      <button class="btn b-ok" data-a="recogio">💰 Recogió</button>
-      <button class="btn" data-a="rechaza">✖ Rechaza</button>
-      <button class="btn" data-a="nota">📝</button>
+      <button type="button" class="btn b-ok" data-a="contesto">✅ Contestó</button>
+      <button type="button" class="btn b-no" data-a="no_contesta">📵 No contesta</button>
+      <button type="button" class="btn b-pr" data-a="promete">📅 Promete</button>
+      <button type="button" class="btn b-ok" data-a="recogio">💰 Recogió</button>
+      <button type="button" class="btn" data-a="rechaza">✖ Rechaza</button>
+      <button type="button" class="btn" data-a="nota">📝</button>
     </div>`}</div>`;
 }
 const esFiltroTodos = () => esJefe() && !filtroCob;
-function cajaClave(x) {
-  if (!x.clave_recojo && !x.codigo_envio) return '';
-  const txt = [x.codigo_envio && `Código ${x.codigo_envio}`, x.clave_recojo && `Clave ${x.clave_recojo}`, x.guia && `N° orden ${x.guia}`].filter(Boolean).join(' · ');
-  return `<div class="clave"><span>🔑</span>${x.codigo_envio ? `<span>Código <b>${esc(x.codigo_envio)}</b></span>` : ''}${x.clave_recojo ? `<span>Clave <b>${esc(x.clave_recojo)}</b></span>` : ''}${x.guia ? `<span class="muted">N° orden ${esc(x.guia)}</span>` : ''}<button class="btn sm" data-copiar="${esc(txt)}">📋 Copiar</button></div>`;
+function textoClave(x, wa) {
+  const b = (s) => wa ? `*${s}*` : s;
+  const l = [x.guia && `Guía: ${b(x.guia)}`, x.codigo_envio && `Código: ${b(x.codigo_envio)}`, x.dni && `DNI: ${b(x.dni)}`].filter(Boolean);
+  if (x.clave_recojo) l.push(`*Clave de seguridad: ${x.clave_recojo}*`);
+  return l.join('\n');
 }
-document.addEventListener('click', async (e) => { const b = e.target.closest('[data-copiar]'); if (!b) return; e.stopPropagation(); try { await navigator.clipboard.writeText(b.dataset.copiar); toast('Copiado: ' + b.dataset.copiar); } catch (er) { toast(b.dataset.copiar); } });
+function cajaClave(x) {
+  if (!x.clave_recojo && !x.codigo_envio && !x.guia && !x.dni && x.estado_envio !== 'en_agencia') return '';
+  const txt = textoClave(x, true);
+  return `<div class="clave"><div class="l1"><span>🔑</span>${x.guia ? `<span>Guía <b>${esc(x.guia)}</b></span>` : ''}${x.codigo_envio ? `<span>Código <b>${esc(x.codigo_envio)}</b></span>` : ''}${x.dni ? `<span>DNI <b>${esc(x.dni)}</b></span>` : ''}<button type="button" class="btn sm" data-dni="${x.id}">🪪 ${x.dni ? 'Editar DNI' : 'Agregar DNI'}</button>${txt ? `<button type="button" class="btn sm" data-copiar="${esc(txt)}">📋 Copiar</button>` : ''}</div>
+    ${x.clave_recojo ? `<div class="l2">Clave de seguridad: <b>${esc(x.clave_recojo)}</b></div>` : ''}</div>`;
+}
+document.addEventListener('click', async (e) => { const b = e.target.closest('[data-copiar]'); if (!b) return; e.stopPropagation(); try { await navigator.clipboard.writeText(b.dataset.copiar); toast('Copiado ✅'); } catch (er) { toast(b.dataset.copiar); } });
+document.addEventListener('click', (e) => { const b = e.target.closest('[data-dni]'); if (!b) return; e.stopPropagation(); pedirDni(b.dataset.dni); });
+function pedirDni(id) {
+  const x = casoPorId(id); if (!x) return;
+  abrirModal(`<form class="card" id="f-dni"><div style="font-weight:800;font-size:16px">🪪 DNI de ${esc(x.cliente || 'cliente')}</div>
+    <input name="dni" inputmode="numeric" maxlength="12" placeholder="Ej.: 45879632" value="${esc(x.dni || '')}" required>
+    <div class="fila" style="justify-content:flex-end"><button type="button" class="btn" data-cerrar>Cancelar</button><button class="btn pri">💾 Guardar</button></div></form>`);
+  $('#f-dni').dni.focus();
+  $('#f-dni').onsubmit = async (e) => {
+    e.preventDefault(); const dni = e.target.dni.value.replace(/\D/g, '');
+    const { error } = await sb.rpc('cobranza_guardar_dni', { p_caso: id, p_dni: dni });
+    if (error) { toast('No se pudo guardar el DNI: ' + error.message); return; }
+    x.dni = dni; cerrarModal(); toast('DNI guardado'); pintar(); if ($('#q').value.trim()) buscar();
+  };
+}
 function insigniaLlamadas(x) {
   const r = llam[x.id], n = r?.llamadas || 0;
-  const hora = r?.ultima_llamada ? new Date(r.ultima_llamada).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Lima' }) : '';
+  const hora = r?.ultima_llamada ? horaLima(r.ultima_llamada) : '';
   if (r?.contesto_hoy) return `<span class="tag" style="background:#ECFDF3;color:#067647">✅ Contactado hoy${hora ? ' · ' + hora : ''}</span>`;
   const c = n >= META_LL ? ['#ECFDF3', '#067647'] : n === 1 ? ['#FFFAEB', '#B54708'] : ['#FEF3F2', '#B42318'];
   return `<span class="tag" style="background:${c[0]};color:${c[1]}">📞 ${n}/${META_LL} llamadas hoy${hora ? ' · última ' + hora : ''}</span>`;
@@ -275,52 +384,64 @@ document.addEventListener('click', async (e) => {
   registrar(id, a, null);
 });
 
-const casoPorId = (id) => casos.find((x) => x.id === id);
+/* ===== Modal: se cierra al tocar afuera o con Esc ===== */
+function abrirModal(html) { $('#modal').innerHTML = html; $('#modal').classList.remove('hidden'); }
+function cerrarModal() { $('#modal').classList.add('hidden'); $('#modal').innerHTML = ''; }
+$('#modal').addEventListener('click', (e) => { if (e.target.id === 'modal' || e.target.closest('[data-cerrar]')) cerrarModal(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#modal').classList.contains('hidden')) cerrarModal(); });
+
+const casoPorId = (id) => casos.find((x) => x.id === id) || extra[id];
 const fmtTel = (x) => { const d = tel(x).slice(-9); return d.replace(/(\d{3})(\d{3})(\d{3})/, '$1 $2 $3'); };
 function verLlamada(id) {
   const x = casoPorId(id); if (!x) return; const num = fmtTel(x);
-  $('#modal').innerHTML = `<div class="card llamada">
-    <div class="muted" style="font-weight:700;text-transform:uppercase;font-size:12px;letter-spacing:.05em">Llamar a</div>
-    <div style="font-weight:800;font-size:18px">${esc(x.cliente || 'Cliente')}</div>
+  abrirModal(`<div class="card llamada">
+    <div class="entre"><div class="muted" style="font-weight:700;text-transform:uppercase;font-size:12px;letter-spacing:.05em">Llamar a</div><button type="button" class="btn sm" data-cerrar>✕</button></div>
+    <div style="font-weight:800;font-size:18px;margin-top:-6px">${esc(x.cliente || 'Cliente')}</div>
     <div class="num-grande" id="num-grande">${num}</div>
     <div style="text-align:center">${insigniaLlamadas(x)}</div>
     ${cajaClave(x)}
     <div class="muted" style="text-align:center">#${esc(x.numero)} · ${esc(x.courier || '')} ${esc(x.agencia_nombre || '')} · saldo <b>${soles(x.saldo)}</b></div>
     ${x.ultima_nota ? `<div style="font-size:13px;background:var(--p3);border-radius:8px;padding:8px 10px">📝 ${esc(x.ultima_nota)}</div>` : ''}
-    <div class="fila" style="justify-content:center"><button class="btn" id="m-copiar">📋 Copiar número</button><a class="btn b-ll" href="tel:+${tel(x)}">📞 Llamar desde este equipo</a></div>
-    <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;color:var(--mu)">📝 ¿Qué pasó en la llamada?
-      <textarea id="m-nota" rows="3" placeholder="Ej.: dice que recoge el sábado en la tarde, está de viaje, pidió el número de la agencia…"></textarea></label>
-    <label style="display:flex;align-items:center;gap:8px;font-size:12px;font-weight:700;color:var(--mu)">📅 Si promete, ¿qué día?
-      <input type="date" id="m-fecha" style="width:auto"></label>
-    <div class="muted" style="text-align:center;font-weight:600;margin-top:4px">¿Cómo te fue? (guarda la nota)</div>
-    <div class="acciones">
-      <button class="btn b-ok" data-r="contesto">✅ Contestó</button>
-      <button class="btn b-no" data-r="no_contesta">📵 No contesta</button>
-      <button class="btn b-pr" data-r="promete">📅 Promete</button>
-      <button class="btn b-ok" data-r="recogio">💰 Recogió</button>
-      <button class="btn" data-r="rechaza">✖ Rechaza</button>
-      <button class="btn" data-r="nota">📝 Solo nota</button>
+    <div class="fila" style="justify-content:center"><button type="button" class="btn" id="m-copiar">📋 Copiar número</button><a class="btn b-ll" href="tel:+${tel(x)}">📞 Llamar desde este equipo</a></div>
+    <div class="muted" style="text-align:center;font-weight:700;margin-top:4px">1️⃣ ¿Cómo te fue? (toca una opción)</div>
+    <div class="ops">
+      <button type="button" class="btn b-ok" data-r="contesto">✅ Contestó</button>
+      <button type="button" class="btn b-no" data-r="no_contesta">📵 No contesta</button>
+      <button type="button" class="btn b-pr" data-r="promete">📅 Promete</button>
+      <button type="button" class="btn b-ok" data-r="recogio">💰 Recogió</button>
+      <button type="button" class="btn" data-r="rechaza">✖ Rechaza</button>
+      <button type="button" class="btn" data-r="nota">📝 Solo nota</button>
     </div>
-    <button class="btn" id="m-x">Cerrar</button></div>`;
+    <label id="m-lfecha" class="hidden" style="display:flex;align-items:center;gap:8px;font-size:12px;font-weight:700;color:var(--mu)">📅 ¿Qué día promete recoger?
+      <input type="date" id="m-fecha" style="width:auto"></label>
+    <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;color:var(--mu)">2️⃣ 📝 ¿Qué pasó en la llamada?
+      <textarea id="m-nota" rows="3" placeholder="Ej.: dice que recoge el sábado en la tarde, está de viaje, pidió el número de la agencia…"></textarea></label>
+    <div class="fila"><button type="button" class="btn" data-cerrar style="flex:1">Cancelar</button><button type="button" class="btn pri" id="m-guardar" style="flex:2;padding:13px">💾 Guardar</button></div></div>`);
   $('#m-fecha').value = new Date(Date.now() + 86400000 - 5 * 3600000).toISOString().slice(0, 10);
-  $('#modal').classList.remove('hidden');
-  $('#m-x').onclick = () => $('#modal').classList.add('hidden');
   $('#m-copiar').onclick = async () => { try { await navigator.clipboard.writeText(tel(x).slice(-9)); toast('Número copiado'); } catch (e) { toast(tel(x).slice(-9)); } };
+  let r = null;
   $('#modal').querySelectorAll('[data-r]').forEach((b) => b.onclick = () => {
-    const r = b.dataset.r, nota = $('#m-nota').value.trim() || null, fecha = $('#m-fecha').value || null;
+    r = b.dataset.r; $('#modal').querySelectorAll('[data-r]').forEach((o) => o.classList.toggle('sel', o === b));
+    $('#m-lfecha').classList.toggle('hidden', r !== 'promete');
+  });
+  $('#m-guardar').onclick = () => {
+    const nota = $('#m-nota').value.trim() || null, fecha = $('#m-fecha').value || null;
+    if (!r) { toast('Toca primero cómo te fue (Contestó, No contesta, Promete…)'); return; }
     if ((r === 'nota' || r === 'rechaza') && !nota) { toast('Escribe la nota primero'); $('#m-nota').focus(); return; }
     if (r === 'promete' && !fecha) { toast('Elige el día que promete recoger'); return; }
-    $('#modal').classList.add('hidden'); registrar(id, r, nota, r === 'promete' ? fecha : null);
-  });
+    cerrarModal(); registrar(id, r, nota, r === 'promete' ? fecha : null);
+  };
 }
 function plantillas(x) {
   const nom = (x.cliente || '').split(' ')[0] || '';
   const nomC = nom ? nom.charAt(0).toUpperCase() + nom.slice(1).toLowerCase() : '';
   const ag = `${x.courier || 'Shalom'}${x.agencia_nombre ? ' ' + x.agencia_nombre : ''}`;
-  const clave = x.clave_recojo ? ` Para recogerlo indica tu código *${x.codigo_envio || ''}* y tu clave *${x.clave_recojo}*${x.guia ? ` (N° de orden ${x.guia})` : ''}.` : (x.codigo_envio ? ` Tu código de envío es *${x.codigo_envio}*.` : '');
+  const datos = textoClave(x, true);
+  const clave = datos ? `\n\nPara recogerlo:\n${datos}\n\n` : ' ';
   const saldo = soles(x.saldo);
   const L = [];
-  if (x.estado_envio === 'en_agencia') L.push({ t: '📦 Ya llegó a la agencia', m: `¡Hola ${nomC}! 💚 Te saluda Unbox Nutrition. Tu pedido N° ${x.numero} ya llegó a la agencia *${ag}* y está listo para que lo recojas con tu DNI.${clave} Saldo a pagar: *${saldo}*. ¿A qué hora podrías pasar hoy? 🙌` });
+  if (datos) L.push({ t: '🔑 Enviar clave de recojo', m: `¡Hola ${nomC}! 💚 Te saluda Unbox Nutrition. Estos son los datos para recoger tu pedido N° ${x.numero} en la agencia *${ag}*:\n\n${datos}\n\nSaldo a pagar: *${saldo}*. ¡Te esperamos! 🙌` });
+  if (x.estado_envio === 'en_agencia') L.push({ t: '📦 Ya llegó a la agencia', m: `¡Hola ${nomC}! 💚 Te saluda Unbox Nutrition. Tu pedido N° ${x.numero} ya llegó a la agencia *${ag}* y está listo para que lo recojas con tu DNI.${clave}Saldo a pagar: *${saldo}*. ¿A qué hora podrías pasar hoy? 🙌` });
   if (x.estado_envio === 'en_agencia') L.push({ t: '⏰ Recordatorio', m: `Hola ${nomC} 👋 te escribimos de Unbox Nutrition. Tu pedido N° ${x.numero} sigue esperándote en la agencia *${ag}*${x.dias_en_agencia ? ` desde hace ${x.dias_en_agencia} días` : ''}. La agencia lo guarda solo unos días. ¿Puedes recogerlo hoy? Saldo: *${saldo}*.` });
   if (x.estado_envio === 'en_agencia') L.push({ t: '⚠️ Último aviso', m: `⚠️ ${nomC}, último aviso de Unbox Nutrition: tu pedido N° ${x.numero} está por ser devuelto por la agencia *${ag}*. Ya hiciste tu adelanto de ${soles(x.adelanto)}, no lo pierdas 🙏 ¿Lo recoges hoy? Si no puedes, respóndenos y buscamos una solución juntos.` });
   if (x.promesa_fecha) L.push({ t: '📅 Promesa de recojo', m: `Hola ${nomC} 😊 quedamos en que recogías tu pedido N° ${x.numero} en la agencia *${ag}*. ¿Pudiste pasar? Si necesitas la dirección o el horario, te lo envío al toque.` });
@@ -330,22 +451,20 @@ function plantillas(x) {
 }
 function verMensajes(id) {
   const x = casoPorId(id); if (!x) return; const L = plantillas(x);
-  $('#modal').innerHTML = `<div class="card"><div style="font-weight:800;font-size:16px">💬 Mensaje para ${esc((x.cliente || '').split(' ')[0] || 'el cliente')}</div>
+  abrirModal(`<div class="card"><div class="entre"><div style="font-weight:800;font-size:16px">💬 Mensaje para ${esc((x.cliente || '').split(' ')[0] || 'el cliente')}</div><button type="button" class="btn sm" data-cerrar>✕</button></div>
     <div class="muted" style="font-size:12.5px">Elige un mensaje: se abre WhatsApp con el texto listo para enviar.</div>
-    ${L.map((p, i) => `<button class="btn plantilla" data-p="${i}"><b>${p.t}</b><span>${esc(p.m)}</span></button>`).join('')}
-    <button class="btn" id="m-x">Cerrar</button></div>`;
-  $('#modal').classList.remove('hidden');
-  $('#m-x').onclick = () => $('#modal').classList.add('hidden');
+    ${L.map((p, i) => `<button type="button" class="btn plantilla" data-p="${i}"><b>${p.t}</b><span style="white-space:pre-line">${esc(p.m)}</span></button>`).join('')}
+    <button type="button" class="btn" data-cerrar>Cerrar</button></div>`);
   $('#modal').querySelectorAll('[data-p]').forEach((b) => b.onclick = () => {
     const p = L[+b.dataset.p]; window.open(`https://wa.me/${tel(x)}?text=${encodeURIComponent(p.m)}`, '_blank');
-    $('#modal').classList.add('hidden'); registrar(id, 'whatsapp', 'WhatsApp: ' + p.t.replace(/^\S+\s/, ''));
+    cerrarModal(); registrar(id, 'whatsapp', 'WhatsApp: ' + p.t.replace(/^\S+\s/, ''));
   });
 }
 
 async function irAlChat(id, b) {
   b.disabled = true; b.textContent = 'Abriendo…';
   const { data, error } = await sb.rpc('cobranza_conversacion', { p_caso: id });
-  if (error) { toast(error.message); b.disabled = false; b.textContent = '💬 Ver conversación'; return; }
+  if (error) { toast(error.message); b.disabled = false; b.textContent = '🗨️ Ver conversación'; return; }
   guardarPunto(id);
   location.href = `./?chat=${data}&desde=cobranza`;
 }
@@ -353,7 +472,7 @@ function guardarPunto(id) { try { localStorage.setItem('cob_volver', JSON.string
 function recuperarPunto() {
   let p = null; try { p = JSON.parse(localStorage.getItem('cob_volver') || 'null'); localStorage.removeItem('cob_volver'); } catch (e) {}
   if (!p || Date.now() - p.t > 6 * 3600000) return null;
-  tab = p.tab || 'top'; filtroCob = p.filtroCob || ''; if ($('#f-cob')) $('#f-cob').value = filtroCob;
+  tab = TABS[p.tab] ? p.tab : 'top'; filtroCob = p.filtroCob || ''; if ($('#f-cob')) $('#f-cob').value = filtroCob;
   return p;
 }
 function enfocar(p) {
@@ -366,20 +485,19 @@ function enfocar(p) {
 function preguntar(id, a) {
   const manana = new Date(Date.now() + 86400000 - 5 * 3600000).toISOString().slice(0, 10);
   const t = { promete: '📅 ¿Qué día promete recoger?', nota: '📝 Agregar nota', rechaza: '✖ ¿Por qué rechaza?' }[a];
-  $('#modal').innerHTML = `<form class="card" id="f-modal"><div style="font-weight:800;font-size:16px">${t}</div>
+  abrirModal(`<form class="card" id="f-modal"><div style="font-weight:800;font-size:16px">${t}</div>
     ${a === 'promete' ? `<input type="date" name="fecha" value="${manana}" required>` : ''}
     <textarea name="nota" rows="3" placeholder="${a === 'rechaza' ? 'Motivo (no tiene dinero, ya no lo quiere, viajó…)' : 'Nota (opcional)'}" ${a !== 'promete' ? 'required' : ''}></textarea>
-    <div class="fila" style="justify-content:flex-end"><button type="button" class="btn" id="m-x">Cancelar</button><button class="btn pri">Guardar</button></div></form>`;
-  $('#modal').classList.remove('hidden');
-  $('#m-x').onclick = () => $('#modal').classList.add('hidden');
-  $('#f-modal').onsubmit = async (e) => { e.preventDefault(); const f = new FormData(e.target); $('#modal').classList.add('hidden'); registrar(id, a, f.get('nota') || null, f.get('fecha') || null); };
+    <div class="fila"><button type="button" class="btn" data-cerrar style="flex:1">Cancelar</button><button class="btn pri" style="flex:2;padding:13px">💾 Guardar</button></div></form>`);
+  $('#f-modal').onsubmit = async (e) => { e.preventDefault(); const f = new FormData(e.target); cerrarModal(); registrar(id, a, f.get('nota') || null, f.get('fecha') || null); };
 }
 
 async function registrar(caso_id, accion, nota, promesa_fecha) {
-  const { error } = await sb.from('cobranza_gestiones').insert({ caso_id, accion, nota, promesa_fecha });
+  const { error } = await sb.from('cobranza_gestiones').insert({ caso_id, accion, nota, promesa_fecha, usuario_id: yo.id });
   if (error) { toast('No se pudo guardar: ' + error.message); return; }
-  toast({ contesto: 'Marcado: contestó', no_contesta: 'Marcado: no contesta', promete: 'Promesa guardada', recogio: '💰 ¡Cobrado! Suma a tu meta', rechaza: 'Pasa a rescate', nota: 'Nota guardada', whatsapp: 'WhatsApp registrado' }[accion]);
-  cargar();
+  if (ESTADOS[accion]) { marca[caso_id] = accion; pintar(); if ($('#q').value.trim()) buscar(); }
+  toast({ contesto: 'Pasó a ✅ Contestó', no_contesta: 'Pasó a 📵 No contesta', promete: 'Pasó a 📅 Promete', recogio: '💰 ¡Cobrado! Suma a tu meta', rechaza: 'Pasa a ✖ Rechazados', nota: 'Nota guardada', whatsapp: 'WhatsApp registrado' }[accion]);
+  const m = { ...marca }; await cargar(); Object.assign(marca, m); pintar();
 }
 
 /* ===== César (despacho): cargar guías de Shalom ===== */
