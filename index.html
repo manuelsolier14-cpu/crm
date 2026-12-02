@@ -299,6 +299,7 @@ tr:last-child td{border-bottom:0}
     <div class="vista hidden" id="v-embudo"><div class="pagina" id="p-embudo"></div></div>
     <div class="vista hidden" id="v-pedidos"><div class="pagina" id="p-pedidos"></div></div>
     <div class="vista hidden" id="v-metricas"><div class="pagina" id="p-metricas"></div></div>
+    <div class="vista hidden" id="v-ventasbot"><div class="pagina" id="p-ventasbot"></div></div>
     <div class="vista hidden" id="v-catalogo"><div class="pagina" id="p-catalogo"></div></div>
     <div class="vista hidden" id="v-multimedia"><div class="pagina" id="p-multimedia"></div></div>
     <div class="vista hidden" id="v-rapidas"><div class="pagina" id="p-rapidas"></div></div>
@@ -517,6 +518,7 @@ const MENU = [
   { v: 'carritos', t: 'Carritos abandonados', i: 'shopify', sub: true },
   { v: 'embudo', t: 'CRM de clientes', i: 'embudo' },
   { v: 'metricas', t: 'Métricas del chat', i: 'reloj' },
+  { v: 'ventasbot', t: 'Ventas del bot', i: 'ia' },
   { sec: 'Tienda y bot' },
   { v: 'catalogo', t: 'Productos', i: 'catalogo' },
   { v: 'multimedia', t: 'Multimedia', i: 'multimedia', sub: true },
@@ -550,7 +552,7 @@ function pintarMenu() {
 }
 $('#atajos').addEventListener('click', (e) => { const b = e.target.closest('button[data-v]'); if (b) ir(b.dataset.v); });
 $('#nav').addEventListener('click', (e) => { const b = e.target.closest('button[data-v]'); if (b) ir(b.dataset.v); });
-const VISTAS = { dashboard: () => vistaDashboard(), carritos: () => vistaCarritos(), embudo: () => vistaEmbudo(), pedidos: () => vistaPedidos(), metricas: () => vistaMetricas(), catalogo: () => vistaCatalogo(), multimedia: () => vistaMultimedia(), rapidas: () => vistaRapidas(), confirmacion: () => vistaConfirmacion(), ia: () => vistaIA(), supervision: () => vistaSupervision(), comentarios: () => vistaComentarios(), conexiones: () => vistaConexiones(), equipo: () => vistaEquipo() };
+const VISTAS = { dashboard: () => vistaDashboard(), carritos: () => vistaCarritos(), embudo: () => vistaEmbudo(), pedidos: () => vistaPedidos(), metricas: () => vistaMetricas(), ventasbot: () => vistaVentasBot(), catalogo: () => vistaCatalogo(), multimedia: () => vistaMultimedia(), rapidas: () => vistaRapidas(), confirmacion: () => vistaConfirmacion(), ia: () => vistaIA(), supervision: () => vistaSupervision(), comentarios: () => vistaComentarios(), conexiones: () => vistaConexiones(), equipo: () => vistaEquipo() };
 function ir(v) {
   if (v === 'cobranza') { location.href = 'cobranza.html'; return; }
   if (!puede(v)) v = 'chats';
@@ -1060,6 +1062,59 @@ function pintarEmbudo() {
 }
 
 // ---------- Pedidos ----------
+
+// ---------- Ventas del bot ----------
+let vbRango = 'hoy', vbFiltro = 'cerradas';
+async function vistaVentasBot() {
+  const cont = $('#p-ventasbot'); cont.innerHTML = '<div class="muted">Calculando…</div>';
+  const hasta = new Date(); const desde = new Date();
+  if (vbRango === 'hoy') desde.setHours(0, 0, 0, 0); else desde.setDate(desde.getDate() - Number(vbRango) + 1), desde.setHours(0, 0, 0, 0);
+  const [{ data: peds, error }, { data: as }] = await Promise.all([
+    sb.from('pedidos').select('id, numero, estado, total, adelanto, productos, departamento, provincia, tipo_entrega, created_at, confirmado_at, asesora_id, confirmado_por_tipo, conversacion_id, contactos(nombre, telefono)').eq('creado_por_tipo', 'ia').gte('created_at', desde.toISOString()).lte('created_at', hasta.toISOString()).order('created_at', { ascending: false }).limit(3000),
+    sb.rpc('metricas_asesoras', { p_desde: desde.toISOString(), p_hasta: hasta.toISOString() }),
+  ]);
+  if (error) { cont.innerHTML = `<div class="err">No pude cargar las ventas del bot: ${esc(error.message)}</div>`; return; }
+  const P = peds || [];
+  const ids = P.map((p) => p.id); let pagos = [];
+  for (let i = 0; i < ids.length; i += 200) { const { data } = await sb.from('pagos').select('pedido_id, monto, verificacion, validado').in('pedido_id', ids.slice(i, i + 200)); pagos = pagos.concat(data || []); }
+  const pagoDe = {}; pagos.forEach((g) => { (pagoDe[g.pedido_id] = pagoDe[g.pedido_id] || []).push(g); });
+  const CANC = ['cancelado', 'anulado', 'retorno', 'devuelto', 'rechazado'];
+  const estadoBot = (p) => CANC.includes(p.estado) ? 'cancelado' : esVenta(p.estado) ? 'confirmada' : (p.estado === 'por_validar' || pagoDe[p.id]?.length) ? 'adelanto' : 'abierto';
+  P.forEach((p) => p._e = estadoBot(p));
+  const cerr = P.filter((p) => p._e === 'confirmada' || p._e === 'adelanto');
+  const conf = P.filter((p) => p._e === 'confirmada'), adel = P.filter((p) => p._e === 'adelanto'), abiertos = P.filter((p) => p._e === 'abierto');
+  const sum = (l) => l.reduce((s, p) => s + Number(p.total || 0), 0);
+  const cobrado = pagos.reduce((s, g) => s + Number(g.monto || 0), 0);
+  const pct = (a, b) => b ? Math.round(a / b * 100) + '%' : '—';
+  const botFila = (as || []).find((a) => a.tipo === 'ia');
+  const chats = botFila?.contactos || 0;
+  const k = (t, v, s, col) => `<div class="card kpi"><div class="k">${t}</div><div class="v" style="${col ? 'color:' + col : ''}">${v}</div>${s ? `<div class="s">${s}</div>` : ''}</div>`;
+  // por día
+  const dias = {}; for (let d = new Date(desde); d <= hasta; d.setDate(d.getDate() + 1)) dias[d.toLocaleDateString('en-CA', { timeZone: 'America/Lima' })] = { c: 0, m: 0 };
+  cerr.forEach((p) => { const d = new Date(p.created_at).toLocaleDateString('en-CA', { timeZone: 'America/Lima' }); if (dias[d]) { dias[d].c++; dias[d].m += Number(p.total || 0); } });
+  const listaD = Object.entries(dias); const maxD = Math.max(1, ...listaD.map(([, v]) => v.c));
+  // por producto
+  const prod = {}; cerr.forEach((p) => ((p.productos || [])).forEach((x) => { const n = x.nombre || '—'; prod[n] = prod[n] || { u: 0, m: 0 }; prod[n].u += Number(x.cantidad || 1); prod[n].m += Number(x.precio_total || 0); }));
+  const topP = Object.entries(prod).sort((a, b) => b[1].m - a[1].m).slice(0, 8);
+  const ETQ = { confirmada: ['✅ Confirmada', 'var(--ok)'], adelanto: ['💳 Adelanto recibido', 'var(--mo)'], abierto: ['⏳ Sin cerrar', 'var(--tx2, #888)'], cancelado: ['✖ Cancelada', 'var(--rd)'] };
+  const vis = vbFiltro === 'cerradas' ? cerr : vbFiltro === 'todos' ? P : P.filter((p) => p._e === vbFiltro);
+  cont.innerHTML = `<div class="cab"><div><h2>🤖 Ventas del bot</h2><p>Pedidos que el bot creó y cerró solo: confirmados o con adelanto recibido.</p></div>
+      <div class="fila"><select id="vb-r" style="width:auto">${[['hoy', 'Hoy'], ['7', 'Últimos 7 días'], ['15', 'Últimos 15 días'], ['30', 'Últimos 30 días'], ['90', 'Últimos 90 días']].map(([v, t]) => `<option value="${v}" ${v === vbRango ? 'selected' : ''}>${t}</option>`).join('')}</select><button class="btn ico" id="vb-rec" title="Actualizar">${ic('recargar')}</button></div></div>
+    <div class="kpis">${k('Ventas cerradas por el bot', cerr.length, din(sum(cerr)), 'var(--ok)')}${k('Confirmadas', conf.length, din(sum(conf)) + ' · Lima o adelanto validado', 'var(--ok)')}${k('Con adelanto por validar', adel.length, din(sum(adel)) + ' · falta que la asesora valide', 'var(--mo)')}${k('Adelantos recibidos', din(cobrado), pagos.length + ' comprobantes')}</div>
+    <div class="kpis">${k('Pedidos creados por el bot', P.length, din(sum(P)))}${k('Tasa de cierre', pct(cerr.length, P.length), 'cerrados ÷ pedidos creados')}${k('Chats atendidos por el bot', chats, pct(cerr.length, chats) + ' terminaron en venta')}${k('Sin cerrar', abiertos.length, din(sum(abiertos)) + ' esperando adelanto o confirmación', abiertos.length ? 'var(--rd)' : '')}</div>
+    <div class="grid2" style="align-items:start">
+      <div class="card"><h3>Ventas cerradas por día</h3>
+        <div class="barras">${listaD.map(([d, v]) => `<div class="b" title="${d}: ${v.c} ventas · ${din(v.m)}"><div style="display:flex;align-items:flex-end;height:140px;width:100%;justify-content:center"><i style="height:${v.c / maxD * 100}%;background:var(--ok);max-width:18px"></i></div><span>${v.c ? '<b>' + v.c + '</b> ' : ''}${new Date(d + 'T12:00').toLocaleDateString('es-PE', { day: 'numeric', month: 'short' })}</span></div>`).join('')}</div></div>
+      <div class="card"><h3>Lo que más vende el bot</h3>${topP.length ? `<div class="tabla" style="margin-top:10px"><table><thead><tr><th>Producto</th><th>Unidades</th><th>Monto</th></tr></thead><tbody>${topP.map(([n, v]) => `<tr><td><b>${esc(n)}</b></td><td>${v.u}</td><td style="color:var(--ok);font-weight:700">${din(v.m)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="muted" style="margin-top:10px">Todavía no hay ventas cerradas en estas fechas.</div>'}</div>
+    </div>
+    <div class="card"><div class="entre"><h3>Detalle de pedidos</h3><div class="tabs" id="vb-f">${[['cerradas', 'Cerradas'], ['confirmada', 'Confirmadas'], ['adelanto', 'Adelanto por validar'], ['abierto', 'Sin cerrar'], ['todos', 'Todos']].map(([v, t]) => `<button data-f="${v}" class="${v === vbFiltro ? 'on' : ''}">${t}</button>`).join('')}</div></div>
+      ${vis.length ? `<div class="tabla" style="margin-top:10px"><table><thead><tr><th>Pedido</th><th>Cliente</th><th>Productos</th><th>Destino</th><th>Total</th><th>Adelanto</th><th>Estado</th><th>Fecha</th><th></th></tr></thead><tbody>${vis.map((p) => { const g = pagoDe[p.id] || []; const e = ETQ[p._e]; return `<tr><td><b>${esc(p.numero || '')}</b></td><td>${esc(p.contactos?.nombre || '')}<div class="muted" style="font-size:11.5px">${esc(p.contactos?.telefono || '')}</div></td><td style="font-size:12.5px">${((p.productos || [])).map((x) => `${x.cantidad} x ${esc(x.nombre)}`).join('<br>')}</td><td style="font-size:12.5px">${esc([p.provincia, p.departamento].filter(Boolean).join(', '))}${p.tipo_entrega ? `<div class="muted">${esc(p.tipo_entrega)}</div>` : ''}</td><td style="font-weight:700">${din(p.total)}</td><td>${g.length ? din(g.reduce((s, x) => s + Number(x.monto || 0), 0)) + (g.some((x) => x.verificacion === 'revisar') ? ' ⚠️' : ' ✅') : (Number(p.adelanto) ? '<span class="muted">' + din(p.adelanto) + ' pendiente</span>' : '—')}</td><td><span class="chip" style="color:${e[1]}">${e[0]}</span></td><td style="font-size:12px">${new Date(p.created_at).toLocaleString('es-PE', { timeZone: 'America/Lima', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</td><td>${p.conversacion_id ? `<button class="btn" data-abrir="${p.conversacion_id}">Ver chat</button>` : ''}</td></tr>`; }).join('')}</tbody></table></div>` : '<div class="muted" style="margin-top:10px">No hay pedidos en este filtro.</div>'}
+    </div>`;
+  $('#vb-r').onchange = (e) => { vbRango = e.target.value; vistaVentasBot(); };
+  $('#vb-rec').onclick = vistaVentasBot;
+  $$('#vb-f button').forEach((b) => b.onclick = () => { vbFiltro = b.dataset.f; vistaVentasBot(); });
+  $$('[data-abrir]', cont).forEach((b) => b.onclick = () => { ir('chats'); abrir(b.dataset.abrir); });
+}
 
 // ---------- Métricas ----------
 let metRango = '7';
