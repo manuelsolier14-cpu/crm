@@ -95,6 +95,47 @@ select.cob{width:auto;padding:6px 10px;font-size:13px}
 .ret{font-size:11.5px;font-weight:800;border-radius:99px;padding:3px 9px}
 .ret.si{background:#EFF4FF;color:#1849A9}.ret.no{background:#F2F4F7;color:#475467}
 .resumen{display:flex;gap:10px;flex-wrap:wrap;font-weight:700}
+
+/* ===== Rediseño v2: pantalla completa, limpio y ordenado ===== */
+:root{--bg:#F4F6F8;--bd:#E6E9EE;--r:14px}
+html,body{font-size:13.5px}
+header{padding:10px 24px;gap:14px;box-shadow:0 1px 0 var(--bd);border:0}
+header .logo span{font-size:16px}
+header .logo .u{width:32px;height:32px;border-radius:9px}
+main{max-width:none;padding:18px 24px 40px;gap:18px}
+.busq{max-width:none;padding:14px 24px 0}
+.busq input{height:44px;border-radius:12px;border-color:var(--bd);box-shadow:0 1px 2px #1018280A;padding-left:14px}
+.card{border-radius:var(--r);box-shadow:0 1px 2px #1018280D;border-color:var(--bd);padding:16px 18px}
+.grid{grid-template-columns:repeat(12,minmax(0,1fr));gap:14px}
+.grid>.card:nth-child(-n+4){grid-column:span 3}
+.grid>.card:nth-child(n+5){grid-column:span 6}
+@media(max-width:1200px){.grid>.card:nth-child(-n+4){grid-column:span 6}}
+@media(max-width:700px){.grid>.card{grid-column:span 12!important}}
+.kpi .l{font-size:11px;letter-spacing:.06em;margin-bottom:6px}
+.kpi .n{font-size:28px}
+.bar{height:8px;border:0;background:#EEF1F4}
+.riesgo{background:#fff;color:var(--tx);border:1px solid var(--bd);border-left:5px solid #D92D20}
+.riesgo .l{color:var(--mu)}.riesgo .n{color:#D92D20}
+.duelo .lado{border-radius:12px;padding:12px;background:#F8FAFC;border:1px solid var(--bd)}
+.duelo .lado.gana{outline:0;border-color:#75E0A7;background:#F0FDF6}
+.cuerpo{display:grid;grid-template-columns:250px minmax(0,1fr);gap:18px;align-items:start}
+.cuerpo>.side{position:sticky;top:70px;display:flex;flex-direction:column;gap:4px;background:var(--p);border:1px solid var(--bd);border-radius:var(--r);padding:10px}
+.side .t{font-size:11px;font-weight:700;color:var(--mu);text-transform:uppercase;letter-spacing:.06em;padding:10px 10px 4px}
+.side button{display:flex;justify-content:space-between;align-items:center;width:100%;border:0;background:none;border-radius:10px;padding:9px 10px;font-weight:600;font-size:13px;text-align:left}
+.side button:hover{background:#F4F6F8}
+.side button.on{background:var(--tx);color:#fff}
+.side button .c{min-width:26px;text-align:center;border-radius:99px;padding:1px 7px;font-size:11.5px;font-weight:700;background:#EEF1F4;color:var(--mu);opacity:1;margin:0}
+.side button.on .c{background:#ffffff26;color:#fff}
+.contenido{display:flex;flex-direction:column;gap:12px;min-width:0}
+.contenido .ayuda{font-weight:600;color:var(--mu);background:var(--p);border:1px solid var(--bd);border-radius:12px;padding:10px 14px}
+.contenido .ayuda b{color:var(--tx)}
+.lista{display:grid;grid-template-columns:repeat(auto-fill,minmax(430px,1fr));gap:14px;align-items:start}
+.caso{border-left-width:4px;gap:10px}
+.caso .saldo{font-size:19px}
+.acciones .btn{padding:8px 10px}
+.clave{background:#FFFCF5;border-style:solid;border-color:#FDE7B0}
+@media(max-width:1000px){.cuerpo{grid-template-columns:1fr}.cuerpo>.side{position:static;flex-direction:row;overflow-x:auto}.side .t{display:none}.side button{width:auto;white-space:nowrap;gap:8px}}
+@media(max-width:560px){.lista{grid-template-columns:1fr}main,.busq{padding-left:12px;padding-right:12px}header{padding:10px 12px}}
 </style>
 </head>
 <body>
@@ -150,6 +191,7 @@ const TABS = {
   automatico: { t: '🔵 Automático', a: 'Lo atiende el WhatsApp; no gastes llamadas aquí' },
   cerrado: { t: '💰 Cobrados y entregados hoy', a: 'Todo lo que se logró hoy' },
 };
+const GRUPOS_TABS = [['Prioridad', ['top', 'caliente', 'tibio', 'frio', 'sin_llamar']], ['Gestionados hoy', ['contesto', 'no_contesta', 'promete']], ['Otros', ['preparar', 'automatico', 'rescate', 'cerrado']]];
 const ESTADOS = { contesto: '✅ Contestó hoy', no_contesta: '📵 No contesta hoy', promete: '📅 Promete' };
 let llam = {}, seg = [], META_LL = 2, marca = {}, extra = {};
 let yo = null, casos = [], avance = [], duelo = [], tab = 'top', filtroCob = '', canal = null;
@@ -280,13 +322,14 @@ function pintar() {
       <div class="lado" data-ir="rescate" style="cursor:pointer;background:#FEF3F2"><div style="font-weight:800">✖ Rechazados</div><div style="font-size:18px;font-weight:800;color:#B42318">${soles(S(rech, 'total'))}</div><div class="muted" style="font-size:12px">${rech.length} pedidos · ${rechHoy.length} hoy</div></div></div>
       <div style="font-size:12.5px;margin-top:8px"><span class="ret si">🔁 A retorno (más de 2 uds): ${ret.length} · ${soles(S(ret, 'total'))}</span> <span class="ret no">⛔ No retornar (2 uds o menos): ${noRet.length} · ${soles(S(noRet, 'total'))}</span></div></div>
   </div>
-  <div class="tabs">${Object.entries(TABS).map(([k, v]) => `<button type="button" data-tab="${k}" class="${tab === k ? 'on' : ''}">${v.t}<span class="c">${listas[k].length}</span></button>`).join('')}</div>
-  ${TABS[tab].a ? `<div class="muted" style="font-weight:600;margin-top:-6px">👉 ${TABS[tab].a}</div>` : ''}
+  <div class="cuerpo"><nav class="side">${GRUPOS_TABS.map(([titulo, ks]) => `<div class="t">${titulo}</div>` + ks.map((k) => `<button type="button" data-tab="${k}" class="${tab === k ? 'on' : ''}"><span>${TABS[k].t}</span><span class="c">${listas[k].length}</span></button>`).join('')).join('')}</nav>
+  <section class="contenido">
+  ${TABS[tab].a ? `<div class="ayuda"><b>${TABS[tab].t}</b> · ${TABS[tab].a}</div>` : ''}
   ${tab === 'cerrado' && listas.cerrado.length ? `<div class="card resumen"><span>💰 ${listas.cerrado.filter((x) => x.cobrado_at && diaLima(x.cobrado_at) === hoy).length} cobrados</span><span>📦 ${listas.cerrado.filter((x) => x.entregado_at && diaLima(x.entregado_at) === hoy).length} entregados</span><span style="color:#067647">Total ${soles(S(listas.cerrado))}</span></div>` : ''}
   ${tab === 'rescate' && rech.length ? `<div class="card resumen"><span class="ret si">🔁 Mandar a retorno: ${ret.length} pedidos · ${soles(S(ret, 'total'))}</span><span class="ret no">⛔ No retornar: ${noRet.length} pedidos · se pierden ${soles(S(noRet, 'total'))}</span></div>` : ''}
-  <div class="lista ${tab === 'top' ? 'top10' : ''}">${listas[tab].map((x, i) => tarjeta(x, tab === 'top' ? i + 1 : 0)).join('') || `<div class="card vacio">${tab === 'top' ? '¡Nada urgente! Revisa "Preparar" para adelantarte.' : tab === 'sin_llamar' ? '🎉 ¡Todos los clientes urgentes tienen su seguimiento de hoy!' : 'No hay clientes aquí.'}</div>`}</div>`;
+  <div class="lista ${tab === 'top' ? 'top10' : ''}">${listas[tab].map((x, i) => tarjeta(x, tab === 'top' ? i + 1 : 0)).join('') || `<div class="card vacio">${tab === 'top' ? '¡Nada urgente! Revisa "Preparar" para adelantarte.' : tab === 'sin_llamar' ? '🎉 ¡Todos los clientes urgentes tienen su seguimiento de hoy!' : 'No hay clientes aquí.'}</div>`}</div></section></div>`;
   document.querySelectorAll('[data-tab]').forEach((b) => b.onclick = () => { tab = b.dataset.tab; pintar(); });
-  document.querySelectorAll('[data-ir]').forEach((b) => b.onclick = () => { tab = b.dataset.ir; pintar(); document.querySelector('.tabs').scrollIntoView({ block: 'start', behavior: 'smooth' }); });
+  document.querySelectorAll('[data-ir]').forEach((b) => b.onclick = () => { tab = b.dataset.ir; pintar(); document.querySelector('.cuerpo').scrollIntoView({ block: 'start', behavior: 'smooth' }); });
 }
 
 /* ===== Buscador libre (cualquier cobradora) ===== */
