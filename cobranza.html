@@ -136,7 +136,48 @@ main{max-width:none;padding:18px 24px 40px;gap:18px}
 .clave{background:#FFFCF5;border-style:solid;border-color:#FDE7B0}
 @media(max-width:1000px){.cuerpo{grid-template-columns:1fr}.cuerpo>.side{position:static;flex-direction:row;overflow-x:auto}.side .t{display:none}.side button{width:auto;white-space:nowrap;gap:8px}}
 @media(max-width:560px){.lista{grid-template-columns:1fr}main,.busq{padding-left:12px;padding-right:12px}header{padding:10px 12px}}
+
+/* ===== Temas: claro · suave · oscuro (mismo que el CRM) ===== */
+.riesgo{background:var(--p)}
+.temas{display:flex;gap:2px;background:var(--p3);border:1px solid var(--bd);border-radius:10px;padding:3px}
+.temas button{border:0;background:none;border-radius:7px;padding:5px 8px;font-size:14px;line-height:1;opacity:.6}
+.temas button.on{background:var(--p);box-shadow:0 1px 2px #0002;opacity:1}
+[data-tema=suave]{--bg:#232B33;--p:#2D3741;--p3:#36424E;--bd:#414E5B;--tx:#F6F8FA;--mu:#C5CED8}
+[data-tema=oscuro]{--bg:#0A0F0C;--p:#111814;--p3:#19231E;--bd:#232F29;--tx:#E6EEE9;--mu:#93A59B}
+[data-tema=suave],[data-tema=oscuro]{color-scheme:dark}
+:is([data-tema=suave],[data-tema=oscuro]) :is(.btn,input,select,textarea){background:var(--p3);border-color:var(--bd);color:var(--tx)}
+:is([data-tema=suave],[data-tema=oscuro]) .btn.pri,:is([data-tema=suave],[data-tema=oscuro]) .b-ll{background:var(--marca);border-color:var(--marca);color:#fff}
+:is([data-tema=suave],[data-tema=oscuro]) .b-wa{background:#25D366;border-color:#25D366;color:#fff}
+:is([data-tema=suave],[data-tema=oscuro]) .b-ok{background:#12B76A26;border-color:#12B76A66;color:#6CE9A6}
+:is([data-tema=suave],[data-tema=oscuro]) .b-no{background:#F0443826;border-color:#F0443866;color:#FDA29B}
+:is([data-tema=suave],[data-tema=oscuro]) .b-pr{background:#F7900926;border-color:#F7900966;color:#FEC84B}
+:is([data-tema=suave],[data-tema=oscuro]) .b-chat{background:#2E90FA26;border-color:#2E90FA66;color:#84CAFF}
+:is([data-tema=suave],[data-tema=oscuro]) .caso.st-contesto{background:#12B76A1F;border-color:#12B76A55}
+:is([data-tema=suave],[data-tema=oscuro]) .caso.st-no_contesta{background:#F044381F;border-color:#F0443855}
+:is([data-tema=suave],[data-tema=oscuro]) .caso.st-promete{background:#F790091F;border-color:#F7900955}
+:is([data-tema=suave],[data-tema=oscuro]) .tag.se_pierde,:is([data-tema=suave],[data-tema=oscuro]) .tag.cobrar_hoy,:is([data-tema=suave],[data-tema=oscuro]) .tag.no_contesta{background:#F0443829;color:#FDA29B}
+:is([data-tema=suave],[data-tema=oscuro]) .tag.preparar,:is([data-tema=suave],[data-tema=oscuro]) .tag.promete{background:#F7900929;color:#FEC84B}
+:is([data-tema=suave],[data-tema=oscuro]) .tag.cerrado,:is([data-tema=suave],[data-tema=oscuro]) .tag.contesto{background:#12B76A29;color:#6CE9A6}
+:is([data-tema=suave],[data-tema=oscuro]) .tag.automatico,:is([data-tema=suave],[data-tema=oscuro]) .ret.si{background:#2E90FA29;color:#84CAFF}
+:is([data-tema=suave],[data-tema=oscuro]) .tag.rescate,:is([data-tema=suave],[data-tema=oscuro]) .ret.no{background:#FFFFFF14;color:var(--mu)}
+:is([data-tema=suave],[data-tema=oscuro]) .clave{background:#F7900914;border-color:#F7900944}
+:is([data-tema=suave],[data-tema=oscuro]) .duelo .lado{background:var(--p3);border-color:var(--bd)}
+:is([data-tema=suave],[data-tema=oscuro]) .duelo .lado.gana{background:#12B76A1A;border-color:#12B76A66}
+:is([data-tema=suave],[data-tema=oscuro]) .num-grande{background:#12B76A1F;color:#6CE9A6}
+:is([data-tema=suave],[data-tema=oscuro]) .side button:hover{background:var(--p3)}
+:is([data-tema=suave],[data-tema=oscuro]) .side button.on{background:var(--marca);color:#fff}
+:is([data-tema=suave],[data-tema=oscuro]) .side button .c,:is([data-tema=suave],[data-tema=oscuro]) .bar{background:var(--p3)}
+:is([data-tema=suave],[data-tema=oscuro]) :is(.pts,.top10 .num){background:var(--tx);color:var(--bg)}
+:is([data-tema=suave],[data-tema=oscuro]) [style*="background:#FEF3F2"]{background:#F044381F!important;color:#FDA29B!important}
+:is([data-tema=suave],[data-tema=oscuro]) [style*="background:#ECFDF3"]{background:#12B76A26!important;color:#6CE9A6!important}
+:is([data-tema=suave],[data-tema=oscuro]) [style*="background:#FFFAEB"]{background:#F7900926!important;color:#FEC84B!important}
+:is([data-tema=suave],[data-tema=oscuro]) [style*="background:#FFFFFFB3"]{background:#FFFFFF12!important}
+:is([data-tema=suave],[data-tema=oscuro]) [style*="color:#067647"]{color:#6CE9A6!important}
+:is([data-tema=suave],[data-tema=oscuro]) [style*="color:#B42318"]{color:#FDA29B!important}
+:is([data-tema=suave],[data-tema=oscuro]) [style*="color:#B54708"]{color:#FEC84B!important}
+:is([data-tema=suave],[data-tema=oscuro]) .riesgo .n{color:#F97066}
 </style>
+<script>try{document.documentElement.dataset.tema=({claro:'claro',suave:'suave',oscuro:'oscuro'})[localStorage.getItem('crm_tema')]||'claro'}catch(e){}</script>
 </head>
 <body>
 
@@ -155,6 +196,7 @@ main{max-width:none;padding:18px 24px 40px;gap:18px}
     <div style="flex:1"></div>
     <select id="f-cob" class="cob hidden"></select>
     <div style="text-align:right"><div id="yo-nombre" style="font-weight:700"></div><div id="yo-rol" class="muted" style="font-size:12px"></div></div>
+    <div class="temas" id="temas"><button type="button" data-t="claro" title="Modo claro">☀️</button><button type="button" data-t="suave" title="Modo suave">🌗</button><button type="button" data-t="oscuro" title="Modo oscuro">🌙</button></div>
     <a class="btn sm" href="./" title="Volver al CRM">CRM</a>
     <button class="btn sm" id="salir">Salir</button>
   </header>
@@ -209,6 +251,9 @@ function estadoHoy(x) {
   return { contactado: 'contesto', no_contesta: 'no_contesta', promete: 'promete' }[x.etapa] || null;
 }
 
+function marcarTema() { document.querySelectorAll('#temas [data-t]').forEach((b) => b.classList.toggle('on', b.dataset.t === document.documentElement.dataset.tema)); }
+document.getElementById('temas').addEventListener('click', (e) => { const b = e.target.closest("[data-t]"); if (!b) return; document.documentElement.dataset.tema = b.dataset.t; try { localStorage.setItem("crm_tema", b.dataset.t); } catch (er) {} marcarTema(); });
+marcarTema();
 function toast(t) { const el = $('#toast'); el.textContent = t; el.classList.remove('hidden'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.add('hidden'), 2600); }
 const correo = (u) => { u = String(u || '').trim().toLowerCase(); return u.includes('@') ? u : `${u}@${DOMINIO}`; };
 
