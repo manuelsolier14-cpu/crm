@@ -1400,7 +1400,7 @@ async function vistaConexiones() {
       ${tarjeta('🤖', 'Claude (IA)', 'Cerebro del bot', 'El bot vendedor, las sugerencias y la lectura de comprobantes.', estado(x.ia?.conectada))}
       ${tarjeta('📸', 'Instagram', 'Comentarios y mensajes', 'Responde comentarios y manda DM con palabras clave.', estado(x.instagram?.conectado))}
       ${tarjeta('📘', 'Facebook', 'Página y comentarios', 'Responde y oculta comentarios de tu página y tus anuncios.', estado(x.facebook?.conectado))}
-      ${tarjeta('📦', 'Zentro', 'Pedidos confirmados', 'Cada pedido confirmado se registra en Zentro y de ahí va al courier.', estado(false, 'Lo conectamos al final'))}
+      ${tarjeta('📦', 'Unbox System', 'ERP · pedidos, envíos y cobranza', 'Los pedidos del ERP llegan solos cada 3 minutos; cada venta confirmada aquí se crea o confirma en el ERP con su asesora. Cobranza se llena desde el ERP.', estado(true))}
       ${tarjeta('🎵', 'TikTok', 'Mensajes y comentarios', 'Requiere aprobación de TikTok para desarrolladores.', estado(false, 'Muy pronto'))}
     </div>`;
   $('#cx-rec').onclick = vistaConexiones;
@@ -2254,8 +2254,6 @@ const INTEG = {
     campos: [['usuario', '@usuario de Instagram', '@unboxperu'], ['palabras', 'Palabras clave para mandar DM (separadas por coma)', 'precio, info, quiero']] },
   facebook: { ico: '📘', t: 'Facebook', pasos: ['Elige la página de Facebook donde salen tus anuncios.', 'Escribe abajo el link o nombre de la página y qué debe hacer el bot.', 'Me avisas por el chat: yo genero el permiso de la página con tu usuario del sistema "CRM UNBOX".'],
     campos: [['pagina', 'Link o nombre de la página', 'facebook.com/unboxperu'], ['palabras', 'Palabras clave para mandar mensaje privado', 'precio, info, quiero']] },
-  zentro: { ico: '📦', t: 'Zentro', pasos: ['Pídele al programador de Zentro la URL de su API y un token de acceso.', 'Pégalos abajo. El token queda guardado solo para administradores.', 'Cuando lo guardes, yo hago la prueba y activo el envío automático de pedidos confirmados.'],
-    campos: [['url', 'URL de la API de Zentro', 'https://api.zentro…'], ['token', 'Token de acceso', 'pega aquí el token'], ['tienda', 'ID de tu tienda en Zentro (si te lo dan)', '']] },
   tiktok: { ico: '🎵', t: 'TikTok', pasos: ['TikTok pide aprobar una app de desarrollador para leer mensajes y comentarios (tarda unas semanas).', 'Deja tu @usuario y te aviso apenas TikTok lo permita.'], campos: [['usuario', '@usuario de TikTok', '@unboxperu']] },
 };
 const _vistaConexiones = vistaConexiones;

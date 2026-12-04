@@ -200,7 +200,7 @@ main{max-width:none;padding:18px 24px 40px;gap:18px}
     <a class="btn sm" href="./" title="Volver al CRM">CRM</a>
     <button class="btn sm" id="salir">Salir</button>
   </header>
-  <div class="busq"><div class="in"><input id="q" type="search" inputmode="search" placeholder="🔎 Buscar cliente por celular, DNI, N° de pedido o código Zentro (de cualquier cobradora)" autocomplete="off"><button class="btn hidden" id="q-x" type="button">✕</button></div><div id="res" class="lista hidden"></div></div>
+  <div class="busq"><div class="in"><input id="q" type="search" inputmode="search" placeholder="🔎 Buscar cliente por celular, DNI, N° de pedido o guía (de cualquier cobradora)" autocomplete="off"><button class="btn hidden" id="q-x" type="button">✕</button></div><div id="res" class="lista hidden"></div></div>
   <main id="main"></main>
 </section>
 
@@ -242,7 +242,7 @@ const diaLima = (t) => t ? new Date(t).toLocaleDateString('en-CA', { timeZone: '
 const horaLima = (t) => t ? new Date(t).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Lima' }) : '';
 function unidades(x) {
   if (x.unidades) return Number(x.unidades);
-  let n = 0; String(x.producto || '').replace(/(\d+)\s*x\s/gi, (m, d) => { n += +d; return m; }); return Math.max(1, n);
+  let n = 0; String(x.producto || '').replace(/(\d+)\s*[x×]\s*/gi, (m, d) => { n += +d; return m; }); return Math.max(1, n);
 }
 function estadoHoy(x) {
   if (marca[x.id]) return marca[x.id];
@@ -394,7 +394,7 @@ async function buscar() {
   if ($('#q').value.trim() !== q) return;
   extra = Object.fromEntries(filas.map((x) => [x.id, x]));
   box.innerHTML = `<div class="res-t"><span>🔎 ${filas.length} resultado(s) para “${esc(q)}”</span><button class="btn sm" type="button" onclick="document.getElementById('q-x').click()">Cerrar búsqueda</button></div>`
-    + (filas.map((x) => tarjeta(x, 0, true)).join('') || '<div class="card vacio">No encontré ese cliente. Prueba con el celular, DNI, N° de pedido o código Zentro.</div>');
+    + (filas.map((x) => tarjeta(x, 0, true)).join('') || '<div class="card vacio">No encontré ese cliente. Prueba con el celular, DNI, N° de pedido o guía.</div>');
   box.classList.remove('hidden');
 }
 
@@ -407,7 +407,7 @@ function tarjeta(x, n, busq) {
   return `<div class="card caso ${x.nivel} ${st ? 'st-' + st : ''}" data-id="${x.id}">
     <div class="entre"><div class="fila" style="gap:10px;flex-wrap:nowrap">${n ? `<div class="num">${n}</div>` : ''}<div>
       <div style="font-weight:800;font-size:15px">${esc(x.cliente || 'Pedido ' + x.numero)}</div>
-      <div class="muted" style="font-size:12.5px">${x.zentro_id ? `<a class="zen" target="_blank" href="https://zentro.one/dashboard/orders/${esc(x.zentro_id)}">#${esc(x.numero)} ↗</a>` : '#' + esc(x.numero)} · ${esc(x.courier || '')}${x.agencia_nombre ? ' · ' + esc(x.agencia_nombre) : ''} · ${esc([x.provincia, x.departamento].filter(Boolean).join(', '))}</div></div></div>
+      <div class="muted" style="font-size:12.5px">${'#' + esc(x.numero)} · ${esc(x.courier || '')}${x.agencia_nombre ? ' · ' + esc(x.agencia_nombre) : ''} · ${esc([x.provincia, x.departamento].filter(Boolean).join(', '))}</div></div></div>
       <div style="text-align:right"><div class="saldo">${soles(x.saldo)}</div>${!cerrado ? `<span class="pts" title="Puntaje de prioridad">${x.puntaje}</span>` : ''}</div></div>
     <div class="fila">${cerrado ? `<span class="tag cerrado">${logro}</span>` : `<span class="tag ${x.nivel}">${NIVELES[x.nivel]?.t || x.nivel}</span>`}${st ? `<span class="tag ${st}">${ESTADOS[st]}</span>` : ''}<span class="motivo">${cerrado ? '' : esc(x.motivo)}</span>${dias && !cerrado ? `<span class="muted">· ${dias}</span>` : ''}${cerrado ? '' : insigniaLlamadas(x)}${x.nivel === 'rescate' ? (uds > 2 ? `<span class="ret si">🔁 Mandar a retorno (${uds} uds)</span>` : `<span class="ret no">⛔ No retornar (${uds} ud${uds > 1 ? 's' : ''})</span>`) : ''}</div>
     <div class="muted" style="font-size:12.5px">${esc(x.producto || '')}${x.adelanto > 0 ? ` · adelantó ${soles(x.adelanto)}` : ' · sin adelanto'}${x.intentos ? ` · ${x.intentos} intento(s)` : ''}${(esFiltroTodos() || busq) && x.cobrador ? ` · <b>${esc(x.cobrador)}</b>` : ''}</div>
