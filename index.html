@@ -266,7 +266,7 @@ tr:last-child td{border-bottom:0}
 <section id="vista-login" class="centro hidden"><form class="caja card" id="f-login">
   <div class="logo"><div class="u marca-letra">U</div><b class="marca-nombre">CRM</b></div>
   <h2>Ingresar</h2>
-  <label>Usuario o correo<input name="usuario" required autocomplete="username" placeholder="tu usuario o tu correo"></label>
+  <label>Usuario o correo<input name="usuario" required autocomplete="username" placeholder="tu correo de Unbox System o tu usuario"></label>
   <label>Contraseña<input name="password" type="password" required autocomplete="current-password"></label>
   <div class="err" id="e-login"></div><button class="btn pri" type="submit">Entrar</button>
   <button type="button" class="btn" id="olvide" style="border:0;background:none;color:var(--marca);font-weight:600">¿Olvidaste tu contraseña?</button>
@@ -477,6 +477,7 @@ async function iniciar() {
   try { const e = await llamar('admin-usuarios', { accion: 'estado' }); mostrar(e.hay_admin ? 'vista-login' : 'vista-activar'); }
   catch { $('#cargando-txt').textContent = FALLO; }
 }
+async function loginErp(email, password) { try { const r = await fetch(`${CONFIG.supabaseUrl}/functions/v1/login-erp`, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: CONFIG.supabaseKey }, body: JSON.stringify({ email, password }) }); return await r.json(); } catch { return null; } }
 const correo = (u) => { const v = String(u).trim().toLowerCase(); return v.includes('@') ? v : `${v}@${CONFIG.dominioUsuarios}`; };
 async function correoLogin(u) { const v = String(u).trim().toLowerCase(); if (v.includes('@')) return v; try { const { data } = await sb.rpc('email_login', { p_usuario: v }); if (data) return data; } catch {} return correo(v); }
 $('#f-activar').addEventListener('submit', async (ev) => {
@@ -489,8 +490,11 @@ $('#f-activar').addEventListener('submit', async (ev) => {
 });
 $('#f-login').addEventListener('submit', async (ev) => {
   ev.preventDefault(); const f = new FormData(ev.target); $('#e-login').textContent = '';
-  const { error } = await sb.auth.signInWithPassword({ email: await correoLogin(f.get('usuario')), password: f.get('password') });
-  if (error) { $('#e-login').textContent = 'Usuario o contraseña incorrectos'; return; }
+  const u = String(f.get('usuario') || '').trim().toLowerCase(), pw = f.get('password');
+  let r = null;
+  if (u.includes('@')) r = await loginErp(u, pw); // mismo correo y contraseña de Unbox System
+  let { error } = await sb.auth.signInWithPassword({ email: await correoLogin(u), password: pw });
+  if (error) { $('#e-login').textContent = r && r.error && r.error !== 'Correo o contraseña incorrectos' ? r.error : 'Usuario o contraseña incorrectos'; return; }
   entrar();
 });
 $('#salir').innerHTML = ic('salir');

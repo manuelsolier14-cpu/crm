@@ -183,8 +183,8 @@ main{max-width:none;padding:18px 24px 40px;gap:18px}
 
 <section id="v-login" class="centro hidden"><form class="card caja" id="f-login">
   <div class="logo"><div class="u">U</div>Cobranza · CRM UNBOX</div>
-  <p class="muted" style="margin:0">Entra con el mismo usuario del CRM.</p>
-  <input name="usuario" placeholder="Usuario" autocomplete="username" required>
+  <p class="muted" style="margin:0">Entra con tu correo y contraseña de Unbox System (o tu usuario del CRM).</p>
+  <input name="usuario" placeholder="Correo de Unbox System o usuario" autocomplete="username" required>
   <input name="password" type="password" placeholder="Contraseña" autocomplete="current-password" required>
   <div id="e-login" style="color:#B42318;font-size:13px;min-height:16px"></div>
   <button class="btn pri" type="submit">Entrar</button>
@@ -259,7 +259,9 @@ const correo = (u) => { u = String(u || '').trim().toLowerCase(); return u.inclu
 
 $('#f-login').addEventListener('submit', async (e) => {
   e.preventDefault(); const f = new FormData(e.target); $('#e-login').textContent = '';
-  const { error } = await sb.auth.signInWithPassword({ email: correo(f.get('usuario')), password: f.get('password') });
+  const u = String(f.get('usuario') || '').trim().toLowerCase();
+  if (u.includes('@')) { try { await fetch(`${SB_URL}/functions/v1/login-erp`, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SB_KEY }, body: JSON.stringify({ email: u, password: f.get('password') }) }); } catch (er) {} }
+  const { error } = await sb.auth.signInWithPassword({ email: correo(u), password: f.get('password') });
   if (error) { $('#e-login').textContent = 'Usuario o contraseña incorrectos'; return; }
   iniciar();
 });
