@@ -266,6 +266,14 @@ tr:last-child td{border-bottom:0}
 .np-fotos img.on{border-color:var(--marca);box-shadow:0 0 0 3px #16A34A33}
 .np-subir{width:74px;height:74px;border:2px dashed var(--bd);border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:12px;cursor:pointer;color:var(--mu)}
 @media(max-width:640px){.np-ent{grid-template-columns:1fr}}
+#rec-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 10px;margin-bottom:6px;border:1px solid var(--rd);border-radius:10px;background:rgba(239,68,68,.08);font-size:13px}
+#rec-bar.pausa{border-color:var(--mu,#888);background:transparent}#rec-bar.pausa .rec-dot{animation:none;opacity:.4}
+#rec-bar audio{height:34px;max-width:260px}#rec-bar .btn{padding:4px 10px;font-size:12px;min-height:30px}
+.rec-dot{width:10px;height:10px;border-radius:50%;background:var(--rd);animation:recp 1s infinite}@keyframes recp{50%{opacity:.25}}
+.tk{margin-left:4px;opacity:.8}.tk.leido{color:#34b7f1;opacity:1;font-weight:600}.tk.falla{color:var(--rd);opacity:1;font-weight:600}
+.m .fh{font-size:11px;margin-top:4px;padding-top:4px;border-top:1px dashed var(--bd2);opacity:.85;text-transform:none}
+.lnk{color:#2f80ed;text-decoration:underline;word-break:break-all}.m.out .lnk{color:#1a73e8}
+.listo-msg{margin-top:6px;padding:8px;border-radius:8px;background:var(--p1);border:1px dashed var(--bd2);font-weight:400}
 </style>
 </head>
 <body>
@@ -312,6 +320,7 @@ tr:last-child td{border-bottom:0}
     </div>
     <div class="vista hidden" id="v-dashboard"><div class="pagina" id="p-dashboard"></div></div>
     <div class="vista hidden" id="v-carritos"><div class="pagina" id="p-carritos"></div></div>
+    <div class="vista hidden" id="v-correos"><div class="pagina" id="p-correos"></div></div>
     <div class="vista hidden" id="v-embudo"><div class="pagina" id="p-embudo"></div></div>
     <div class="vista hidden" id="v-pedidos"><div class="pagina" id="p-pedidos"></div></div>
     <div class="vista hidden" id="v-guias"><div class="pagina" id="p-guias"></div></div>
@@ -574,6 +583,7 @@ const MENU = [
   { v: 'cobranza', t: 'Cobranza', i: 'check' },
   { v: 'guias', t: 'Guías por enviar', i: 'enviar' },
   { v: 'carritos', t: 'Carritos abandonados', i: 'shopify', sub: true },
+  { v: 'correos', t: 'Correos (email marketing)', i: 'enviar', sub: true },
   { v: 'embudo', t: 'CRM de clientes', i: 'embudo' },
   { v: 'metricas', t: 'Métricas del chat', i: 'reloj' },
   { v: 'ventasbot', t: 'Ventas del bot', i: 'ia' },
@@ -598,6 +608,7 @@ function puede(v) {
   if (v === 'chats' || v === 'embudo') return true;
   if (v === 'guias') return ['supervisora', 'cobranza', 'despacho', 'asesora'].includes(yo.rol);
   if (v === 'equipo') return false;
+  if (v === 'correos') return yo.rol === 'supervisora';
   const p = permisos[yo.rol];
   if (!p) return yo.rol === 'supervisora' ? v !== 'equipo' : ['embudo', 'pedidos', 'rapidas'].includes(v);
   return (p.secciones || []).includes(v);
@@ -611,7 +622,7 @@ function pintarMenu() {
 }
 $('#atajos').addEventListener('click', (e) => { const b = e.target.closest('button[data-v]'); if (b) ir(b.dataset.v); });
 $('#nav').addEventListener('click', (e) => { const b = e.target.closest('button[data-v]'); if (b) ir(b.dataset.v); });
-const VISTAS = { guias: () => vistaGuias(), dashboard: () => vistaDashboard(), carritos: () => vistaCarritos(), embudo: () => vistaEmbudo(), pedidos: () => vistaPedidos(), metricas: () => vistaMetricas(), ventasbot: () => vistaVentasBot(), catalogo: () => vistaCatalogo(), multimedia: () => vistaMultimedia(), rapidas: () => vistaRapidas(), confirmacion: () => vistaConfirmacion(), ia: () => vistaIA(), supervision: () => vistaSupervision(), comentarios: () => vistaComentarios(), conexiones: () => vistaConexiones(), equipo: () => vistaEquipo() };
+const VISTAS = { guias: () => vistaGuias(), dashboard: () => vistaDashboard(), carritos: () => vistaCarritos(), correos: () => vistaCorreos(), embudo: () => vistaEmbudo(), pedidos: () => vistaPedidos(), metricas: () => vistaMetricas(), ventasbot: () => vistaVentasBot(), catalogo: () => vistaCatalogo(), multimedia: () => vistaMultimedia(), rapidas: () => vistaRapidas(), confirmacion: () => vistaConfirmacion(), ia: () => vistaIA(), supervision: () => vistaSupervision(), comentarios: () => vistaComentarios(), conexiones: () => vistaConexiones(), equipo: () => vistaEquipo() };
 function ir(v) {
   if (v === 'cobranza') { location.href = 'cobranza.html'; return; }
   if (!puede(v)) v = 'chats';
@@ -890,6 +901,42 @@ function cuerpoMensaje(m) {
 function textoDe(m, med, url, t) {
   return m.texto && !/^\[(Imagen|Audio|Video|Documento|Sticker|imagen|video|audio|documento)\]/.test(m.texto) && !(url && /^(📷|🎬|🎤|📄)/.test(m.texto)) ? `<div class="tx">${fmtWA(m.texto.trim())}</div>` : (med ? '' : (m.texto === '' ? '' : `<div class="tx">${esc(m.texto || '[' + t + ']')}</div>`));
 }
+// Nota interna "📲 App Mi Tratamiento ... --- <mensaje>": la asesora lo envía con un clic
+function tarjetaListo(d, m) {
+  if (m.direccion !== 'interno' || !String(m.texto || '').startsWith('📲 App Mi Tratamiento') || !m.texto.includes('\n---\n')) return;
+  const cuerpo = m.texto.split('\n---\n').slice(1).join('\n---\n').trim(); if (!cuerpo) return;
+  const enviado = /✅ ENVIADO/.test(m.texto);
+  const tx = d.querySelector('.tx'); if (tx) tx.innerHTML = `<b>📲 Mensaje listo para enviar</b><div class="listo-msg">${fmtWA(cuerpo)}</div>`;
+  d.insertAdjacentHTML('beforeend', enviado ? '<div class="muted" style="font-size:12px;margin-top:6px">✅ Ya se envió al cliente</div>' : '<button class="btn pri sm" data-listo style="margin-top:6px">➤ Enviar al cliente</button>');
+  const b = d.querySelector('[data-listo]'); if (!b) return;
+  b.onclick = async () => {
+    b.disabled = true; b.textContent = 'Enviando…';
+    try {
+      await llamar('whatsapp-enviar', { conversacion_id: m.conversacion_id || sel.id, texto: cuerpo });
+      await sb.from('mensajes').update({ texto: m.texto.replace('📲 App Mi Tratamiento:', '📲 App Mi Tratamiento: ✅ ENVIADO ·') }).eq('id', m.id);
+      b.outerHTML = '<div class="muted" style="font-size:12px;margin-top:6px">✅ Ya se envió al cliente</div>'; toast('Mensaje enviado ✅');
+    } catch (e) { b.disabled = false; b.textContent = '➤ Enviar al cliente'; toast('No se pudo enviar: ' + e.message + ' (si pasaron más de 24 h sin que el cliente escriba, primero escríbele con una plantilla)'); }
+  };
+}
+// Estado del envío con palabras (como WhatsApp): ✓ enviado · ✓✓ entregado · ✓✓ azul leído · ⚠ no se envió
+function tickHtml(m) {
+  if (m.direccion !== 'saliente') return '';
+  const e = m.estado_envio;
+  if (e === 'read') return '<span class="tk leido" title="El cliente ya lo leyó">✓✓ Leído</span>';
+  if (e === 'delivered') return '<span class="tk" title="Llegó al celular del cliente (aún no lo abre)">✓✓ Entregado</span>';
+  if (e === 'sent') return '<span class="tk" title="Salió de nuestro WhatsApp; aún no llega a su celular (puede tener el celular apagado o sin internet)">✓ Enviado</span>';
+  if (e === 'failed') return '<span class="tk falla" title="WhatsApp no lo pudo entregar">⚠ No se envió</span>';
+  return '<span class="tk" title="Enviando…">🕓</span>';
+}
+const horaMsg = (m) => new Date(m.created_at).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' });
+const fechaHoraHtml = (m) => `<div class="fh">📅 ${new Date(m.created_at).toLocaleString('es-PE', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' })}</div>`;
+// Doble clic sobre un mensaje: muestra u oculta su fecha y hora exacta
+document.addEventListener('dblclick', (e) => {
+  const d = e.target.closest('#msgs .m'); if (!d || !d._m || e.target.closest('button,a,audio,video,img')) return;
+  const f = d.querySelector('.fh'); if (f) { f.remove(); return; }
+  const t = d.querySelector('.t'); (t || d.lastElementChild).insertAdjacentHTML('afterend', fechaHoraHtml(d._m));
+  window.getSelection()?.removeAllRanges();
+});
 function pintarMensaje(m, nuevo) {
   const box = $('#msgs'); if (!box) return;
   if (m.id && box.querySelector(`[data-mid="${m.id}"]`)) return;
@@ -898,10 +945,11 @@ function pintarMensaje(m, nuevo) {
   const autor = m.autor_tipo === 'cliente' ? (sel.contactos?.nombre || 'Cliente') : m.autor_tipo === 'sistema' ? 'Sistema' : m.autor_tipo === 'ia' ? '🤖 Bot' : (equipo.find((e) => e.id === m.autor_id)?.nombre || 'Asesora');
   const clase = m.direccion === 'entrante' ? 'in' : m.direccion === 'interno' ? 'int' : 'out' + (m.autor_tipo === 'ia' ? ' ia' : '');
   const d = document.createElement('div'); d.className = 'm ' + clase; d.dataset.mid = m.id || '';
-  const tick = m.estado_envio === 'read' ? '✓✓ leído' : m.estado_envio === 'delivered' ? '✓✓' : m.estado_envio === 'sent' ? '✓' : m.estado_envio === 'failed' ? '⚠ falló' : '';
-  d.innerHTML = `<div class="w" style="color:${clase === 'in' ? 'var(--bl)' : clase === 'int' ? 'var(--am)' : 'var(--mo)'}">${esc(autor)}${clase === 'int' ? ' · nota interna' : ''}</div>${cuerpoMensaje(m)}<div class="t">${new Date(m.created_at).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' })} ${tick}</div>
+  const tick = tickHtml(m);
+  d.innerHTML = `<div class="w" style="color:${clase === 'in' ? 'var(--bl)' : clase === 'int' ? 'var(--am)' : 'var(--mo)'}">${esc(autor)}${clase === 'int' ? ' · nota interna' : ''}</div>${cuerpoMensaje(m)}<div class="t">${horaMsg(m)} ${tick}</div>
     ${m.autor_tipo === 'ia' && m.direccion === 'saliente' && esJefa() ? `<button class="btn ico sm corr" title="Corregir al bot: enséñale cómo debió responder" data-corr="${m.id}">${ic('lapiz')}</button>` : ''}`;
-  box.appendChild(d);
+  box.appendChild(d); d._m = m;
+  tarjetaListo(d, m);
   const img = d.querySelector('[data-ver]'); if (img) img.onclick = () => ver(img.dataset.ver, 'imagen');
   const cb = d.querySelector('[data-corr]'); if (cb) cb.onclick = () => corregirBot(m);
   if (nuevo) bajar();
@@ -909,7 +957,8 @@ function pintarMensaje(m, nuevo) {
 function actualizarMensaje(m) {
   const el = $(`#msgs [data-mid="${m.id}"]`); if (!el) return;
   const t = el.querySelector('.t'); const autorEl = el.querySelector('.w').outerHTML; const corr = el.querySelector('.corr');
-  el.innerHTML = autorEl + cuerpoMensaje(m) + (t ? t.outerHTML.replace(/(✓✓ leído|✓✓|✓|⚠ falló)?<\/div>$/, (m.estado_envio === 'read' ? '✓✓ leído' : m.estado_envio === 'delivered' ? '✓✓' : m.estado_envio === 'sent' ? '✓' : m.estado_envio === 'failed' ? '⚠ falló' : '') + '</div>') : '') + (corr ? corr.outerHTML : '');
+  const fh = el.querySelector('.fh'); el._m = m;
+  el.innerHTML = autorEl + cuerpoMensaje(m) + (t ? `<div class="t">${horaMsg(m)} ${tickHtml(m)}</div>` : '') + (fh ? fechaHoraHtml(m) : '') + (corr ? corr.outerHTML : '');
   const img = el.querySelector('[data-ver]'); if (img) img.onclick = () => ver(img.dataset.ver, 'imagen');
   const cb = el.querySelector('[data-corr]'); if (cb) cb.onclick = () => corregirBot(m);
 }
@@ -992,27 +1041,54 @@ async function aMp3(blob) {
   return new File(partes, `nota-de-voz-${Date.now()}.mp3`, { type: 'audio/mpeg' });
 }
 let grabadora = null;
+// Nota de voz: grabar → pausar/seguir → detener → escuchar → enviar o borrar (en la API no se puede borrar lo enviado)
+function barraGrabar(html) {
+  let bar = $('#rec-bar');
+  if (!bar) { $('#composer').insertAdjacentHTML('afterbegin', '<div id="rec-bar"></div>'); bar = $('#rec-bar'); }
+  bar.innerHTML = html; return bar;
+}
+function quitarBarraGrabar() { const b = $('#rec-bar'); if (b) { const a = b.querySelector('audio'); if (a?.src) URL.revokeObjectURL(a.src); b.remove(); } }
 async function grabar() {
   const b = $('#b-mic');
-  if (grabadora) { grabadora.stop(); return; }
+  if (grabadora) { if (grabadora.state !== 'inactive') grabadora.stop(); return; }
+  if ($('#rec-bar')) return toast('Primero envía o borra el audio que ya grabaste');
   if (!window.MediaRecorder) return toast('Este navegador no puede grabar audio. Usa Chrome.');
   const tipo = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4'].find((t) => MediaRecorder.isTypeSupported(t)) || '';
   cargarLame().catch(() => null); // se va cargando mientras graba
-  try {
-    const st = await navigator.mediaDevices.getUserMedia({ audio: true });
-    const partes = []; grabadora = new MediaRecorder(st, tipo ? { mimeType: tipo } : undefined);
-    grabadora.ondataavailable = (e) => { if (e.data?.size) partes.push(e.data); };
-    grabadora.onstop = async () => {
-      st.getTracks().forEach((x) => x.stop()); b.style.color = ''; b.title = 'Grabar nota de voz'; grabadora = null;
-      toast('Enviando nota de voz…');
+  let st;
+  try { st = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch { return toast('No tengo permiso para usar el micrófono'); }
+  const partes = []; let descartar = false, seg = 0, reloj = null;
+  const fmt = (n) => `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`;
+  const tic = () => { const t = $('#rec-t'); if (t) t.textContent = fmt(seg); };
+  grabadora = new MediaRecorder(st, tipo ? { mimeType: tipo } : undefined);
+  grabadora.ondataavailable = (e) => { if (e.data?.size) partes.push(e.data); };
+  grabadora.onstop = () => {
+    clearInterval(reloj); st.getTracks().forEach((x) => x.stop()); b.style.color = ''; b.title = 'Grabar nota de voz'; grabadora = null;
+    if (descartar || !partes.length) { quitarBarraGrabar(); if (descartar) toast('Audio borrado 🗑️'); return; }
+    const blob = new Blob(partes, { type: (tipo || 'audio/webm').split(';')[0] });
+    const bar = barraGrabar(`<audio controls src="${URL.createObjectURL(blob)}"></audio><span class="muted">${fmt(seg)}</span>
+      <button class="btn" id="rec-del" title="Borrar sin enviar">🗑️ Borrar</button><button class="btn pri" id="rec-ok" title="Enviar al cliente">➤ Enviar</button>`);
+    bar.querySelector('#rec-del').onclick = () => { quitarBarraGrabar(); toast('Audio borrado 🗑️'); };
+    bar.querySelector('#rec-ok').onclick = async (ev) => {
+      ev.target.disabled = true; bar.querySelector('#rec-del').disabled = true; toast('Enviando nota de voz…');
       try {
-        const file = await aMp3(new Blob(partes, { type: (tipo || 'audio/webm').split(';')[0] }));
+        const file = await aMp3(blob);
         const a = await subirArchivo(file); await enviar({ tipo: 'audio', media_url: a.url, media_mime: 'audio/mpeg', media_nombre: a.nombre });
-        toast('Nota de voz enviada ✅');
-      } catch (e) { toast('No se pudo enviar el audio: ' + e.message); }
+        quitarBarraGrabar(); toast('Nota de voz enviada ✅');
+      } catch (e) { ev.target.disabled = false; bar.querySelector('#rec-del').disabled = false; toast('No se pudo enviar el audio: ' + e.message); }
     };
-    grabadora.start(); b.style.color = 'var(--rd)'; b.title = 'Toca de nuevo para enviar'; toast('Grabando… toca el micrófono otra vez para enviar');
-  } catch { toast('No tengo permiso para usar el micrófono'); }
+  };
+  const bar = barraGrabar(`<span class="rec-dot"></span><b id="rec-t">0:00</b><span class="muted" id="rec-est">Grabando…</span>
+    <button class="btn" id="rec-pausa" title="Pausar">⏸ Pausar</button><button class="btn" id="rec-borrar" title="Borrar sin enviar">🗑️ Borrar</button><button class="btn pri" id="rec-stop" title="Detener y escuchar antes de enviar">⏹ Detener</button>`);
+  bar.querySelector('#rec-pausa').onclick = (ev) => {
+    if (!grabadora) return;
+    if (grabadora.state === 'recording') { grabadora.pause(); clearInterval(reloj); ev.target.textContent = '▶ Seguir'; $('#rec-est').textContent = 'En pausa'; bar.classList.add('pausa'); }
+    else if (grabadora.state === 'paused') { grabadora.resume(); reloj = setInterval(() => { seg++; tic(); }, 1000); ev.target.textContent = '⏸ Pausar'; $('#rec-est').textContent = 'Grabando…'; bar.classList.remove('pausa'); }
+  };
+  bar.querySelector('#rec-borrar').onclick = () => { descartar = true; if (grabadora) grabadora.stop(); };
+  bar.querySelector('#rec-stop').onclick = () => { if (grabadora) grabadora.stop(); };
+  grabadora.start(); reloj = setInterval(() => { seg++; tic(); }, 1000);
+  b.style.color = 'var(--rd)'; b.title = 'Detener grabación';
 }
 function abrirRapidas(q) {
   cerrarPop();
@@ -2055,6 +2131,28 @@ async function vistaCarritos() {
   $('#ca-exp').onclick = () => csv('carritos.csv', [['Fecha', 'Nombre', 'Teléfono', 'Email', 'Productos', 'Total', 'Estado'], ...l0.map((x) => [new Date(x.created_at).toLocaleString('es-PE'), x.nombre, x.telefono, x.email, (x.productos || []).map((p) => `${p.cantidad}x ${p.nombre}`).join(' + '), x.total, x.estado])]);
 }
 
+/* ======================= CORREOS PARA EMAIL MARKETING ======================= */
+async function vistaCorreos() {
+  const cont = $('#p-correos'); cont.innerHTML = '<div class="muted">Cargando…</div>';
+  const { data, error } = await sb.rpc('correos_marketing_lista');
+  if (error) { cont.innerHTML = `<div class="card">No se pudo cargar: ${esc(error.message)}</div>`; return; }
+  const l0 = data || [];
+  const hoyIni = new Date(); hoyIni.setHours(0, 0, 0, 0);
+  cont.innerHTML = `<div class="cab"><div><h2 style="font-size:26px">Correos (email marketing)</h2><p>Correos que los clientes nos dieron por WhatsApp al crear su app Mi Tratamiento. Aceptaron recibir descuentos y promociones.</p></div><div class="fila"><button class="btn" id="co-rec">${ic('recargar')}Actualizar</button><button class="btn pri" id="co-exp">⬇ Descargar CSV</button></div></div>
+    <div class="fila" style="gap:10px;margin-bottom:10px"><div class="card" style="padding:10px 14px"><div class="muted" style="font-size:12px">Total</div><b style="font-size:22px">${l0.length}</b></div><div class="card" style="padding:10px 14px"><div class="muted" style="font-size:12px">Hoy</div><b style="font-size:22px">${l0.filter((x) => new Date(x.creado_at) >= hoyIni).length}</b></div></div>
+    <div class="fila"><input id="co-q" placeholder="Buscar por correo, nombre, celular o producto…" style="flex:1;min-width:220px"></div>
+    <div id="co-l"></div>`;
+  const pintar = () => {
+    const q = $('#co-q').value.toLowerCase();
+    const l = l0.filter((x) => !q || `${x.email} ${x.nombre} ${x.celular} ${x.productos}`.toLowerCase().includes(q));
+    $('#co-l').innerHTML = l.length ? `<div class="tabla"><table><thead><tr><th>Fecha</th><th>Correo</th><th>Nombre</th><th>Celular</th><th>Producto</th></tr></thead><tbody>${l.map((x) => `<tr><td>${horaLarga(x.creado_at)}</td><td><b>${esc(x.email)}</b></td><td>${esc(x.nombre || '')}</td><td>${x.celular ? esc(x.celular) : ''}</td><td>${esc(x.productos || '')}</td></tr>`).join('')}</tbody></table></div>`
+      : `<div class="card"><div class="vacio" style="padding:50px"><div style="font-size:44px">📧</div><b>Aún no hay correos</b><span>Se guardan solos cuando un cliente confirma su pedido y responde con su correo.</span></div></div>`;
+  };
+  $('#co-q').oninput = pintar; pintar();
+  $('#co-rec').onclick = vistaCorreos;
+  $('#co-exp').onclick = () => csv('correos-unbox.csv', [['Fecha', 'Correo', 'Nombre', 'Celular', 'Producto', 'Acepta promociones'], ...l0.map((x) => [new Date(x.creado_at).toLocaleString('es-PE'), x.email, x.nombre, x.celular, x.productos, x.acepta_promos ? 'Sí' : 'No'])]);
+}
+
 /* ======================= GUÍAS DE ENVÍO (Unbox System + Zentro) ======================= */
 const fechaCorta = (d) => d ? new Date(d).toLocaleDateString('es-PE', { day: '2-digit', month: 'short' }) : '—';
 function etiquetaGuia(g) {
@@ -2691,7 +2789,8 @@ async function montarEcom() {
 /* ---------- formato WhatsApp: *negrita* _cursiva_ ~tachado~ ---------- */
 function fmtWA(t) {
   return esc(String(t ?? '')).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/(^|[\s(])\*(?!\s)([^*\n]+?)\*(?=[\s.,!?):]|$)/gm, '$1<b>$2</b>')
-    .replace(/(^|[\s(])_(?!\s)([^_\n]+?)_(?=[\s.,!?):]|$)/gm, '$1<i>$2</i>').replace(/(^|[\s(])~(?!\s)([^~\n]+?)~(?=[\s.,!?):]|$)/gm, '$1<s>$2</s>');
+    .replace(/(^|[\s(])_(?!\s)([^_\n]+?)_(?=[\s.,!?):]|$)/gm, '$1<i>$2</i>').replace(/(^|[\s(])~(?!\s)([^~\n]+?)~(?=[\s.,!?):]|$)/gm, '$1<s>$2</s>')
+    .replace(/(^|[\s(>])(https?:\/\/[^\s<]+?)(?=[.,!?)]*(?:\s|<|$))/g, (_, a, u) => `${a}<a href="${u}" target="_blank" rel="noopener" class="lnk">${u}</a>`);
 }
 
 /* ---------- modo Responder / Nota interna (más claro que el check) ---------- */
