@@ -886,8 +886,9 @@ function pintarSugerencia() {
   const s = sel.sugerencia_ia, r = sel.resumen_ia;
   if (!s && !r) { box.classList.add('hidden'); return; }
   box.classList.remove('hidden');
-  box.innerHTML = `${r ? `<div style="font-size:12.5px"><b style="color:var(--mo)">Resumen del bot:</b> ${esc(r)}</div>` : ''}
+  box.innerHTML = `${r ? `<div class="res" title="Toca para ver todo" style="font-size:12.5px"><b style="color:var(--mo)">Resumen del bot:</b> ${esc(r)}</div>` : ''}
     ${s ? `<div style="font-size:13px"><b style="color:var(--mo)">✨ Sugerencia:</b> ${esc(s)}</div><div class="fila"><button class="btn sm pri" id="sug-usar">Usar</button><button class="btn sm" id="sug-desc">Descartar</button></div>` : ''}`;
+  const res = $('#sug .res'); if (res) res.onclick = () => res.classList.toggle('abierto');
   if ($('#sug-usar')) $('#sug-usar').onclick = () => { $('#txt').value = s; $('#txt').focus(); actualizarConv({ sugerencia_ia: null }); };
   if ($('#sug-desc')) $('#sug-desc').onclick = () => actualizarConv({ sugerencia_ia: null });
 }
@@ -2932,5 +2933,27 @@ pintarEmbudo = function (...a) {
 };
 </script>
 <script>iniciar();</script>
+<style>
+/* Chat más alto: todo lo de arriba y abajo de los mensajes ocupa menos espacio */
+#chat-head{padding:6px 14px;gap:6px}
+.banner{padding:3px 10px;font-size:12px}
+#sug{margin:0 12px 4px;padding:6px 10px;gap:4px;max-height:30vh;overflow:auto}
+#sug .res{display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden;cursor:pointer}
+#sug .res.abierto{display:block;-webkit-line-clamp:unset}
+#composer{padding:6px 12px 8px;gap:5px}
+#chips-rr{padding:0 2px 2px;scrollbar-width:none}
+#chips-rr::-webkit-scrollbar{display:none}
+#chips-rr button{padding:3px 10px;font-size:11.5px}
+#modo-comp{margin-bottom:2px}
+#modo-comp button{padding:3px 10px;font-size:12px}
+#composer textarea{height:40px;min-height:40px;max-height:160px;overflow-y:auto}
+#composer .herr .btn{padding:4px 6px}
+#msgs{flex:1 1 auto;min-height:120px}
+</style>
+<script>
+/* el cuadro para escribir crece solo mientras escribes y vuelve a su tamaño al enviar */
+document.addEventListener('input', (e) => { const t = e.target; if (t && t.id === 'txt') { t.style.height = '40px'; t.style.height = Math.min(t.scrollHeight, 160) + 'px'; } });
+document.addEventListener('keydown', (e) => { const t = e.target; if (t && t.id === 'txt' && e.key === 'Enter' && !e.shiftKey) setTimeout(() => { if (!t.value) t.style.height = '40px'; }, 50); });
+</script>
 </body>
 </html>
