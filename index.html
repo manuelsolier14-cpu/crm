@@ -3330,6 +3330,55 @@ pintarBanner = function (...a) {
   $('#alerta-ok').onclick = async () => { await sb.from('conversaciones').update({ alerta_asesora: null, alerta_texto: null }).eq('id', sel.id); const et = etiquetas.find((e) => e.nombre === '🔔 Atender ya'); if (et) await sb.from('conversacion_etiquetas').delete().eq('conversacion_id', sel.id).eq('etiqueta_id', et.id); sel.alerta_asesora = null; pintarBanner(); recargar(); };
 };
 
+// Gasto del bot (Claude) y de WhatsApp (Meta) + alerta de saldo
+const usd = (n) => 'US$ ' + Number(n || 0).toFixed(2), pen = (n) => 'S/ ' + Number(n || 0).toFixed(2);
+async function gastoPanel() {
+  const cont = $('#p-dashboard'); if (!cont || !esJefa()) return;
+  const { data: g, error } = await sb.rpc('gasto_resumen'); if (error || !g) return;
+  const ia = g.ia || {}, wa = g.wa || {}, tc = Number(wa.tarifas?.usd_pen || 3.75);
+  const bajo = ia.saldo_restante_usd != null && (ia.saldo_restante_usd <= 0 || (ia.dias_restantes != null && ia.dias_restantes <= 3));
+  const alerta = g.alerta ? `<div class="banner" style="background:#FEE2E2;color:#B91C1C;border-radius:10px;padding:10px 12px;margin-bottom:10px;font-weight:700">⚠️ ${g.alerta.tipo === 'sin_saldo' ? 'El bot se quedó SIN SALDO en Claude: no está respondiendo. Recarga en console.anthropic.com → Billing.' : 'El bot no puede conectarse a Claude: ' + esc(g.alerta.mensaje || '')}</div>`
+    : bajo ? `<div class="banner" style="background:#FEF3C7;color:#92400E;border-radius:10px;padding:10px 12px;margin-bottom:10px;font-weight:700">⚠️ Queda poco saldo del bot: ${usd(ia.saldo_restante_usd)} (${ia.dias_restantes ?? 0} días al ritmo actual). Recarga en console.anthropic.com → Billing.</div>` : '';
+  const kpi = (t, v, sub, c) => `<div style="flex:1;min-width:150px;background:var(--p2);border:1px solid var(--bd);border-radius:12px;padding:10px 12px"><div class="muted" style="font-size:11.5px;font-weight:600">${t}</div><div style="font-size:20px;font-weight:800;margin-top:2px;color:${c || 'var(--tx)'}">${v}</div><div class="muted" style="font-size:11.5px">${sub || ''}</div></div>`;
+  const html = `<div class="card" id="gasto-panel" style="margin-bottom:14px">${alerta}
+    <div class="entre"><h3 style="font-size:16px">💸 Gasto del bot y de WhatsApp</h3><div class="fila" style="gap:6px"><button class="btn sm" id="gp-saldo">💳 Registrar recarga</button><button class="btn sm" id="gp-act">↻</button></div></div>
+    <div class="muted" style="font-size:12px;margin:2px 0 8px">🤖 Bot (Claude)</div>
+    <div class="fila" style="gap:8px;flex-wrap:wrap">
+      ${kpi('Hoy', usd(ia.hoy_usd), `${ia.hoy_respuestas || 0} respuestas · ≈ ${pen(ia.hoy_usd * tc)}`)}
+      ${kpi('Promedio por día (7 días)', usd(ia.prom_dia_usd), `≈ ${pen(ia.prom_dia_usd * tc)} · ${usd(ia.por_chat_usd)} por chat`)}
+      ${kpi('Este mes', usd(ia.mes_usd), `${(Number(ia.mes_tokens || 0) / 1e6).toFixed(1)} M tokens`)}
+      ${kpi('Proyección del mes', usd(ia.proyeccion_mes_usd), `≈ ${pen(ia.proyeccion_mes_usd * tc)}`)}
+      ${ia.saldo_restante_usd != null ? kpi('Saldo que queda', usd(ia.saldo_restante_usd), ia.dias_restantes != null ? `alcanza para ~${ia.dias_restantes} días` : '', bajo ? 'var(--rd)' : 'var(--ok)') : kpi('Saldo', '—', 'Toca "Registrar recarga" para calcularlo')}
+    </div>
+    <div class="muted" style="font-size:12px;margin:12px 0 8px">💬 WhatsApp (lo que cobra Meta este mes · cálculo)</div>
+    <div class="fila" style="gap:8px;flex-wrap:wrap">
+      ${kpi('Plantillas de marketing', wa.marketing || 0, `× ${pen(wa.tarifas?.marketing)} = ${pen((wa.marketing || 0) * (wa.tarifas?.marketing || 0))}`)}
+      ${kpi('Plantillas de utilidad', wa.utilidad || 0, `× ${pen(wa.tarifas?.utilidad)} = ${pen((wa.utilidad || 0) * (wa.tarifas?.utilidad || 0))}`)}
+      ${kpi('Respuestas en el chat', wa.servicio_total || 0, `${wa.servicio_gratis_anuncio || 0} gratis por venir de anuncio · 1,000 gratis al mes · cobradas: ${wa.servicio_cobrado || 0}`)}
+      ${kpi('Total WhatsApp del mes', pen(wa.costo_pen), `proyección del mes: ${pen(wa.proyeccion_pen)}`, 'var(--marca)')}
+    </div>
+    <div class="muted" style="font-size:11px;margin-top:8px">Tarifas de Meta para Perú (S/ por mensaje entregado): marketing ${pen(wa.tarifas?.marketing)} · utilidad ${pen(wa.tarifas?.utilidad)} · servicio ${pen(wa.tarifas?.servicio)} después de 1,000 gratis al mes. El costo del bot lo calcula el CRM; el cobro real está en console.anthropic.com → Usage.</div></div>`;
+  $('#gasto-panel')?.remove(); const rh = $('#reparto-hoy'); rh ? rh.insertAdjacentHTML('afterend', html) : cont.insertAdjacentHTML('afterbegin', html);
+  $('#gp-act').onclick = gastoPanel;
+  $('#gp-saldo').onclick = () => {
+    const m = abrirModal(`<div class="entre"><h3>💳 Registrar recarga del bot</h3><button class="btn ico sm" data-cerrar>✕</button></div>
+      <div class="muted" style="font-size:13px">Escribe cuánto saldo tienes ahora en Claude (console.anthropic.com → Billing). El CRM descuenta lo que gasta el bot y te avisa cuando quede poco.</div>
+      <label>Saldo actual (US$)<input id="gp-m" type="number" step="0.01" min="0" placeholder="20.00"></label>
+      <div class="fila" style="justify-content:flex-end"><button class="btn" data-cerrar>Cancelar</button><button class="btn ok" id="gp-ok">Guardar</button></div>`);
+    $('#gp-ok', m).onclick = async () => { const v = Number($('#gp-m', m).value); if (!(v >= 0)) return; const { error } = await sb.rpc('ia_cargar_saldo', { p_monto: v }); if (error) return toast(error.message); cerrarModal(); toast('Saldo guardado'); gastoPanel(); };
+  };
+}
+// Aviso arriba en todo el CRM para jefas si el bot se quedó sin saldo
+async function avisoSaldo() {
+  if (!esJefa()) return;
+  const { data: g } = await sb.rpc('gasto_resumen');
+  const ia = g?.ia || {}; const sin = g?.alerta || (ia.saldo_restante_usd != null && (ia.saldo_restante_usd <= 0 || (ia.dias_restantes != null && ia.dias_restantes <= 3)));
+  $('#aviso-saldo')?.remove();
+  if (sin) document.body.insertAdjacentHTML('afterbegin', `<div id="aviso-saldo" style="position:fixed;top:0;left:50%;transform:translateX(-50%);z-index:60;background:#B91C1C;color:#fff;padding:8px 16px;border-radius:0 0 12px 12px;font-weight:700;font-size:13px;box-shadow:0 4px 14px #0004">⚠️ ${g?.alerta?.tipo === 'sin_saldo' ? 'El bot se quedó sin saldo en Claude: no responde' : g?.alerta ? 'El bot no se conecta a Claude' : 'Queda poco saldo del bot (' + usd(ia.saldo_restante_usd) + ')'} · recarga en console.anthropic.com <button style="margin-left:8px;background:#fff3;border:0;color:#fff;border-radius:6px;padding:2px 8px;cursor:pointer" onclick="this.parentElement.remove()">✕</button></div>`);
+}
+setTimeout(() => { avisoSaldo().catch(() => null); setInterval(() => avisoSaldo().catch(() => null), 15 * 60e3); }, 8000);
+{ const _vg = vistaDashboard; vistaDashboard = async function (...a) { const r = await _vg.apply(this, a); await gastoPanel().catch(() => null); return r; }; }
+
 // El reparto del día va arriba del Dashboard
 { const _vd = vistaDashboard; vistaDashboard = async function (...a) { const r = await _vd.apply(this, a); await repartoHoy().catch(() => null); return r; }; }
 </script>
