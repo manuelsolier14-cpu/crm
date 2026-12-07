@@ -2263,7 +2263,7 @@ async function vistaIA() {
       ${tg('estilo_tienda', 'Escribir con el estilo de tu tienda', 'Aprende de cómo escriben tus asesoras (el saludo, el largo de los mensajes, los emojis) y responde parecido, en vez de con un tono genérico.')}
       ${tg('ofrecer_pack', 'Ofrecer el combo al dar el precio', 'Cuando preguntan cuánto cuesta, también dice cuánto le sale llevando el combo y cuánto se ahorra. Si el producto no tiene combos, esto no cambia nada.')}
       ${tg('sin_numero', 'Atender a quien escribe sin número', 'Algunos clientes escriben desde un usuario de WhatsApp y no muestran su número. Encendido, el bot les vende igual y les pide el número al cerrar para el courier.')}`)}
-    ${sec('⏰', 'Seguimiento automático', 'Si el cliente deja de responder, le vuelve a escribir (solo dentro de las 24 h que permite WhatsApp).', `<div class="tg"><div><b>Hacer seguimiento</b><p>Mensajes cortos y distintos cada vez, según la conversación.</p></div><label class="sw"><input type="checkbox" id="seg-on" ${aj?.seguimiento_activo === 'si' ? 'checked' : ''}><span></span></label></div><div id="seg-pasos" class="col"></div><div class="fila"><button class="btn sm" id="seg-mas">${ic('mas')}Agregar paso</button><button class="btn sm pri" id="seg-guardar">Guardar seguimiento</button></div>`)}`;
+    ${sec('⏰', 'Seguimiento automático', 'Si el cliente deja de responder, le vuelve a escribir (solo dentro de las 24 h que permite WhatsApp).', `<div class="tg"><div><b>Hacer seguimiento</b><p>Mensajes cortos y distintos cada vez, según la conversación.</p></div><label class="sw"><input type="checkbox" id="seg-on" ${aj?.seguimiento_activo === 'si' ? 'checked' : ''}><span></span></label></div><div class="fila" style="gap:8px;align-items:flex-end"><label style="flex:1">Flujo de seguimiento de<select id="seg-prod"></select></label><button class="btn sm" id="seg-copiar" title="Copiar los pasos del flujo general">Copiar del general</button></div><div class="muted" style="font-size:12px" id="seg-ayuda"></div><div id="seg-pasos" class="col"></div><div class="fila"><button class="btn sm" id="seg-mas">${ic('mas')}Agregar paso</button><button class="btn sm pri" id="seg-guardar">Guardar seguimiento</button></div>`)}`;
   T.consultas = () => `
     ${sec('🎧', 'Agente de Consultas', 'Atiende a quien ya compró (en tu web, por el bot o con una asesora) y te escribe con dudas: cuándo llega, qué incluye, cuánto paga, cómo se usa. No le vende productos nuevos: cuida la venta que ya hiciste.', encendido('consultas_activo', 'el agente de consultas', 'Contesta solo a los clientes que ya tienen un pedido confirmado.'))}
     ${sec('🔔', 'Avisos para tu equipo', 'Se guardan al momento.', tg('aviso_arrepentido', 'Avisarme si el cliente se arrepiente después de confirmar', 'Si un cliente escribe que ya no lo quiere o pide anular un pedido YA confirmado, el pedido se marca en rojo en el CRM para que alguien lo revise antes de que salga. El estado NO cambia solo. El bot sabe distinguir «le cancelo al motorizado» (va a pagar) de «cancela mi pedido» (se arrepiente). La marca se quita con «Ya lo revisé».'))}
@@ -2329,9 +2329,22 @@ async function vistaIA() {
       $$('[data-sr]').forEach((x) => x.onchange = () => { pasos[x.dataset.sr].rapida_id = x.value; const r = rapidas.find((y) => y.id === x.value); if (r && !pasos[x.dataset.sr].objetivo) pasos[x.dataset.sr].objetivo = r.nombre || r.atajo; });
       $$('[data-snueva]').forEach((x) => x.onclick = () => editarRapida());
       $$('[data-sx]').forEach((x) => x.onclick = () => { pasos.splice(x.dataset.sx, 1); pintarPasos(); }); };
+    // flujos por producto: { producto_id: [pasos] } · el cliente recibe el flujo del producto que está pidiendo; si no tiene, el general
+    let segProd = {}; try { segProd = JSON.parse(aj?.seguimiento_productos || '{}'); } catch {}
+    const general = pasos; let actual = '';
+    const prods = (productos || []).filter((x) => x.activo !== false).sort((a, b) => a.nombre.localeCompare(b.nombre));
+    const pintarSel = () => { $('#seg-prod').innerHTML = `<option value="">🌐 General (todos los productos sin flujo propio)</option>` + prods.map((x) => `<option value="${x.id}" ${actual === x.id ? 'selected' : ''}>${(segProd[x.id] || []).length ? '✅ ' : ''}${esc(x.nombre)}</option>`).join('');
+      $('#seg-ayuda').innerHTML = actual ? ((segProd[actual] || []).length ? `Los clientes que piden <b>${esc(prods.find((x) => x.id === actual)?.nombre || '')}</b> reciben este flujo en lugar del general.` : 'Este producto aún no tiene flujo propio: usa el general. Agrega pasos o copia el general para empezar.') : 'Se usa para los productos que no tienen su propio flujo (✅ = producto con flujo propio).';
+      $('#seg-copiar').style.display = actual ? '' : 'none'; };
+    const guardarActual = () => { if (actual) segProd[actual] = pasos; };
+    $('#seg-prod').onchange = (e) => { guardarActual(); actual = e.target.value; pasos = actual ? (segProd[actual] || []) : general; if (actual) segProd[actual] = pasos; pintarSel(); pintarPasos(); };
+    $('#seg-copiar').onclick = () => { if (!actual) return; pasos = JSON.parse(JSON.stringify(general)); segProd[actual] = pasos; pintarPasos(); pintarSel(); toast('Copiado del general: ajústalo y guarda'); };
+    pintarSel();
     pintarPasos();
     $('#seg-mas').onclick = () => { pasos.push({ horas: (pasos.at(-1)?.horas || 1) * 2, objetivo: '', segmento: 'todos', modo: 'ia' }); pintarPasos(); };
-    $('#seg-guardar').onclick = async () => { await guardarAj('seguimiento_activo', $('#seg-on').checked ? 'si' : 'no'); await guardarAj('seguimiento_pasos', JSON.stringify(pasos.filter((p) => p.modo === 'rapida' ? p.rapida_id : (p.objetivo || '').trim()).sort((a, b) => a.horas - b.horas))); toast('✓ Seguimiento guardado'); };
+    $('#seg-guardar').onclick = async () => { await guardarAj('seguimiento_activo', $('#seg-on').checked ? 'si' : 'no'); const limpiar = (l) => (l || []).filter((p) => p.modo === 'rapida' ? p.rapida_id : (p.objetivo || '').trim()).sort((a, b) => a.horas - b.horas);
+      guardarActual(); await guardarAj('seguimiento_pasos', JSON.stringify(limpiar(general)));
+      const sp = {}; for (const [k, v] of Object.entries(segProd)) { const l = limpiar(v); if (l.length) sp[k] = l; } await guardarAj('seguimiento_productos', JSON.stringify(sp)); segProd = sp; if (actual) { pasos = sp[actual] || []; segProd[actual] = pasos; } pintarSel(); toast('✓ Seguimiento guardado'); };
     $('#seg-on').onchange = () => $('#seg-guardar').click();
   }
   // vista previa del estilo
