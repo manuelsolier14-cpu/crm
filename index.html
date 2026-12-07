@@ -250,6 +250,22 @@ tr:last-child td{border-bottom:0}
 @media (max-width:1250px){#ficha{position:fixed;right:0;top:0;bottom:0;z-index:12;box-shadow:-10px 0 30px #0003}}
 @media (max-width:980px){#side{width:72px;flex-basis:72px}#side .txt,#nav .sec,#nav button .n,#nav .flecha{display:none}#nav button{justify-content:center}#nav button.sub{padding-left:11px}}
 @media (max-width:760px){#lista{width:100%;flex-basis:100%}#chat{position:fixed;inset:0;z-index:11}#chat.vacio-m{display:none}}
+
+.np-sec{font-size:11.5px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;color:var(--marca);margin-top:6px}
+.np-ent{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.np-ent button{display:flex;flex-direction:column;gap:2px;text-align:left;padding:10px;border:1.5px solid var(--bd);border-radius:12px;background:var(--p);color:var(--tx);cursor:pointer}
+.np-ent button span{font-size:11.5px;color:var(--mu)}
+.np-ent button.on{border-color:var(--marca);background:var(--ok2, #ECFDF3);box-shadow:0 0 0 3px #16A34A22}
+.np-aglist{display:flex;flex-direction:column;gap:6px;max-height:210px;overflow:auto}
+.np-aglist button{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;padding:8px 10px;border:1px solid var(--bd);border-radius:10px;background:var(--p);color:var(--tx);cursor:pointer}
+.np-aglist button span{font-size:12px;color:var(--mu)}
+.np-aglist button:hover{border-color:var(--marca)}
+.np-agok{background:var(--ok2, #ECFDF3);border:1px solid #16A34A55;border-radius:10px;padding:8px 10px;font-size:13px}
+.np-fotos{display:flex;gap:8px;flex-wrap:wrap}
+.np-fotos img{width:74px;height:74px;object-fit:cover;border-radius:10px;border:2px solid var(--bd);cursor:pointer}
+.np-fotos img.on{border-color:var(--marca);box-shadow:0 0 0 3px #16A34A33}
+.np-subir{width:74px;height:74px;border:2px dashed var(--bd);border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:12px;cursor:pointer;color:var(--mu)}
+@media(max-width:640px){.np-ent{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
@@ -964,7 +980,7 @@ async function pintarFicha() {
         <div class="muted" style="font-size:12px">${esc([p.departamento, p.provincia, p.distrito].filter(Boolean).join(' › '))}${p.direccion ? ' · ' + esc(p.direccion) : ''}${p.courier ? ' · ' + esc(p.courier) : ''}</div>
         ${p.erp_sync_error ? `<div style="color:var(--rd);font-size:12px">⚠ No pasó a Unbox System: ${esc(p.erp_sync_error)}</div>` : p.erp_pedido_id ? '<div style="color:var(--ok);font-size:12px">✓ En Unbox System</div>' : ''}
         ${pp.map((x) => `<div class="entre" style="font-size:12px;background:var(--p3);border-radius:8px;padding:6px 8px"><span>Pago ${din(x.monto)} · ${esc(x.metodo || '')}${x.operacion ? ' · op. ' + esc(x.operacion) : ''}${x.verificacion === 'ok' ? ' <b style="color:var(--ok)" title="Nombre, monto, fecha y operación correctos">· ✅ IA verificó</b>' : x.verificacion === 'revisar' ? ` <b style="color:var(--rd)" title="${esc(x.motivo || '')}">· ⚠️ Revisar</b>` : ''}${x.comprobante_url ? ` · <a href="${esc(x.comprobante_url)}" target="_blank">ver comprobante</a>` : ''}${x.motivo ? `<div style="color:var(--rd);font-size:11.5px">${esc(x.motivo)}</div>` : ''}</span>${x.validado ? '<span class="chip" style="color:var(--ok)">Validado</span>' : esJefa() ? `<button class="btn sm ok" data-validar="${x.id}">Validar</button>` : '<span class="chip">Por validar</span>'}</div>`).join('')}
-        <div class="fila"><select data-ped="${p.id}" style="flex:1">${Object.entries(CONFIG.estadosPedido).map(([kk, v]) => `<option value="${kk}" ${kk === p.estado ? 'selected' : ''}>${v}</option>`).join('')}</select><button class="btn sm" data-pago="${p.id}">+ Pago</button></div></div>`;
+        <div class="fila"><select data-ped="${p.id}" style="flex:1">${Object.entries(CONFIG.estadosPedido).map(([kk, v]) => `<option value="${kk}" ${kk === p.estado ? 'selected' : ''}>${v}</option>`).join('')}</select><button class="btn sm" data-editp="${p.id}">✏️ Completar / confirmar</button><button class="btn sm" data-pago="${p.id}">+ Pago</button></div></div>`;
       }).join('') : '<div class="muted" style="font-size:13px">Sin pedidos todavía.</div>'}
     </div>`;
   $$('#ficha [data-etapa]').forEach((b) => b.onclick = () => actualizarConv({ etapa: b.dataset.etapa, etapa_motivo: 'Cambiado por ' + yo.nombre, etapa_actualizada: new Date().toISOString() }).then(pintarFicha));
@@ -979,7 +995,8 @@ async function pintarFicha() {
   });
   $$('#ficha [data-validar]').forEach((b) => b.onclick = async () => { const { error } = await sb.from('pagos').update({ validado: true }).eq('id', b.dataset.validar); toast(error ? error.message : 'Pago validado: el pedido pasó a Confirmado'); pintarFicha(); });
   $$('#ficha [data-pago]').forEach((b) => b.onclick = () => modalPago(b.dataset.pago));
-  $('#p-nuevo').onclick = modalPedido;
+  $('#p-nuevo').onclick = () => modalPedido();
+  $$('#ficha [data-editp]').forEach((b) => b.onclick = () => modalPedido((peds || []).find((x) => x.id === b.dataset.editp)));
   cargarGuiaFicha(k.telefono);
   $('#ficha-tabs').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; fichaTab = b.dataset.t; $$('#ficha-tabs button').forEach((x) => x.classList.toggle('on', x === b)); $('#ficha-c').classList.toggle('hidden', fichaTab !== 'c'); $('#ficha-r').classList.toggle('hidden', fichaTab !== 'r'); };
   const pintarR = (q = '') => { $('#ficha-r').innerHTML = `<input id="fr-q" placeholder="Buscar respuesta…" value="${esc(q)}">` + rapidas.filter((r) => !q || `${r.atajo} ${r.nombre || ''} ${resumenRapida(r)}`.toLowerCase().includes(q.toLowerCase())).map((r) => `<div class="rr-mini"><div class="entre"><b>${esc(r.nombre || '/' + r.atajo)}</b><span>${iconosPasos(r)}</span></div><div class="muted" style="font-size:12px;white-space:pre-wrap">${esc(resumenRapida(r).slice(0, 140))}</div><div class="fila" style="gap:6px">${pasosDe(r).length === 1 && pasosDe(r)[0].tipo === 'texto' ? `<button class="btn sm" data-usar="${r.id}">Poner en el chat</button>` : ''}<button class="btn sm pri" data-env="${r.id}">${ic('enviar')}Enviar${pasosDe(r).length > 1 ? ` (${pasosDe(r).length})` : ''}</button></div></div>`).join('');
@@ -1002,28 +1019,112 @@ function modalPago(pedidoId) {
     cerrarModal(); toast('Pago guardado'); pintarFicha();
   };
 }
-function modalPedido() {
-  const c = abrirModal(`<h3>Nuevo pedido</h3>
-    <label>Producto<select id="np-prod">${productos.filter((p) => p.activo).map((p) => `<option value="${esc(p.nombre)}" data-precio="${p.precio}">${esc(p.nombre)} · ${din(p.precio)}</option>`).join('')}<option value="">Otro…</option></select></label>
-    <div class="grid2"><label>Cantidad<input id="np-cant" type="number" min="1" value="1"></label><label>Total (${CONFIG.moneda})<input id="np-total" type="number" step="0.01" min="0"></label></div>
-    <div class="grid3"><label>Departamento<input id="np-dep"></label><label>Provincia<input id="np-prov"></label><label>Distrito<input id="np-dist"></label></div>
-    <label>Dirección<input id="np-dir"></label><label>Referencia<input id="np-ref"></label>
-    <label>Entrega / courier<select id="np-cur"><option value="">Automático (Lima: Aliclik · provincia: Shalom)</option><option value="aliclik">Aliclik (Lima)</option><option value="swayp">Swayp</option><option value="shalom">Shalom (agencia)</option><option value="olva">Olva</option></select></label>
-    <div class="err" id="np-err"></div><div class="fila" style="justify-content:flex-end"><button class="btn" data-cerrar>Cancelar</button><button class="btn ok" id="np-ok">Crear pedido</button></div>`);
-  const precio = () => { const o = $('#np-prod').selectedOptions[0]; if (o?.dataset.precio) $('#np-total').value = (Number(o.dataset.precio) * Number($('#np-cant').value || 1)).toFixed(2); };
-  $('#np-prod').onchange = precio; $('#np-cant').oninput = precio; precio();
-  $('#np-ok', c).onclick = async () => {
-    const dep = $('#np-dep').value.trim(); if (!dep || !$('#np-dir').value.trim()) { $('#np-err').textContent = 'Falta departamento o dirección'; return; }
-    const lima = /lima|callao/i.test(dep + ' ' + $('#np-prov').value);
-    const nombre = $('#np-prod').value || 'Producto';
-    const { error } = await sb.from('pedidos').insert({ contacto_id: sel.contactos.id, conversacion_id: sel.id, estado: lima ? 'pendiente' : 'por_adelantar',
-      productos: [{ nombre, cantidad: Number($('#np-cant').value), precio_total: Number($('#np-total').value) }], total: Number($('#np-total').value), adelanto: lima ? 0 : 30,
-      metodo_pago: lima ? 'contraentrega' : 'adelanto', courier: $('#np-cur').value || null,
-      departamento: dep, provincia: $('#np-prov').value.trim() || null, distrito: $('#np-dist').value.trim() || null, direccion: $('#np-dir').value.trim(), referencia: $('#np-ref').value.trim() || null, asesora_id: yo.id });
-    if (error) { $('#np-err').textContent = error.message; return; }
-    await sb.from('conversaciones').update({ monto_en_juego: Number($('#np-total').value), estado: lima ? 'por_confirmar' : 'por_adelantar', etapa: 'calificado' }).eq('id', sel.id);
-    cerrarModal(); toast('Pedido creado'); pintarFicha(); recargar();
+async function modalPedido(ped = null) {
+  // Formulario completo de pedido: lo que pide Unbox System para despachar (entrega, agencia, DNI y adelanto con comprobante)
+  const k = sel.contactos || {}, b = sel.borrador || {}, P = ped || {};
+  const v = (x) => esc(x ?? '');
+  const prod0 = (P.productos || [])[0] || (b.productos || [])[0] || {};
+  const lima0 = /lima|callao/i.test(`${P.departamento || b.departamento || ''} ${P.provincia || b.provincia || ''}`);
+  const ent0 = P.tipo_entrega === 'agencia' ? 'agencia' : P.tipo_entrega === 'domicilio' && !lima0 ? 'domicilio' : (P.id || b.departamento) ? (lima0 ? 'lima' : (b.tipo_entrega === 'domicilio' ? 'domicilio' : 'agencia')) : 'lima';
+  const { data: imgs } = await sb.from('mensajes').select('id, media_url, created_at').eq('conversacion_id', sel.id).eq('direccion', 'entrante').eq('tipo', 'imagen').not('media_url', 'is', null).order('id', { ascending: false }).limit(6);
+  const { data: pagosPrev } = P.id ? await sb.from('pagos').select('*').eq('pedido_id', P.id).order('created_at', { ascending: false }).limit(1) : { data: [] };
+  const pg0 = (pagosPrev || [])[0] || {};
+  const st = { agencia: P.agencia_id ? { id: P.agencia_id, nombre: P.agencia_nombre, direccion: P.agencia_direccion } : null, comp: pg0.comprobante_url || null };
+  const c = abrirModal(`<div class="entre"><h3>${P.id ? 'Editar pedido ' + v(P.numero) : 'Nuevo pedido'}</h3><button class="btn ico sm" data-cerrar>✕</button></div>
+    <div class="np-sec">1 · Producto</div>
+    <label>Producto<select id="np-prod">${productos.filter((x) => x.activo).map((x) => `<option value="${v(x.nombre)}" data-precio="${x.precio}" ${x.nombre === prod0.nombre ? 'selected' : ''}>${v(x.nombre)} · ${din(x.precio)}</option>`).join('')}</select></label>
+    <div class="grid2"><label>Cantidad<input id="np-cant" type="number" min="1" value="${prod0.cantidad || 1}"></label><label>Total (${CONFIG.moneda})<input id="np-total" type="number" step="0.01" min="0" value="${P.total ?? prod0.precio_total ?? ''}"></label></div>
+    <div class="np-sec">2 · Quién recibe</div>
+    <div class="grid3"><label>Nombre de quien recibe<input id="np-recibe" value="${v(P.recibe || b.recibe || k.nombre)}"></label><label>Celular<input id="np-cel" inputmode="tel" value="${v(P.celular || b.celular || k.telefono)}"></label><label>DNI <span class="muted" id="np-dni-req">(solo agencia)</span><input id="np-dni" inputmode="numeric" maxlength="8" value="${v(k.dni || b.dni)}"></label></div>
+    <div class="np-sec">3 · Entrega</div>
+    <div class="np-ent" id="np-ent">${[['lima', '🛵 Lima / Callao', 'Contraentrega: paga al recibir'], ['agencia', '🏪 Provincia · agencia', 'Shalom u Olva · adelanto S/30'], ['domicilio', '🏠 Provincia · a domicilio', 'Courier · adelanto S/10']].map(([x, t, d]) => `<button type="button" data-ent="${x}" class="${x === ent0 ? 'on' : ''}"><b>${t}</b><span>${d}</span></button>`).join('')}</div>
+    <div class="grid3"><label>Departamento<input id="np-dep" value="${v(P.departamento || b.departamento)}"></label><label>Provincia<input id="np-prov" value="${v(P.provincia || b.provincia)}"></label><label>Distrito<input id="np-dist" value="${v(P.distrito || b.distrito)}"></label></div>
+    <div id="np-dirbox"><label>Dirección exacta<input id="np-dir" value="${v(P.direccion || b.direccion)}" placeholder="Calle y número, o Mz y lote"></label><label>Referencia<input id="np-ref" value="${v(P.referencia || b.referencia)}"></label></div>
+    <div id="np-agbox" class="col" style="gap:8px">
+      <div class="grid2"><label>Courier<select id="np-cour"><option value="shalom">Shalom</option><option value="olva" ${/olva/i.test(P.courier || '') ? 'selected' : ''}>Olva</option></select></label><label>Buscar agencia<input id="np-agq" placeholder="Ciudad, distrito o nombre de la agencia"></label></div>
+      <div id="np-agsel"></div><div id="np-aglist" class="np-aglist"></div></div>
+    <div id="np-adbox" class="col" style="gap:8px">
+      <div class="np-sec">4 · Adelanto</div>
+      <div class="grid3"><label>Monto (${CONFIG.moneda})<input id="np-adm" type="number" step="0.01" min="0" value="${pg0.monto ?? P.adelanto ?? ''}"></label><label>Método<select id="np-admet">${['Yape', 'Plin', 'BCP', 'Interbank', 'BBVA'].map((x) => `<option ${x === pg0.metodo ? 'selected' : ''}>${x}</option>`).join('')}</select></label><label>N.º de operación<input id="np-adop" value="${v(pg0.operacion)}" placeholder="Del comprobante"></label></div>
+      <div class="muted" style="font-size:12.5px">Comprobante: toca la foto que mandó el cliente o sube una</div>
+      <div class="np-fotos" id="np-fotos">${(imgs || []).map((m) => `<img src="${v(m.media_url)}" data-foto="${v(m.media_url)}" class="${m.media_url === st.comp ? 'on' : ''}" alt="">`).join('')}<label class="np-subir">📷 Subir<input type="file" id="np-file" accept="image/*" hidden></label></div></div>
+    <div class="err" id="np-err"></div>
+    <div class="fila" style="justify-content:flex-end;flex-wrap:wrap"><button class="btn" data-cerrar>Cancelar</button><button class="btn" id="np-guardar">Guardar</button><button class="btn ok" id="np-conf">✅ Confirmar y enviar a Unbox System</button></div>`, true);
+  let ent = ent0;
+  const precio = () => { const o = $('#np-prod').selectedOptions[0]; if (o?.dataset.precio && !P.id) $('#np-total').value = (Number(o.dataset.precio) * Number($('#np-cant').value || 1)).toFixed(2); };
+  $('#np-prod').onchange = precio; $('#np-cant').oninput = precio; if (!$('#np-total').value) precio();
+  const pintarEnt = () => {
+    $$('#np-ent button').forEach((x) => x.classList.toggle('on', x.dataset.ent === ent));
+    $('#np-agbox').classList.toggle('hidden', ent !== 'agencia'); $('#np-adbox').classList.toggle('hidden', ent === 'lima');
+    $('#np-dni-req').textContent = ent === 'agencia' ? '(obligatorio)' : '(no hace falta)';
+    if (!$('#np-adm').value || ['10', '30', '10.00', '30.00'].includes($('#np-adm').value)) $('#np-adm').value = ent === 'agencia' ? 30 : ent === 'domicilio' ? 10 : '';
+    $('#np-agsel').innerHTML = st.agencia ? `<div class="np-agok">✅ <b>${v(st.agencia.nombre)}</b><br><span class="muted">${v(st.agencia.direccion)}</span></div>` : '<div class="muted" style="font-size:12.5px">Elige la agencia donde recoge el cliente 👇</div>';
   };
+  $('#np-ent').onclick = (e) => { const x = e.target.closest('[data-ent]'); if (!x) return; ent = x.dataset.ent; if (ent === 'lima') { if (!$('#np-dep').value) $('#np-dep').value = 'Lima'; if (!$('#np-prov').value) $('#np-prov').value = 'Lima'; } pintarEnt(); };
+  let tBus;
+  const buscarAg = async () => {
+    const q = ($('#np-agq').value || $('#np-dist').value || $('#np-prov').value || '').trim().replace(/[%_,]/g, ' ');
+    if (q.length < 3) { $('#np-aglist').innerHTML = ''; return; }
+    const { data } = await sb.from('agencias').select('id, courier, nombre, direccion, distrito, provincia, departamento').eq('courier', $('#np-cour').value).eq('activo', true)
+      .or(`nombre.ilike.%${q}%,distrito.ilike.%${q}%,provincia.ilike.%${q}%,zona.ilike.%${q}%`).limit(8);
+    $('#np-aglist').innerHTML = (data || []).map((a) => `<button type="button" data-ag="${v(a.id)}" data-n="${v((a.courier === 'olva' ? 'Olva ' : 'Shalom ') + a.nombre)}" data-d="${v(a.direccion)}"><b>${v(a.nombre)}</b><span>${v([a.distrito, a.provincia].filter(Boolean).join(', '))} · ${v(a.direccion)}</span></button>`).join('') || '<div class="muted" style="font-size:12.5px">No encontré agencias con eso. Prueba con la ciudad.</div>';
+  };
+  $('#np-agq').oninput = () => { clearTimeout(tBus); tBus = setTimeout(buscarAg, 300); }; $('#np-cour').onchange = buscarAg;
+  $('#np-aglist').onclick = (e) => { const x = e.target.closest('[data-ag]'); if (!x) return; st.agencia = { id: x.dataset.ag, nombre: x.dataset.n, direccion: x.dataset.d }; $('#np-aglist').innerHTML = ''; pintarEnt(); };
+  $('#np-fotos').onclick = (e) => { const im = e.target.closest('[data-foto]'); if (!im) return; st.comp = im.dataset.foto; $$('#np-fotos img').forEach((x) => x.classList.toggle('on', x === im)); };
+  $('#np-file').onchange = async (e) => {
+    const f = e.target.files?.[0]; if (!f) return; $('#np-err').textContent = 'Subiendo comprobante…';
+    const ruta = `comprobantes/${new Date().toISOString().slice(0, 10)}/${crypto.randomUUID()}.${(f.name.split('.').pop() || 'jpg').toLowerCase()}`;
+    const { error } = await sb.storage.from('media').upload(ruta, f, { contentType: f.type || 'image/jpeg' });
+    if (error) { $('#np-err').textContent = 'No se pudo subir: ' + error.message; return; }
+    st.comp = sb.storage.from('media').getPublicUrl(ruta).data.publicUrl; $('#np-err').textContent = '';
+    $('#np-fotos').insertAdjacentHTML('afterbegin', `<img src="${v(st.comp)}" data-foto="${v(st.comp)}" class="on" alt="">`); $$('#np-fotos img').forEach((x) => x.classList.toggle('on', x.dataset.foto === st.comp));
+  };
+  pintarEnt(); if (ent === 'agencia' && !st.agencia) buscarAg();
+  const guardar = async (confirmar) => {
+    const err = (t) => { $('#np-err').textContent = t; return false; };
+    const val = (id) => $(id).value.trim();
+    const dni = val('#np-dni').replace(/\D/g, ''), op = val('#np-adop'), adm = Number($('#np-adm').value || 0), total = Number($('#np-total').value || 0);
+    if (!val('#np-dep')) return err('Falta el departamento');
+    if (!total) return err('Falta el total');
+    if (confirmar) {
+      if (!val('#np-recibe')) return err('Falta el nombre de quien recibe');
+      if (val('#np-cel').replace(/\D/g, '').length < 9) return err('Falta el celular');
+      if (ent !== 'agencia' && !val('#np-dir')) return err('Falta la dirección exacta');
+      if (ent === 'agencia' && dni.length !== 8) return err('Para agencia el DNI es obligatorio (8 números)');
+      if (ent === 'agencia' && !st.agencia) return err('Elige la agencia donde recoge');
+      if (ent !== 'lima' && !(adm > 0 && (op || st.comp))) return err('Falta el adelanto: monto y el N.º de operación o la foto del comprobante');
+    }
+    $('#np-err').textContent = 'Guardando…';
+    const datos = {
+      contacto_id: k.id, conversacion_id: sel.id, productos: [{ nombre: $('#np-prod').value, cantidad: Number($('#np-cant').value || 1), precio_total: total }], total,
+      tipo_entrega: ent === 'agencia' ? 'agencia' : 'domicilio', adelanto: ent === 'lima' ? 0 : adm, metodo_pago: ent === 'lima' ? 'contraentrega' : 'adelanto',
+      courier: ent === 'agencia' ? $('#np-cour').value : ent === 'domicilio' ? 'aliclik' : (P.courier && !/shalom|olva/i.test(P.courier) ? P.courier : 'motorizado'),
+      agencia_id: ent === 'agencia' ? st.agencia?.id ?? null : null, agencia_nombre: ent === 'agencia' ? st.agencia?.nombre ?? null : null, agencia_direccion: ent === 'agencia' ? st.agencia?.direccion ?? null : null,
+      recibe: val('#np-recibe') || null, celular: val('#np-cel') || null, departamento: val('#np-dep'), provincia: val('#np-prov') || null, distrito: val('#np-dist') || null,
+      direccion: val('#np-dir') || (ent === 'agencia' ? st.agencia?.direccion : null) || null, referencia: val('#np-ref') || null,
+    };
+    let pid = P.id;
+    if (pid) { const { error } = await sb.from('pedidos').update(datos).eq('id', pid); if (error) return err(error.message); }
+    else { const { data, error } = await sb.from('pedidos').insert({ ...datos, estado: ent === 'lima' ? 'pendiente' : 'por_adelantar', asesora_id: yo.id }).select('id').single(); if (error) return err(error.message); pid = data.id; }
+    if (dni || val('#np-recibe')) await sb.from('contactos').update({ ...(dni ? { dni } : {}), ...(k.nombre ? {} : { nombre: val('#np-recibe') }) }).eq('id', k.id);
+    // adelanto
+    if (ent !== 'lima' && adm > 0 && (op || st.comp)) {
+      const ya = pg0.id && (pg0.operacion || '') === op;
+      if (ya) await sb.from('pagos').update({ monto: adm, metodo: $('#np-admet').value, comprobante_url: st.comp, ...(confirmar ? { validado: true } : {}) }).eq('id', pg0.id);
+      else { const { error } = await sb.from('pagos').insert({ pedido_id: pid, conversacion_id: sel.id, monto: adm, metodo: $('#np-admet').value, operacion: op || null, comprobante_url: st.comp, registrado_por: yo.id, validado: !!confirmar, verificacion: 'asesora' });
+        if (error) return err(/operacion/.test(error.message) ? '⚠ Ese N.º de operación ya se usó en otro pedido: posible comprobante repetido' : error.message); }
+    }
+    if (confirmar) {
+      const { error } = await sb.from('pedidos').update({ estado: 'confirmado', confirmado_at: new Date().toISOString(), asesora_id: yo.id, confirmado_por_tipo: 'asesora' }).eq('id', pid);
+      if (error) return err(error.message);
+      await sb.from('conversaciones').update({ estado: 'confirmado', etapa: 'venta', etapa_actualizada: new Date().toISOString(), monto_en_juego: total }).eq('id', sel.id);
+    } else await sb.from('conversaciones').update({ monto_en_juego: total, etapa: 'calificado' }).eq('id', sel.id);
+    cerrarModal(); toast(confirmar ? '✅ Confirmado: se está enviando a Unbox System' : 'Pedido guardado'); pintarFicha(); recargar();
+    if (confirmar) setTimeout(pintarFicha, 6000);
+    return true;
+  };
+  $('#np-guardar').onclick = () => guardar(false); $('#np-conf').onclick = () => guardar(true);
 }
 </script>
 <script>
