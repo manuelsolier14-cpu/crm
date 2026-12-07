@@ -805,7 +805,7 @@ async function abrir(id) {
   $('#msgs').innerHTML = ''; ultimoDia = null; (data || []).forEach((m) => pintarMensaje(m, false)); bajar();
   if (teniaNL) sb.rpc('marcar_leido', { p_conv: id });
   $('#enviar').onclick = enviar;
-  $('#txt').onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if ($('#pop')) { const b = $('#pop button'); if (b) b.click(); return; } enviar(); } if (e.key === 'Escape') cerrarPop(); };
+  $('#txt').onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if ($('#pop')) { const b = $('#pop button[data-id]'); if (b) b.click(); return; } enviar(); } if (e.key === 'Escape') cerrarPop(); };
   $('#txt').oninput = () => { const v = $('#txt').value; if (v.startsWith('/')) abrirRapidas(v.slice(1)); else cerrarPop(); };
   $('#interna').onchange = () => $('#composer').classList.toggle('nota', $('#interna').checked);
   $('#b-rapidas').onclick = () => $('#pop') ? cerrarPop() : abrirRapidas('');
@@ -1009,11 +1009,11 @@ async function grabar() {
 }
 function abrirRapidas(q) {
   cerrarPop();
-  const l = rapidas.filter((r) => !q || `${r.atajo} ${r.nombre || ''} ${resumenRapida(r)}`.toLowerCase().includes(q.toLowerCase()));
-  if (!l.length) return;
-  $('#composer').insertAdjacentHTML('beforeend', `<div id="pop">${l.map((r) => `<button data-id="${r.id}"><b>/${esc(r.atajo)}</b> ${iconosPasos(r)} <span class="muted">${esc(resumenRapida(r).slice(0, 90))}</span></button>`).join('')}</div>`);
+  const l = rrLista(q);
+  $('#composer').insertAdjacentHTML('beforeend', `<div id="pop">${rrTabs()}${l.map((r) => `<button data-id="${r.id}"><b>/${esc(r.atajo)}</b> ${esMia(r) ? '<span class="rr-pers">Mía</span> ' : ''}${iconosPasos(r)} <span class="muted">${esc(resumenRapida(r).slice(0, 90))}</span></button>`).join('') || `<div class="muted" style="padding:12px;font-size:13px">${rrFiltro === 'mias' ? 'Aún no tienes respuestas propias. Toca ＋ para crear una.' : 'No hay respuestas con ese texto.'}</div>`}</div>`);
+  rrTabsEventos($('#pop'), () => abrirRapidas(q));
   $('#pop').onclick = async (e) => {
-    const b = e.target.closest('button'); if (!b) return; const r = rapidas.find((x) => x.id === b.dataset.id); cerrarPop();
+    const b = e.target.closest('button[data-id]'); if (!b) return; const r = rapidas.find((x) => x.id === b.dataset.id); cerrarPop();
     const ps = pasosDe(r);
     if (ps.length === 1 && ps[0].tipo === 'texto') { $('#txt').value = rellenar(ps[0].texto); $('#txt').focus(); }
     else await enviarRapida(r);
@@ -1124,12 +1124,14 @@ async function pintarFicha() {
   $$('#ficha [data-editp]').forEach((b) => b.onclick = () => modalPedido((peds || []).find((x) => x.id === b.dataset.editp)));
   cargarGuiaFicha(k.telefono);
   $('#ficha-tabs').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; fichaTab = b.dataset.t; $$('#ficha-tabs button').forEach((x) => x.classList.toggle('on', x === b)); $('#ficha-c').classList.toggle('hidden', fichaTab !== 'c'); $('#ficha-r').classList.toggle('hidden', fichaTab !== 'r'); };
-  const pintarR = (q = '') => { $('#ficha-r').innerHTML = `<input id="fr-q" placeholder="Buscar respuesta…" value="${esc(q)}">` + rapidas.filter((r) => !q || `${r.atajo} ${r.nombre || ''} ${resumenRapida(r)}`.toLowerCase().includes(q.toLowerCase())).map((r) => `<div class="rr-mini"><div class="entre"><b>${esc(r.nombre || '/' + r.atajo)}</b><span>${iconosPasos(r)}</span></div><div class="muted" style="font-size:12px;white-space:pre-wrap">${esc(resumenRapida(r).slice(0, 140))}</div><div class="fila" style="gap:6px">${pasosDe(r).length === 1 && pasosDe(r)[0].tipo === 'texto' ? `<button class="btn sm" data-usar="${r.id}">Poner en el chat</button>` : ''}<button class="btn sm pri" data-env="${r.id}">${ic('enviar')}Enviar${pasosDe(r).length > 1 ? ` (${pasosDe(r).length})` : ''}</button></div></div>`).join('');
+  const pintarR = (q = '') => { $('#ficha-r').innerHTML = rrTabs() + `<input id="fr-q" placeholder="Buscar respuesta…" value="${esc(q)}">` + (rrLista(q).map((r) => `<div class="rr-mini"><div class="entre"><b>${esc(r.nombre || '/' + r.atajo)}</b><span>${esMia(r) ? '<span class="rr-pers">Mía</span> ' : ''}${iconosPasos(r)}${esMia(r) ? ` <button class="btn ico sm" data-fed="${r.id}" title="Editar" style="border:0">✏️</button>` : ''}</span></div><div class="muted" style="font-size:12px;white-space:pre-wrap">${esc(resumenRapida(r).slice(0, 140))}</div><div class="fila" style="gap:6px">${pasosDe(r).length === 1 && pasosDe(r)[0].tipo === 'texto' ? `<button class="btn sm" data-usar="${r.id}">Poner en el chat</button>` : ''}<button class="btn sm pri" data-env="${r.id}">${ic('enviar')}Enviar${pasosDe(r).length > 1 ? ` (${pasosDe(r).length})` : ''}</button></div></div>`).join('') || `<div class="muted" style="padding:12px;font-size:13px">${rrFiltro === 'mias' ? 'Aún no tienes respuestas propias. Toca ＋ para crear la tuya.' : 'No hay respuestas con ese texto.'}</div>`);
+    rrTabsEventos($('#ficha-r'), () => pintarR($('#fr-q')?.value || ''));
+    $$('[data-fed]', $('#ficha-r')).forEach((b) => b.onclick = () => editarRapida(rapidas.find((x) => x.id === b.dataset.fed)));
     $('#fr-q').oninput = (e) => { const v = e.target.value; pintarR(v); const i = $('#fr-q'); i.focus(); i.setSelectionRange(v.length, v.length); };
     $$('[data-usar]', $('#ficha-r')).forEach((b) => b.onclick = () => { const r = rapidas.find((x) => x.id === b.dataset.usar); $('#txt').value = rellenar(pasosDe(r)[0].texto); $('#txt').focus(); });
     $$('[data-env]', $('#ficha-r')).forEach((b) => b.onclick = () => enviarRapida(rapidas.find((x) => x.id === b.dataset.env)));
   };
-  pintarR();
+  pintarR(); window._pintarR = () => $('#ficha-r') && pintarR($('#fr-q')?.value || '');
 }
 function modalPago(pedidoId) {
   const c = abrirModal(`<h3>Registrar pago</h3>
@@ -2378,6 +2380,13 @@ VISTA_TOUR.ia = [['#ia-tabs', 'Asistente IA', 'Tus dos agentes', 'Resumen, el ag
 #msgs .dia{margin:8px 0 4px}
 /* respuestas rápidas */
 .rr-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
+.rr-tabs{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:6px 0}
+.rr-tabs button{border:1px solid var(--bd);background:var(--p1);color:var(--tx);border-radius:999px;padding:5px 11px;font-size:12.5px;cursor:pointer;font-weight:600}
+.rr-tabs button span{opacity:.6;font-weight:500}.rr-tabs button.on{background:var(--marca);border-color:var(--marca);color:#fff}
+.rr-tabs .rr-mas{width:30px;height:30px;padding:0;font-size:18px;line-height:1;background:var(--ok);border-color:var(--ok);color:#fff}
+.rr-pers{font-size:10.5px;background:var(--am2,#fff3d6);color:var(--am,#b77900);border-radius:6px;padding:1px 6px;font-weight:700;white-space:nowrap}
+#pop .rr-tabs button{display:inline-block;width:auto;border:1px solid var(--bd);padding:4px 10px}#pop .rr-tabs .rr-mas{width:28px;height:28px;padding:0;text-align:center}#pop .rr-tabs button.on{background:var(--marca)}#pop .rr-tabs .rr-mas{background:var(--ok)}
+#pop .rr-tabs{padding:6px 8px;margin:0;border-bottom:1px solid var(--bd);position:sticky;top:0;background:var(--p1);z-index:1}
 .rr-card{background:var(--p1);border:1px solid var(--bd);border-radius:14px;padding:12px 12px 10px 8px;display:flex;gap:8px;box-shadow:var(--som)}
 .rr-card .grip{color:var(--bd2);cursor:grab;font-size:16px;line-height:1;padding-top:3px;user-select:none}
 .rr-card.drag{opacity:.4}.rr-card.sobre{outline:2px dashed var(--marca)}
@@ -2413,6 +2422,15 @@ VISTA_TOUR.ia = [['#ia-tabs', 'Asistente IA', 'Tus dos agentes', 'Resumen, el ag
 </style>
 <script>
 /* ======================= RESPUESTAS RÁPIDAS (mini-flujos) ======================= */
+let rrFiltro = (() => { try { return localStorage.getItem('crm_rr_filtro') || 'todas'; } catch { return 'todas'; } })();
+const esMia = (r) => !!r.propietario && r.propietario === yo?.id;
+function rrLista(q = '') { q = (q || '').toLowerCase(); return rapidas.filter((r) => (rrFiltro === 'todas' || (rrFiltro === 'mias' ? esMia(r) : !r.propietario)) && (!q || `${r.atajo} ${r.nombre || ''} ${resumenRapida(r)}`.toLowerCase().includes(q))); }
+function rrTabs(extra = '') { const n = (f) => rapidas.filter((r) => f === 'todas' || (f === 'mias' ? esMia(r) : !r.propietario)).length;
+  return `<div class="rr-tabs">${[['todas', 'Todas'], ['generales', '🌐 Generales'], ['mias', '👤 Mis respuestas']].map(([k, t]) => `<button data-rrf="${k}" class="${rrFiltro === k ? 'on' : ''}">${t} <span>${n(k)}</span></button>`).join('')}<button class="rr-mas" data-rrnueva title="Crear mi respuesta rápida">＋</button>${extra}</div>`; }
+function rrTabsEventos(box, repintar) {
+  $$('[data-rrf]', box).forEach((b) => b.onclick = (e) => { e.preventDefault(); e.stopPropagation(); rrFiltro = b.dataset.rrf; try { localStorage.setItem('crm_rr_filtro', rrFiltro); } catch {} repintar(); });
+  $$('[data-rrnueva]', box).forEach((b) => b.onclick = (e) => { e.preventDefault(); e.stopPropagation(); cerrarPop(); editarRapida(null, true); });
+}
 const TIPOS_RR = { texto: ['💬', 'TEXTO'], imagen: ['🖼️', 'IMAGEN'], audio: ['🎤', 'AUDIO'], video: ['🎬', 'VIDEO'], documento: ['📄', 'DOC'] };
 const ACEPTA_RR = { imagen: 'image/*', audio: 'audio/*', video: 'video/*', documento: 'application/pdf,.pdf,.doc,.docx,.xls,.xlsx' };
 function pasosDe(r) { if (Array.isArray(r?.pasos) && r.pasos.length) return r.pasos; if (r?.media_url) return [{ tipo: r.media_tipo, url: r.media_url, nombre: r.media_nombre, texto: r.texto || '' }]; return r?.texto ? [{ tipo: 'texto', texto: r.texto }] : []; }
@@ -2441,22 +2459,24 @@ async function vistaRapidas() {
   await cargarRapidas();
   const cont = $('#p-rapidas');
   const puede = (r) => esJefa() || r.propietario === yo.id;
-  cont.innerHTML = `<div class="cab"><div><h2 style="font-size:26px">Respuestas rápidas</h2><p>Arma mini-flujos: texto, fotos, audios, videos y PDF en el orden que quieras. En el chat se usan con <b>/</b> o desde los botones de abajo.</p></div>${esJefa() ? `<button class="btn pri" id="rr-nueva">${ic('mas')}Nueva respuesta</button>` : ''}</div>
+  cont.innerHTML = `<div class="cab"><div><h2 style="font-size:26px">Respuestas rápidas</h2><p>Arma mini-flujos: texto, fotos, audios, videos y PDF en el orden que quieras. En el chat se usan con <b>/</b> o desde los botones de abajo.</p></div><button class="btn pri" id="rr-nueva">${ic('mas')}${esJefa() ? 'Nueva respuesta' : 'Crear mi respuesta'}</button></div>
+    <div id="rr-tabs-pag"></div>
     <div class="fila"><input id="rr-q" placeholder="Buscar respuesta…" style="flex:1"><span class="muted" style="font-size:12px">Arrastra ⠿ para ordenarlas · usa {nombre} para poner el nombre del cliente</span></div>
     <div class="rr-grid" id="rr-grid"></div>`;
   const pintar = () => {
     const q = $('#rr-q').value.toLowerCase();
-    const l = rapidas.filter((r) => !q || `${r.nombre || ''} ${r.atajo} ${resumenRapida(r)}`.toLowerCase().includes(q));
-    $('#rr-grid').innerHTML = l.map((r) => `<div class="rr-card" draggable="${esJefa()}" data-id="${r.id}"><div class="grip">⠿</div><div style="flex:1;min-width:0"><div class="entre" style="align-items:flex-start;gap:6px"><h4>${esc(r.nombre || r.atajo)}</h4>
+    const l = rrLista(q);
+    $('#rr-tabs-pag').innerHTML = rrTabs(); rrTabsEventos($('#rr-tabs-pag'), pintar);
+    $('#rr-grid').innerHTML = l.map((r) => `<div class="rr-card" draggable="${esJefa()}" data-id="${r.id}"><div class="grip">⠿</div><div style="flex:1;min-width:0"><div class="entre" style="align-items:flex-start;gap:6px"><h4>${esc(r.nombre || r.atajo)}${esMia(r) ? ' <span class="rr-pers">Mía</span>' : ''}</h4>
       ${puede(r) ? `<div class="fila" style="gap:2px;position:relative;flex:none"><button class="btn ico sm" data-ed="${r.id}" style="border:0;color:var(--am)" title="Editar">${ic('lapiz')}</button><button class="btn ico sm" data-mn="${r.id}" style="border:0" title="Más">⋮</button></div>` : ''}</div>
       <div class="muted" style="font-size:11.5px">/${esc(r.atajo)} · ${pasosDe(r).length} ${pasosDe(r).length === 1 ? 'mensaje' : 'mensajes'}</div>
-      <div class="prev">${esc(resumenRapida(r))}</div><div class="rr-ico">${pasosDe(r).map((p) => TIPOS_RR[p.tipo]?.[0] || '📎').join(' ')}${(r.botones || []).length ? ` 🔘 ${r.botones.map(esc).join(' · ')}` : ''}</div></div></div>`).join('') || '<div class="card muted">Aún no hay respuestas rápidas.</div>';
+      <div class="prev">${esc(resumenRapida(r))}</div><div class="rr-ico">${pasosDe(r).map((p) => TIPOS_RR[p.tipo]?.[0] || '📎').join(' ')}${(r.botones || []).length ? ` 🔘 ${r.botones.map(esc).join(' · ')}` : ''}</div></div></div>`).join('') || `<div class="card muted">${rrFiltro === 'mias' ? 'Aún no tienes respuestas propias. Toca ＋ para crear la tuya.' : 'Aún no hay respuestas rápidas.'}</div>`;
     $$('[data-ed]', cont).forEach((b) => b.onclick = () => editarRapida(rapidas.find((r) => r.id === b.dataset.ed)));
     $$('[data-mn]', cont).forEach((b) => b.onclick = (e) => { e.stopPropagation(); $$('.rr-menu').forEach((m) => m.remove()); const r = rapidas.find((x) => x.id === b.dataset.mn);
       b.parentElement.insertAdjacentHTML('beforeend', `<div class="rr-menu"><button data-a="ed">✏️ Editar</button><button data-a="dup">📄 Duplicar</button><button data-a="sub">⬆️ Subir</button><button data-a="baj">⬇️ Bajar</button><button data-a="del" style="color:var(--rd)">🗑️ Eliminar</button></div>`);
       $('.rr-menu', b.parentElement).onclick = async (ev) => { const a = ev.target.closest('button')?.dataset.a; if (!a) return; $$('.rr-menu').forEach((m) => m.remove());
         if (a === 'ed') editarRapida(r);
-        if (a === 'dup') { const { error } = await sb.from('respuestas_rapidas').insert({ atajo: r.atajo + '_copia', nombre: (r.nombre || r.atajo) + ' (copia)', pasos: pasosDe(r), texto: resumenRapida(r), orden: (r.orden || 0) + 1 }); toast(error ? error.message : 'Duplicada'); vistaRapidas(); }
+        if (a === 'dup') { const { error } = await sb.from('respuestas_rapidas').insert({ atajo: r.atajo + '_copia', nombre: (r.nombre || r.atajo) + ' (copia)', propietario: esJefa() ? (r.propietario || null) : yo.id, pasos: pasosDe(r), texto: resumenRapida(r), orden: (r.orden || 0) + 1 }); toast(error ? error.message : 'Duplicada'); vistaRapidas(); }
         if (a === 'sub' || a === 'baj') { const i = rapidas.indexOf(r), j = a === 'sub' ? i - 1 : i + 1; if (j < 0 || j >= rapidas.length) return; [rapidas[i], rapidas[j]] = [rapidas[j], rapidas[i]]; await guardarOrden(); pintar(); }
         if (a === 'del') { if (!confirm(`¿Eliminar "${r.nombre || r.atajo}"?`)) return; const { error } = await sb.from('respuestas_rapidas').delete().eq('id', r.id); toast(error ? error.message : 'Eliminada'); vistaRapidas(); } }; });
     // arrastrar para ordenar
@@ -2467,13 +2487,15 @@ async function vistaRapidas() {
   const guardarOrden = async () => { await Promise.all(rapidas.map((r, i) => (r.orden = i, sb.from('respuestas_rapidas').update({ orden: i }).eq('id', r.id)))); toast('Orden guardado'); };
   document.addEventListener('click', () => $$('.rr-menu').forEach((m) => m.remove()));
   $('#rr-q').oninput = pintar; pintar();
-  if ($('#rr-nueva')) $('#rr-nueva').onclick = () => editarRapida();
+  if ($('#rr-nueva')) $('#rr-nueva').onclick = () => editarRapida(null, !esJefa() || rrFiltro === 'mias');
 }
 
-function editarRapida(r) {
+function editarRapida(r, personal) {
   let pasos = JSON.parse(JSON.stringify(pasosDe(r)));
+  const mia = r ? !!r.propietario : (personal || !esJefa());
   const c = abrirModal(`<div class="entre"><h3>${r ? 'Editar' : 'Nueva'} respuesta rápida</h3><button class="btn ico sm" data-cerrar>✕</button></div>
     <label>Nombre de la respuesta<input id="rr-n" value="${esc(r?.nombre || '')}" placeholder="Ej.: UNBOX - MODO DE USO DEL PARCHE"></label>
+    ${esJefa() && !r ? `<div class="fila" style="gap:8px"><label class="fila" style="gap:6px;font-weight:600"><input type="radio" name="rr-tipo" value="g" ${mia ? '' : 'checked'}> 🌐 General (la ven todas)</label><label class="fila" style="gap:6px;font-weight:600"><input type="radio" name="rr-tipo" value="m" ${mia ? 'checked' : ''}> 👤 Solo para mí</label></div>` : `<div class="muted" style="font-size:12px">${mia ? '👤 Respuesta personal: solo la ves tú.' : '🌐 Respuesta general: la ven todas.'}</div>`}
     <label>Atajo para escribir con / en el chat<input id="rr-a" value="${esc(r?.atajo || '')}" placeholder="parche"></label>
     <div><b style="font-size:13px" class="muted">Agregar contenido:</b><div style="height:6px"></div><div class="rr-add" id="rr-add">${Object.entries(TIPOS_RR).map(([k, [e, t]]) => `<button data-t="${k}"><span>${e}</span>${t}</button>`).join('')}</div></div>
     <div id="rr-pasos" class="col" style="gap:10px;max-height:46vh;overflow:auto;padding-right:4px"></div>
@@ -2512,9 +2534,9 @@ function editarRapida(r) {
     if (!atajo || !limpios.length) return toast('Ponle un nombre y al menos un contenido');
     const primero = limpios[0];
     const fila = { nombre: nombre || null, atajo, pasos: limpios, botones: $$('[data-bt]', c).map((x) => x.value.trim()).filter(Boolean).slice(0, 3), texto: limpios.find((p) => p.tipo === 'texto')?.texto || limpios.find((p) => p.texto)?.texto || null, media_url: primero.tipo !== 'texto' ? primero.url : null, media_tipo: primero.tipo !== 'texto' ? primero.tipo : null, media_nombre: primero.tipo !== 'texto' ? primero.nombre : null };
-    if (!r) fila.orden = rapidas.length;
+    if (!r) { fila.orden = rapidas.length; const g = $('input[name="rr-tipo"]:checked', c); fila.propietario = (g ? g.value === 'm' : mia) ? yo.id : null; }
     const { error } = r ? await sb.from('respuestas_rapidas').update(fila).eq('id', r.id) : await sb.from('respuestas_rapidas').insert(fila);
-    if (error) return toast(error.message); cerrarModal(); toast('✓ Guardada'); await cargarRapidas(); if (vistaActual === 'rapidas') vistaRapidas(); pintarChipsRR();
+    if (error) return toast(/duplicate|unique/i.test(error.message) ? 'Ese atajo ya existe, usa otro' : error.message); cerrarModal(); toast('✓ Guardada'); await cargarRapidas(); if (vistaActual === 'rapidas') vistaRapidas(); pintarChipsRR(); window._pintarR?.();
   };
 }
 
