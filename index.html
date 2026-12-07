@@ -772,7 +772,7 @@ function pintarLista() {
   }
   $('#chats').innerHTML = l.map((c) => {
     const e = etapa(c.etapa || 'nuevo'), a = equipo.find((x) => x.id === c.asignada_a);
-    return `<button class="it ${sel && sel.id === c.id ? 'sel' : ''}" data-id="${c.id}">
+    return `<button class="it ${sel && sel.id === c.id ? 'sel' : ''} ${c.no_leidos > 0 || (c.ultimo_entrante && new Date(c.ultimo_entrante) >= new Date(c.ultima_actividad) - 2000) ? 'pend' : ''}" data-id="${c.id}">
       <div class="av">${esc(iniciales(c.contactos?.nombre || c.contactos?.telefono))}<span class="wa"></span></div>
       <div class="cuerpo"><div class="nom">${esc(c.contactos?.nombre || '+' + c.contactos?.telefono)}</div>
         <div class="ult">${c.modo_ia !== 'copiloto' ? '🤖 ' : ''}${esc(c.ultimo_mensaje || '')}</div>
@@ -2806,6 +2806,9 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--marca3);border-c
 .it{border:1px solid transparent;border-radius:14px;border-left:1px solid transparent;padding:11px 12px;transition:background .15s,border-color .15s}
 .it:hover{background:var(--p3)}
 .it.sel{background:var(--marca2);border-color:var(--marca3);box-shadow:inset 3px 0 0 var(--marca)}
+.it.pend{background:color-mix(in srgb,#f59e0b 16%,transparent);border-color:color-mix(in srgb,#f59e0b 45%,transparent);box-shadow:inset 4px 0 0 #f59e0b}
+.it.pend .nom{font-weight:800}
+.it.pend.sel{background:var(--marca2);box-shadow:inset 4px 0 0 #f59e0b}
 .it .nom{font-weight:700}
 .nl{background:var(--marca);min-width:20px;text-align:center;padding:2px 7px;box-shadow:0 1px 4px #0FA96855}
 .av{background:linear-gradient(140deg,var(--p3),var(--bd));font-weight:700}
