@@ -1082,6 +1082,7 @@ async function pintarFicha() {
     sb.from('pedidos').select('*').eq('contacto_id', k.id).order('created_at', { ascending: false }).limit(10),
     sb.from('pagos').select('*').eq('conversacion_id', c.id).order('created_at', { ascending: false }),
   ]);
+  if (!sel || sel.id !== c.id) return; // se abrió otro chat mientras cargaba
   const e = etapa(c.etapa || 'nuevo');
   $('#ficha').innerHTML = `<div class="pest" id="ficha-tabs" style="padding:0 10px"><button data-t="c" class="${fichaTab === 'c' ? 'on' : ''}">${ic('usuario')}Cliente y pedidos</button><button data-t="r" class="${fichaTab === 'r' ? 'on' : ''}">${ic('rapidas')}Respuestas</button></div><div class="cuerpo-f ${fichaTab === 'c' ? '' : 'hidden'}" id="ficha-c"></div><div class="cuerpo-f ${fichaTab === 'r' ? '' : 'hidden'}" id="ficha-r"></div>`;
   $('#ficha-c').innerHTML = `
@@ -2616,6 +2617,8 @@ async function montarEcom() {
     sb.from('conversaciones').select('borrador, probabilidad, asignada_a').eq('id', c.id).single(),
     sb.from('pedidos').select('*').eq('conversacion_id', c.id).order('created_at', { ascending: false }).limit(1),
   ]);
+  // Si mientras cargaba se abrió otro chat, no se pinta: evita mostrar los datos de un cliente en el chat de otro
+  if (!sel || sel.id !== c.id || !$('#ficha-c')) return;
   const ped = abiertos?.[0] && !['entregado', 'cancelado', 'devuelto'].includes(abiertos[0].estado) ? abiertos[0] : null;
   const k = c.contactos || {};
   const B = { recibe: k.nombre || '', celular: k.telefono || '', dni: k.dni || '', ...(ped ? { recibe: ped.recibe || k.nombre, celular: ped.celular || k.telefono, departamento: ped.departamento, provincia: ped.provincia, distrito: ped.distrito, direccion: ped.direccion, referencia: ped.referencia, courier: ped.courier, tipo_entrega: ped.tipo_entrega, productos: ped.productos, total: ped.total, adelanto: ped.adelanto, nota: ped.nota } : {}), ...Object.fromEntries(Object.entries(conv?.borrador || {}).filter(([, v]) => v !== '' && v != null)) };
@@ -2670,7 +2673,7 @@ async function montarEcom() {
   clearInterval(ecomTimer);
   let ultimo = JSON.stringify(conv?.borrador || {});
   ecomTimer = setInterval(async () => { if (!sel || sel.id !== c.id || !$('#ecom')) return clearInterval(ecomTimer); if ($('#ecom').contains(document.activeElement)) return;
-    const { data } = await sb.from('conversaciones').select('borrador').eq('id', c.id).single(); const s = JSON.stringify(data?.borrador || {}); if (s !== ultimo) { ultimo = s; montarEcom(); } }, 6000);
+    const { data } = await sb.from('conversaciones').select('borrador').eq('id', c.id).single(); if (!sel || sel.id !== c.id) return clearInterval(ecomTimer); const s = JSON.stringify(data?.borrador || {}); if (s !== ultimo) { ultimo = s; montarEcom(); } }, 6000);
 }
 </script>
 <style>
