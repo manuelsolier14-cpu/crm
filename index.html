@@ -659,7 +659,7 @@ async function entrar() {
   $('#yo-nombre').textContent = p.nombre; $('#yo-rol').textContent = CONFIG.roles[p.rol]; $('#yo-av').textContent = iniciales(p.nombre);
   const [{ data: eq }, { data: pr }] = await Promise.all([sb.from('perfiles').select('id,nombre,usuario,rol,activo,erp_perfil_id'), sb.from('productos').select('id,nombre,precio,imagen_url,vende_ia,activo').order('nombre')]);
   equipo = eq || []; productos = pr || [];
-  const [{ data: pm }, { data: et }] = await Promise.all([sb.rpc('leer_permisos'), sb.from('etiquetas').select('*').order('nombre')]); permisos = pm || {}; etiquetas = et || [];
+  const [{ data: pm }, { data: et }] = await Promise.all([sb.rpc('leer_permisos'), sb.from('etiquetas').select('*').order('orden').order('nombre')]); permisos = pm || {}; etiquetas = (et || []).filter((t) => esJefa() || (!t.solo_supervisora && (!t.asesora_id || t.asesora_id === yo.id)));
   if (leerLocal('crm_ficha') === 'no' || innerWidth < 1250) $('#ficha').classList.add('cerrada');
   await cargarRapidas();
   pintarMenu();
@@ -763,6 +763,7 @@ function pintarLista() {
     if (tabModo === 'humano' && c.modo_ia !== 'copiloto') return false;
     return true;
   });
+  l.sort((a, b) => new Date(b.ultima_actividad || 0) - new Date(a.ultima_actividad || 0)); // el último que se escribió/respondió arriba
   if (!l.length) {
     const dq = q.replace(/\D/g, '');
     $('#chats').innerHTML = '<div class="vacio" style="padding:40px 16px">No hay chats aquí.' + (dq.length >= 9 ? `<br><br><button class="btn ok" id="b-nc-desde">＋ Escribir a ${esc(q)}</button>` : '') + '</div>';
@@ -915,6 +916,7 @@ async function enviar(extra) {
       if (nota) pintarMensaje(nota, true); bajar(); toast('📝 Nota interna guardada (el cliente no la ve)');
     } else {
       await llamar('whatsapp-enviar', { conversacion_id: sel.id, texto: t, ...(extra || {}) });
+      sel.ultima_actividad = new Date().toISOString(); sel.modo_ia = 'copiloto'; pintarLista(); pintarCabecera?.();
     }
     $('#txt').value = ''; cerrarPop();
   } catch (e) { toast(e.message); }
@@ -2878,9 +2880,9 @@ function pintarTagsFicha() {
   const ya = tagsDe(sel).map((t) => t.id);
   const orden = [...etiquetas].sort((a, b) => (ya.includes(b.id) - ya.includes(a.id)) || (a.orden || 0) - (b.orden || 0) || a.nombre.localeCompare(b.nombre));
   box.innerHTML = orden.map((t) => `<button class="tag-b ${ya.includes(t.id) ? 'on' : ''}" style="--c:${esc(t.color)}" data-tg="${t.id}">${esc(t.nombre)}</button>`).join('')
-    + `<button class="tag-add" id="tg-nueva">+ Nueva</button>`;
+    + (esJefa() ? `<button class="tag-add" id="tg-nueva">+ Nueva</button>` : '');
   $$('[data-tg]', box).forEach((b) => b.onclick = () => alternarEtiqueta(sel, b.dataset.tg));
-  $('#tg-nueva').onclick = () => nuevaEtiqueta(sel);
+  if ($('#tg-nueva')) $('#tg-nueva').onclick = () => nuevaEtiqueta(sel);
 }
 function nuevaEtiqueta(c) {
   const m = abrirModal(`<h3>Nueva etiqueta</h3>
@@ -2941,9 +2943,9 @@ pintarFicha = async function (...a) {
   const fc = $('#ficha-c'); if (!fc) return;
   const card = $$('.card', fc).find((x) => x.textContent.includes('CALIFICACIÓN')); if (!card) return;
   const tit = card.querySelector('.k'); if (tit) tit.outerHTML = '<div class="entre" style="margin:12px 0 8px"><span class="k-tit">Etapa del cliente <span style="font-weight:500;text-transform:none;letter-spacing:0">(una sola)</span></span></div>';
-  card.insertAdjacentHTML('afterbegin', `<div class="entre" style="margin-bottom:8px"><span class="k-tit">🏷️ Etiquetas <span style="font-weight:500;text-transform:none;letter-spacing:0">(puedes marcar varias)</span></span><button class="btn sm" id="tg-admin" title="Crear, renombrar o borrar">✎ Editar</button></div><div class="tags-box" id="tags-ficha"></div>`);
+  card.insertAdjacentHTML('afterbegin', `<div class="entre" style="margin-bottom:8px"><span class="k-tit">🏷️ Etiquetas <span style="font-weight:500;text-transform:none;letter-spacing:0">(puedes marcar varias)</span></span>${esJefa() ? '<button class="btn sm" id="tg-admin" title="Crear, renombrar o borrar">✎ Editar</button>' : ''}</div><div class="tags-box" id="tags-ficha"></div>`);
   fc.insertBefore(card, fc.children[1] || null);
-  $('#tg-admin').onclick = gestionarEtiquetas;
+  if ($('#tg-admin')) $('#tg-admin').onclick = gestionarEtiquetas;
   pintarTagsFicha();
 };
 
