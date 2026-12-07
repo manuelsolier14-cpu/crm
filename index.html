@@ -298,6 +298,7 @@ tr:last-child td{border-bottom:0}
     <div class="vista hidden" id="v-carritos"><div class="pagina" id="p-carritos"></div></div>
     <div class="vista hidden" id="v-embudo"><div class="pagina" id="p-embudo"></div></div>
     <div class="vista hidden" id="v-pedidos"><div class="pagina" id="p-pedidos"></div></div>
+    <div class="vista hidden" id="v-guias"><div class="pagina" id="p-guias"></div></div>
     <div class="vista hidden" id="v-metricas"><div class="pagina" id="p-metricas"></div></div>
     <div class="vista hidden" id="v-ventasbot"><div class="pagina" id="p-ventasbot"></div></div>
     <div class="vista hidden" id="v-catalogo"><div class="pagina" id="p-catalogo"></div></div>
@@ -519,6 +520,7 @@ const MENU = [
   { sec: 'Ventas' },
   { v: 'pedidos', t: 'Pedidos', i: 'pedido' },
   { v: 'cobranza', t: 'Cobranza', i: 'check' },
+  { v: 'guias', t: 'Guías por enviar', i: 'enviar' },
   { v: 'carritos', t: 'Carritos abandonados', i: 'shopify', sub: true },
   { v: 'embudo', t: 'CRM de clientes', i: 'embudo' },
   { v: 'metricas', t: 'Métricas del chat', i: 'reloj' },
@@ -542,6 +544,7 @@ function puede(v) {
   if (yo.rol === 'admin') return true;
   if (v === 'cobranza') return ['supervisora', 'cobranza', 'despacho'].includes(yo.rol);
   if (v === 'chats' || v === 'embudo') return true;
+  if (v === 'guias') return ['supervisora', 'cobranza', 'despacho', 'asesora'].includes(yo.rol);
   if (v === 'equipo') return false;
   const p = permisos[yo.rol];
   if (!p) return yo.rol === 'supervisora' ? v !== 'equipo' : ['embudo', 'pedidos', 'rapidas'].includes(v);
@@ -556,7 +559,7 @@ function pintarMenu() {
 }
 $('#atajos').addEventListener('click', (e) => { const b = e.target.closest('button[data-v]'); if (b) ir(b.dataset.v); });
 $('#nav').addEventListener('click', (e) => { const b = e.target.closest('button[data-v]'); if (b) ir(b.dataset.v); });
-const VISTAS = { dashboard: () => vistaDashboard(), carritos: () => vistaCarritos(), embudo: () => vistaEmbudo(), pedidos: () => vistaPedidos(), metricas: () => vistaMetricas(), ventasbot: () => vistaVentasBot(), catalogo: () => vistaCatalogo(), multimedia: () => vistaMultimedia(), rapidas: () => vistaRapidas(), confirmacion: () => vistaConfirmacion(), ia: () => vistaIA(), supervision: () => vistaSupervision(), comentarios: () => vistaComentarios(), conexiones: () => vistaConexiones(), equipo: () => vistaEquipo() };
+const VISTAS = { guias: () => vistaGuias(), dashboard: () => vistaDashboard(), carritos: () => vistaCarritos(), embudo: () => vistaEmbudo(), pedidos: () => vistaPedidos(), metricas: () => vistaMetricas(), ventasbot: () => vistaVentasBot(), catalogo: () => vistaCatalogo(), multimedia: () => vistaMultimedia(), rapidas: () => vistaRapidas(), confirmacion: () => vistaConfirmacion(), ia: () => vistaIA(), supervision: () => vistaSupervision(), comentarios: () => vistaComentarios(), conexiones: () => vistaConexiones(), equipo: () => vistaEquipo() };
 function ir(v) {
   if (v === 'cobranza') { location.href = 'cobranza.html'; return; }
   if (!puede(v)) v = 'chats';
@@ -950,6 +953,7 @@ async function pintarFicha() {
       <label>DNI<input id="c-dni" value="${esc(k.dni || '')}" inputmode="numeric" maxlength="8"></label>
       <label>Notas<textarea id="c-notas" rows="2">${esc(k.notas || '')}</textarea></label>
       <button class="btn sm" id="c-guardar">Guardar</button></div>
+    <div id="ficha-guia"></div>
     <div class="card col" style="padding:12px"><div class="entre"><div class="k muted" style="font-size:12px;font-weight:600">PEDIDOS</div><button class="btn sm" id="p-nuevo">${ic('mas')}Pedido</button></div>
       ${(peds || []).length ? peds.map((p) => {
         const pp = (pagos || []).filter((x) => x.pedido_id === p.id);
@@ -957,6 +961,7 @@ async function pintarFicha() {
         <div class="entre"><b>${esc(p.numero || 'Pedido')}${p.origen === 'shopify' ? ' <span class="chip">Web</span>' : ''}</b><b style="color:var(--ok)">${din(p.total)}</b></div>
         <div class="muted" style="font-size:12px">${esc((p.productos || []).map((x) => `${x.cantidad}× ${x.nombre}`).join(', '))}</div>
         <div class="muted" style="font-size:12px">${esc([p.departamento, p.provincia, p.distrito].filter(Boolean).join(' › '))}${p.direccion ? ' · ' + esc(p.direccion) : ''}${p.courier ? ' · ' + esc(p.courier) : ''}</div>
+        ${p.erp_sync_error ? `<div style="color:var(--rd);font-size:12px">⚠ No pasó a Unbox System: ${esc(p.erp_sync_error)}</div>` : p.erp_pedido_id ? '<div style="color:var(--ok);font-size:12px">✓ En Unbox System</div>' : ''}
         ${pp.map((x) => `<div class="entre" style="font-size:12px;background:var(--p3);border-radius:8px;padding:6px 8px"><span>Pago ${din(x.monto)} · ${esc(x.metodo || '')}${x.operacion ? ' · op. ' + esc(x.operacion) : ''}${x.verificacion === 'ok' ? ' <b style="color:var(--ok)" title="Nombre, monto, fecha y operación correctos">· ✅ IA verificó</b>' : x.verificacion === 'revisar' ? ` <b style="color:var(--rd)" title="${esc(x.motivo || '')}">· ⚠️ Revisar</b>` : ''}${x.comprobante_url ? ` · <a href="${esc(x.comprobante_url)}" target="_blank">ver comprobante</a>` : ''}${x.motivo ? `<div style="color:var(--rd);font-size:11.5px">${esc(x.motivo)}</div>` : ''}</span>${x.validado ? '<span class="chip" style="color:var(--ok)">Validado</span>' : esJefa() ? `<button class="btn sm ok" data-validar="${x.id}">Validar</button>` : '<span class="chip">Por validar</span>'}</div>`).join('')}
         <div class="fila"><select data-ped="${p.id}" style="flex:1">${Object.entries(CONFIG.estadosPedido).map(([kk, v]) => `<option value="${kk}" ${kk === p.estado ? 'selected' : ''}>${v}</option>`).join('')}</select><button class="btn sm" data-pago="${p.id}">+ Pago</button></div></div>`;
       }).join('') : '<div class="muted" style="font-size:13px">Sin pedidos todavía.</div>'}
@@ -974,6 +979,7 @@ async function pintarFicha() {
   $$('#ficha [data-validar]').forEach((b) => b.onclick = async () => { const { error } = await sb.from('pagos').update({ validado: true }).eq('id', b.dataset.validar); toast(error ? error.message : 'Pago validado: el pedido pasó a Confirmado'); pintarFicha(); });
   $$('#ficha [data-pago]').forEach((b) => b.onclick = () => modalPago(b.dataset.pago));
   $('#p-nuevo').onclick = modalPedido;
+  cargarGuiaFicha(k.telefono);
   $('#ficha-tabs').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; fichaTab = b.dataset.t; $$('#ficha-tabs button').forEach((x) => x.classList.toggle('on', x === b)); $('#ficha-c').classList.toggle('hidden', fichaTab !== 'c'); $('#ficha-r').classList.toggle('hidden', fichaTab !== 'r'); };
   const pintarR = (q = '') => { $('#ficha-r').innerHTML = `<input id="fr-q" placeholder="Buscar respuesta…" value="${esc(q)}">` + rapidas.filter((r) => !q || `${r.atajo} ${r.nombre || ''} ${resumenRapida(r)}`.toLowerCase().includes(q.toLowerCase())).map((r) => `<div class="rr-mini"><div class="entre"><b>${esc(r.nombre || '/' + r.atajo)}</b><span>${iconosPasos(r)}</span></div><div class="muted" style="font-size:12px;white-space:pre-wrap">${esc(resumenRapida(r).slice(0, 140))}</div><div class="fila" style="gap:6px">${pasosDe(r).length === 1 && pasosDe(r)[0].tipo === 'texto' ? `<button class="btn sm" data-usar="${r.id}">Poner en el chat</button>` : ''}<button class="btn sm pri" data-env="${r.id}">${ic('enviar')}Enviar${pasosDe(r).length > 1 ? ` (${pasosDe(r).length})` : ''}</button></div></div>`).join('');
     $('#fr-q').oninput = (e) => { const v = e.target.value; pintarR(v); const i = $('#fr-q'); i.focus(); i.setSelectionRange(v.length, v.length); };
@@ -1708,6 +1714,104 @@ async function vistaCarritos() {
   $('#ca-f').onclick = (e) => { const b = e.target.closest('button'); if (b) { carFiltro = b.dataset.v; vistaCarritos(); } };
   $('#ca-rec').onclick = vistaCarritos;
   $('#ca-exp').onclick = () => csv('carritos.csv', [['Fecha', 'Nombre', 'Teléfono', 'Email', 'Productos', 'Total', 'Estado'], ...l0.map((x) => [new Date(x.created_at).toLocaleString('es-PE'), x.nombre, x.telefono, x.email, (x.productos || []).map((p) => `${p.cantidad}x ${p.nombre}`).join(' + '), x.total, x.estado])]);
+}
+
+/* ======================= GUÍAS DE ENVÍO (Unbox System + Zentro) ======================= */
+const fechaCorta = (d) => d ? new Date(d).toLocaleDateString('es-PE', { day: '2-digit', month: 'short' }) : '—';
+function etiquetaGuia(g) {
+  if (g.enviada_at) return `<span class="chip" style="color:var(--ok)">✅ Enviada el ${esc(horaLarga(g.enviada_at))}${g.enviada_via ? ' · ' + esc(g.enviada_via) : ''}</span>`;
+  return `<span class="chip" style="color:var(--rd)">⚠ Sin enviar</span>`;
+}
+async function enviarGuias(ids) {
+  const r = await llamar('guias', { accion: 'enviar', ids });
+  const malos = (r.resultados || []).filter((x) => !x.ok);
+  return { r, malos };
+}
+async function cargarGuiaFicha(telefono) {
+  const box = $('#ficha-guia'); if (!box || !telefono) return;
+  box.innerHTML = '<div class="card" style="padding:12px"><div class="k muted" style="font-size:12px;font-weight:600">GUÍA DE ENVÍO</div><div class="muted" style="font-size:12px">Buscando…</div></div>';
+  let guias = [];
+  try { guias = (await llamar('guias', { accion: 'del_cliente', telefono })).guias || []; }
+  catch (e) { box.innerHTML = `<div class="card" style="padding:12px"><div class="k muted" style="font-size:12px;font-weight:600">GUÍA DE ENVÍO</div><div class="muted" style="font-size:12px">No se pudo leer: ${esc(e.message)}</div></div>`; return; }
+  if (!$('#ficha-guia')) return;
+  if (!guias.length) { box.innerHTML = '<div class="card" style="padding:12px"><div class="k muted" style="font-size:12px;font-weight:600">GUÍA DE ENVÍO</div><div class="muted" style="font-size:13px">Este cliente todavía no tiene guía.</div></div>'; return; }
+  box.innerHTML = `<div class="card col" style="padding:12px"><div class="k muted" style="font-size:12px;font-weight:600">GUÍA DE ENVÍO</div>${guias.map((g) => `
+    <div style="border:1px solid var(--bd);border-radius:10px;padding:10px" class="col">
+      <div class="entre"><b>${esc(g.courier || 'Courier')}${g.numero ? ' · Pedido ' + esc(g.numero) : ''}</b><span class="chip">${g.origen === 'erp' || String(g.id).startsWith('e:') ? 'Unbox System' : 'Zentro'}</span></div>
+      ${g.producto ? `<div class="muted" style="font-size:12px">${esc(g.producto)}</div>` : ''}
+      ${g.agencia ? `<div class="dato"><span>Agencia</span><span style="text-align:right">${esc(g.agencia)}</span></div>` : ''}
+      ${g.guia ? `<div class="dato"><span>N.º de orden</span><b>${esc(g.guia)}</b></div>` : ''}
+      ${g.codigo ? `<div class="dato"><span>Código</span><b>${esc(g.codigo)}</b></div>` : ''}
+      ${g.clave ? `<div class="dato"><span>Clave de recojo</span><b>${esc(g.clave)}</b></div>` : ''}
+      <div class="dato"><span>Estado</span><span>${esc(g.estado_courier || g.estado || '—')}</span></div>
+      ${g.tracking_url ? `<a href="${esc(g.tracking_url)}" target="_blank" rel="noopener" style="font-size:12px">Ver seguimiento</a>` : ''}
+      <div>${etiquetaGuia(g)}</div>
+      ${g.error ? `<div style="color:var(--rd);font-size:12px">Último error: ${esc(g.error)}</div>` : ''}
+      <button class="btn sm ok" data-env-guia="${esc(g.id)}">${ic('enviar')}${g.enviada_at ? 'Reenviar guía' : 'Enviar guía al cliente'}</button>
+    </div>`).join('')}</div>`;
+  $$('[data-env-guia]', box).forEach((b) => b.onclick = async () => {
+    b.disabled = true; b.textContent = 'Enviando…';
+    try {
+      const { r, malos } = await enviarGuias([b.dataset.envGuia]);
+      toast(malos.length ? 'No se envió: ' + (malos[0].error || 'error') : `✓ Guía enviada${r.resultados?.[0]?.via ? ' (' + r.resultados[0].via + ')' : ''}`);
+    } catch (e) { toast('No se envió: ' + e.message); }
+    cargarGuiaFicha(telefono);
+  });
+}
+let guiasCourier = 'todos';
+async function vistaGuias() {
+  const cont = $('#p-guias'); cont.innerHTML = '<div class="muted">Cargando…</div>';
+  let l0 = [], plantilla = null;
+  try {
+    const [a, b] = await Promise.all([llamar('guias', { accion: 'pendientes' }), llamar('guias', { accion: 'plantilla' }).catch(() => null)]);
+    l0 = a.guias || []; plantilla = b;
+  } catch (e) { cont.innerHTML = `<div class="card"><div class="vacio" style="padding:40px"><b>No se pudieron leer las guías</b><span>${esc(e.message)}</span></div></div>`; return; }
+  const couriers = [...new Set(l0.map((g) => g.courier || 'Sin courier'))].sort();
+  const estPl = plantilla?.estado ? `<span class="chip" style="color:${plantilla.estado === 'APPROVED' ? 'var(--ok)' : 'var(--am)'}">Plantilla de Meta: ${plantilla.estado === 'APPROVED' ? 'aprobada' : esc(plantilla.estado)}</span>` : '';
+  cont.innerHTML = `<div class="cab"><div><h2 style="font-size:26px">Guías por enviar</h2><p>Guías de Shalom, Olva y otros couriers que el cliente todavía no recibió por WhatsApp. Vienen de Unbox System y de Zentro.</p></div><div class="fila">${estPl}<button class="btn" id="gu-rec">${ic('recargar')}Actualizar</button></div></div>
+    <div class="fila"><input id="gu-q" placeholder="Buscar por cliente, celular, pedido u orden…" style="flex:1;min-width:220px"><select id="gu-c" style="width:auto"><option value="todos">Todos los couriers (${l0.length})</option>${couriers.map((c) => `<option value="${esc(c)}" ${guiasCourier === c ? 'selected' : ''}>${esc(c)} (${l0.filter((g) => (g.courier || 'Sin courier') === c).length})</option>`).join('')}</select>
+      <label class="fila" style="flex-direction:row;gap:6px;font-size:13px"><input type="checkbox" id="gu-todas">Seleccionar todas</label>
+      <button class="btn ok" id="gu-env" disabled>${ic('enviar')}Enviar seleccionadas</button></div>
+    <div id="gu-res"></div><div id="gu-l"></div>`;
+  const elegidas = new Set();
+  const visibles = () => { const q = $('#gu-q').value.toLowerCase(); return l0.filter((g) => (guiasCourier === 'todos' || (g.courier || 'Sin courier') === guiasCourier) && (!q || `${g.cliente} ${g.celular} ${g.numero} ${g.guia} ${g.codigo}`.toLowerCase().includes(q))); };
+  const contar = () => { const n = elegidas.size; $('#gu-env').disabled = !n; $('#gu-env').innerHTML = `${ic('enviar')}Enviar seleccionadas${n ? ' (' + n + ')' : ''}`; };
+  const pintar = () => {
+    const l = visibles();
+    $('#gu-todas').checked = l.length > 0 && l.every((g) => elegidas.has(g.id));
+    $('#gu-l').innerHTML = l.length ? `<div class="tabla"><table><thead><tr><th></th><th>Despacho</th><th>Cliente</th><th>Celular</th><th>Courier / agencia</th><th>N.º de orden</th><th>Clave</th><th>Estado</th><th>Origen</th></tr></thead><tbody>${l.map((g) => `<tr>
+      <td><input type="checkbox" data-g="${esc(g.id)}" ${elegidas.has(g.id) ? 'checked' : ''}></td>
+      <td>${fechaCorta(g.despachado_at)}</td>
+      <td><b>${esc(g.cliente || '—')}</b>${g.numero ? `<div class="muted" style="font-size:12px">Pedido ${esc(g.numero)}</div>` : ''}${g.error ? `<div style="color:var(--rd);font-size:11.5px">${esc(g.error)}</div>` : ''}</td>
+      <td>${g.celular ? '+' + esc(String(g.celular).replace(/^\+/, '')) : '<span style="color:var(--rd)">Sin celular</span>'}</td>
+      <td>${esc(g.courier || '—')}${g.agencia ? `<div class="muted" style="font-size:12px">${esc(g.agencia)}</div>` : ''}</td>
+      <td><b>${esc(g.guia || g.codigo || '—')}</b></td>
+      <td>${esc(g.clave || '—')}</td>
+      <td>${esc(g.estado_courier || g.estado || '—')}</td>
+      <td><span class="chip">${g.origen === 'erp' || String(g.id).startsWith('e:') ? 'Unbox System' : 'Zentro'}</span></td></tr>`).join('')}</tbody></table></div>`
+      : `<div class="card"><div class="vacio" style="padding:50px"><div style="font-size:44px">📦</div><b>No hay guías pendientes</b><span>Todas las guías ya se enviaron a los clientes.</span></div></div>`;
+    $$('[data-g]', $('#gu-l')).forEach((c) => c.onchange = () => { c.checked ? elegidas.add(c.dataset.g) : elegidas.delete(c.dataset.g); contar(); pintar(); });
+    contar();
+  };
+  $('#gu-q').oninput = pintar;
+  $('#gu-c').onchange = (e) => { guiasCourier = e.target.value; pintar(); };
+  $('#gu-todas').onchange = (e) => { visibles().forEach((g) => e.target.checked ? elegidas.add(g.id) : elegidas.delete(g.id)); pintar(); };
+  $('#gu-rec').onclick = vistaGuias;
+  $('#gu-env').onclick = () => {
+    const ids = [...elegidas]; if (!ids.length) return;
+    const m = abrirModal(`<h3>Enviar ${ids.length} guía${ids.length > 1 ? 's' : ''} por WhatsApp</h3><p class="muted">A los clientes que escribieron en las últimas 24 h les llega un mensaje normal; a los demás, la plantilla aprobada por Meta. Cada envío queda en el chat del cliente.</p><div class="fila" style="justify-content:flex-end"><button class="btn" data-cerrar>Cancelar</button><button class="btn ok" id="gu-si">Enviar</button></div>`);
+    $('#gu-si', m).onclick = async () => {
+      $('#gu-si', m).disabled = true; $('#gu-si', m).textContent = 'Enviando…';
+      try {
+        const { r, malos } = await enviarGuias(ids);
+        cerrarModal();
+        $('#gu-res').innerHTML = `<div class="avisopp" style="${malos.length ? 'background:var(--am2);border-color:#D9770644;color:var(--am)' : ''}"><div><b>✓ ${r.enviados ?? ids.length - malos.length} enviadas${malos.length ? ` · ${malos.length} no se pudieron enviar` : ''}</b>${malos.length ? `<div style="font-size:13px">${malos.slice(0, 15).map((x) => { const g = l0.find((y) => y.id === x.id); return `${esc(g?.cliente || x.id)}: ${esc(x.error || 'error')}`; }).join('<br>')}</div>` : ''}</div></div>`;
+        const okIds = new Set((r.resultados || []).filter((x) => x.ok).map((x) => x.id));
+        l0 = l0.filter((g) => !okIds.has(g.id)); okIds.forEach((id) => elegidas.delete(id)); pintar();
+      } catch (e) { cerrarModal(); toast('No se envió: ' + e.message); }
+    };
+  };
+  pintar();
 }
 
 /* ======================= BUSCADOR GLOBAL ======================= */
