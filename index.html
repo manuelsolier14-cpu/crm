@@ -966,22 +966,43 @@ async function adjuntar() {
   try { const a = await subirArchivo(f); await enviar({ tipo: a.tipo, media_url: a.url, media_mime: a.mime, media_nombre: a.nombre }); toast('Archivo enviado'); }
   catch (e) { toast(e.message); }
 }
+// Notas de voz: el navegador graba en WebM/Opus (WhatsApp no lo acepta) → se convierte a MP3 antes de enviar
+let lameCarga = null;
+function cargarLame() {
+  if (window.lamejs) return Promise.resolve();
+  return lameCarga ??= new Promise((ok, mal) => { const sc = document.createElement('script'); sc.src = 'https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js'; sc.onload = ok; sc.onerror = () => { lameCarga = null; mal(new Error('No se pudo cargar el convertidor de audio')); }; document.head.appendChild(sc); });
+}
+async function aMp3(blob) {
+  await cargarLame();
+  const ctx = new (window.AudioContext || window.webkitAudioContext)();
+  const buf = await ctx.decodeAudioData(await blob.arrayBuffer()); ctx.close?.();
+  const ch = buf.getChannelData(0), n = buf.numberOfChannels > 1 ? buf.getChannelData(1) : null;
+  const pcm = new Int16Array(ch.length);
+  for (let i = 0; i < ch.length; i++) { const v = n ? (ch[i] + n[i]) / 2 : ch[i]; pcm[i] = Math.max(-32768, Math.min(32767, v * 32767)); }
+  const enc = new lamejs.Mp3Encoder(1, buf.sampleRate, 64), partes = [];
+  for (let i = 0; i < pcm.length; i += 1152) { const d = enc.encodeBuffer(pcm.subarray(i, i + 1152)); if (d.length) partes.push(new Uint8Array(d)); }
+  const f = enc.flush(); if (f.length) partes.push(new Uint8Array(f));
+  return new File(partes, `nota-de-voz-${Date.now()}.mp3`, { type: 'audio/mpeg' });
+}
 let grabadora = null;
 async function grabar() {
   const b = $('#b-mic');
   if (grabadora) { grabadora.stop(); return; }
-  const tipo = ['audio/ogg;codecs=opus', 'audio/mp4', 'audio/mpeg'].find((t) => window.MediaRecorder && MediaRecorder.isTypeSupported(t));
-  if (!tipo) return toast('Este navegador no graba en un formato que WhatsApp acepte. Adjunta un audio con el clip 📎.');
+  if (!window.MediaRecorder) return toast('Este navegador no puede grabar audio. Usa Chrome.');
+  const tipo = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4'].find((t) => MediaRecorder.isTypeSupported(t)) || '';
+  cargarLame().catch(() => null); // se va cargando mientras graba
   try {
     const st = await navigator.mediaDevices.getUserMedia({ audio: true });
-    const partes = []; grabadora = new MediaRecorder(st, { mimeType: tipo });
-    grabadora.ondataavailable = (e) => partes.push(e.data);
+    const partes = []; grabadora = new MediaRecorder(st, tipo ? { mimeType: tipo } : undefined);
+    grabadora.ondataavailable = (e) => { if (e.data?.size) partes.push(e.data); };
     grabadora.onstop = async () => {
       st.getTracks().forEach((x) => x.stop()); b.style.color = ''; b.title = 'Grabar nota de voz'; grabadora = null;
-      const ext = tipo.includes('ogg') ? 'ogg' : tipo.includes('mp4') ? 'm4a' : 'mp3';
-      const file = new File([new Blob(partes, { type: tipo.split(';')[0] })], `nota-de-voz.${ext}`, { type: tipo.split(';')[0] });
       toast('Enviando nota de voz…');
-      try { const a = await subirArchivo(file); await enviar({ tipo: 'audio', media_url: a.url, media_mime: a.mime, media_nombre: a.nombre }); } catch (e) { toast(e.message); }
+      try {
+        const file = await aMp3(new Blob(partes, { type: (tipo || 'audio/webm').split(';')[0] }));
+        const a = await subirArchivo(file); await enviar({ tipo: 'audio', media_url: a.url, media_mime: 'audio/mpeg', media_nombre: a.nombre });
+        toast('Nota de voz enviada ✅');
+      } catch (e) { toast('No se pudo enviar el audio: ' + e.message); }
     };
     grabadora.start(); b.style.color = 'var(--rd)'; b.title = 'Toca de nuevo para enviar'; toast('Grabando… toca el micrófono otra vez para enviar');
   } catch { toast('No tengo permiso para usar el micrófono'); }
