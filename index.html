@@ -463,8 +463,38 @@ function mostrar(id) { ['vista-cargando', 'vista-activar', 'vista-login', 'app']
 function abrirModal(html, ancho) { $('#modal').innerHTML = `<div class="card ${ancho ? 'ancho' : ''}">${html}</div>`; $('#modal').classList.remove('hidden'); $$('#modal [data-cerrar]').forEach((b) => b.onclick = cerrarModal); return $('#modal .card'); }
 function cerrarModal() { $('#modal').classList.add('hidden'); $('#modal').innerHTML = ''; }
 $('#modal').addEventListener('mousedown', (e) => { if (e.target.id === 'modal') cerrarModal(); });
-function ver(url, tipo) { $('#visor').innerHTML = tipo === 'video' ? `<video src="${esc(url)}" controls autoplay></video>` : `<img src="${esc(url)}" alt="">`; $('#visor').classList.remove('hidden'); }
+function ver(url, tipo) {
+  const vid = tipo === 'video';
+  $('#visor').innerHTML = `<div style="position:absolute;top:14px;right:14px;display:flex;gap:8px;z-index:2">
+      <button class="btn" id="vi-desc" style="background:#fff;color:#111;font-weight:700">⬇️ Descargar</button>
+      ${vid ? '' : '<button class="btn" id="vi-copiar" style="background:#fff;color:#111;font-weight:700">📋 Copiar</button>'}
+      <button class="btn" id="vi-cerrar" style="background:#fff;color:#111;font-weight:700">✕</button></div>
+    ${vid ? `<video src="${esc(url)}" controls autoplay></video>` : `<img src="${esc(url)}" alt="">`}`;
+  $('#visor').classList.remove('hidden');
+  const cerrar = () => { $('#visor').classList.add('hidden'); $('#visor').innerHTML = ''; };
+  $('#vi-cerrar').onclick = cerrar;
+  $('#vi-desc').onclick = async () => {
+    const b = $('#vi-desc'); b.textContent = 'Descargando…';
+    try {
+      const blob = await (await fetch(url)).blob();
+      const ext = (blob.type.split('/')[1] || (vid ? 'mp4' : 'jpg')).replace('jpeg', 'jpg').split(';')[0];
+      const nom = `${(sel?.contactos?.nombre || 'cliente').replace(/[^\wáéíóúñ ]/gi, '').trim().replace(/\s+/g, '_')}_${new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '')}.${ext}`;
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nom; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      b.textContent = '✅ Descargado';
+    } catch { window.open(url, '_blank'); b.textContent = '⬇️ Descargar'; }
+  };
+  if ($('#vi-copiar')) $('#vi-copiar').onclick = async () => {
+    const b = $('#vi-copiar');
+    try {
+      const blob = await (await fetch(url)).blob();
+      const png = blob.type === 'image/png' ? blob : await new Promise((res) => { const im = new Image(); im.crossOrigin = 'anonymous'; im.onload = () => { const c = document.createElement('canvas'); c.width = im.naturalWidth; c.height = im.naturalHeight; c.getContext('2d').drawImage(im, 0, 0); c.toBlob(res, 'image/png'); }; im.src = URL.createObjectURL(blob); });
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
+      b.textContent = '✅ Copiada · pégala con Ctrl+V';
+    } catch { b.textContent = 'No se pudo copiar'; }
+  };
+}
 $('#visor').onclick = (e) => { if (e.target.id === 'visor') { $('#visor').classList.add('hidden'); $('#visor').innerHTML = ''; } };
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#visor').classList.contains('hidden')) { $('#visor').classList.add('hidden'); $('#visor').innerHTML = ''; } });
 
 // Subir archivo al almacenamiento y devolver { url, mime, nombre, tipo }
 function tipoDe(mime) { return mime.startsWith('image/') ? 'imagen' : mime.startsWith('video/') ? 'video' : mime.startsWith('audio/') ? 'audio' : 'documento'; }
