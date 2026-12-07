@@ -1491,7 +1491,11 @@ async function vistaConfirmacion() {
   const [{ data: t }, { data: prods }, conx] = await Promise.all([sb.from('tienda').select('*').eq('id', 1).single(), sb.from('productos').select('*').order('nombre'), llamar('shopify', { accion: 'conexiones' }).catch(() => ({}))]);
   productos = prods || [];
   const activos = productos.filter((p) => p.confirmacion_activa).length;
-  const on = t.confirmacion_activa;
+  // Estado REAL: la confirmación corre por Unbox System + plantilla unbox_confirmacion_pedido
+  const { data: ec } = await sb.rpc('estado_confirmacion');
+  const real = ec || {}; const funciona = Number(real.enviados_48h) > 0;
+  if (funciona) { t.plantilla_estado = 'APPROVED'; conx.shopify = { ...(conx.shopify || {}), webhook_listo: true }; }
+  const on = !!real.activo;
   const plant = { APPROVED: ['Aprobada', 'var(--ok)'], PENDING: ['En revisión de Meta', 'var(--am)'], REJECTED: ['Rechazada', 'var(--rd)'], NO_CREADA: ['Sin crear', 'var(--mu)'] }[t.plantilla_estado || 'NO_CREADA'] || [t.plantilla_estado, 'var(--mu)'];
   cont.innerHTML = `<div class="cab"><div><h2>Confirma tus pedidos por WhatsApp</h2><p>Cuando entra un pedido en tu tienda Shopify, el CRM le escribe al cliente y el bot lo confirma y coordina el envío.</p></div></div>
     <div class="card ${on ? 'estado-ok' : 'estado-off'}"><div class="entre"><div><div class="muted" style="font-size:12px;font-weight:600">ESTADO DE TU TIENDA</div><h3 style="font-size:18px;margin-top:4px">${on ? 'Tu confirmación automática está encendida' : 'Tu confirmación automática está apagada'}</h3>
@@ -1548,7 +1552,8 @@ async function vistaConfirmacion() {
   const masivo = async (v) => { const ids = productos.filter((p) => !$('#cf-q').value || p.nombre.toLowerCase().includes($('#cf-q').value.toLowerCase())).map((p) => p.id); await sb.from('productos').update({ confirmacion_activa: v }).in('id', ids); productos.forEach((p) => { if (ids.includes(p.id)) p.confirmacion_activa = v; }); pintarProds(); };
   $('#cf-todos').onclick = () => masivo(true); $('#cf-ning').onclick = () => masivo(false);
   $('#cf-sync').onclick = async () => { const b = $('#cf-sync'); b.disabled = true; b.textContent = 'Trayendo…'; try { await sb.from('tienda').update({ shopify_dominio: $('#cf-dom').value.trim() }).eq('id', 1); const r = await llamar('shopify', { accion: 'sincronizar' }); toast(`${r.total} productos · ${r.nuevos} nuevos`); vistaConfirmacion(); } catch (e) { toast(e.message); b.disabled = false; } };
-  $('#cf-on').onclick = async () => { if (!on && t.plantilla_estado !== 'APPROVED') return toast('Primero crea la plantilla y espera a que Meta la apruebe (paso 4)'); await sb.from('tienda').update({ confirmacion_activa: !on }).eq('id', 1); toast(on ? 'Confirmaciones pausadas' : 'Confirmaciones encendidas'); vistaConfirmacion(); };
+  $('#cf-on').onclick = async () => { const { error } = await sb.rpc('cambiar_confirmacion', { p_activo: !on }); if (error) return toast(error.message); toast(on ? 'Confirmaciones pausadas' : 'Confirmaciones encendidas'); vistaConfirmacion(); };
+  if (funciona) $$('#p-confirmacion .card')[0]?.querySelectorAll('.muted')[1]?.insertAdjacentHTML('beforeend', ` · <b style="color:var(--ok)">${real.enviados_48h} confirmaciones enviadas en 48 h</b>`);
   $('#cf-plant').onclick = async () => { const b = $('#cf-plant'); b.disabled = true; try { const r = await llamar('shopify', { accion: t.plantilla_estado && t.plantilla_estado !== 'NO_CREADA' ? 'estado_plantilla' : 'crear_plantilla' }); toast('Plantilla: ' + r.estado); vistaConfirmacion(); } catch (e) { toast(e.message); b.disabled = false; } };
   $('#cf-copiar').onclick = () => { navigator.clipboard?.writeText(conx.webhook_url || ''); toast('Enlace copiado'); };
   $('#cf-video').onclick = async () => { const f = await elegirArchivo('video/mp4,video/quicktime'); if (!f) return; if (f.size > 16 * 1024 * 1024) return toast('WhatsApp acepta videos de hasta 16 MB'); toast('Subiendo video…'); try { const a = await subirArchivo(f, 'tienda'); await sb.from('tienda').update({ video_confianza_url: a.url }).eq('id', 1); toast('Video guardado'); vistaConfirmacion(); } catch (e) { toast(e.message); } };
@@ -1744,6 +1749,30 @@ async function avisoPrimerosPasos() {
 
 /* ======================= DASHBOARD ======================= */
 const dash = { rango: 'mes', asesora: '', franja: 'todo', canal: 'todos', tab: 'resumen' };
+// Reparto del día: cuántos pedidos de Unbox System tiene cada asesora hoy y cómo van
+async function repartoHoy() {
+  const cont = $('#p-dashboard'); if (!cont || !esJefa()) return;
+  const hoy = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/Lima' })); hoy.setHours(0, 0, 0, 0);
+  const desde = new Date(hoy.getTime() + 5 * 3600e3).toISOString(); // 00:00 Lima en UTC
+  const { data } = await sb.from('erp_pedidos').select('numero, estado, vendedora_id, asignado_en, creado').or(`asignado_en.gte.${desde},creado.gte.${desde}`).limit(2000);
+  const filas = {};
+  for (const p of data || []) {
+    const k = p.vendedora_id || 'sin';
+    const f = filas[k] ??= { nombre: k === 'sin' ? 'Sin asignar' : (equipo.find((e) => e.erp_perfil_id === k)?.nombre || 'Otra (Unbox System)'), total: 0, por: 0, cont: 0, conf: 0, camino: 0, caidos: 0 };
+    f.total++;
+    if (['por_asignar', 'por_contactar'].includes(p.estado)) f.por++; else if (p.estado === 'contactado') f.cont++;
+    else if (['confirmado', 'preparado'].includes(p.estado)) f.conf++; else if (['enviado', 'entregado'].includes(p.estado)) f.camino++; else f.caidos++;
+  }
+  const l = Object.values(filas).sort((a, b) => b.total - a.total), tot = l.reduce((a, f) => a + f.total, 0);
+  const td = 'padding:8px 10px;border-bottom:1px solid var(--bd);text-align:center';
+  const html = `<div class="card" id="reparto-hoy" style="margin-bottom:14px"><div class="entre"><h3 style="font-size:16px">📦 Pedidos repartidos hoy por asesora <span class="muted" style="font-weight:400;font-size:13px">(${tot} en total · Unbox System)</span></h3><button class="btn sm" id="rh-act">↻ Actualizar</button></div>
+    ${l.length ? `<div style="overflow:auto;margin-top:8px"><table style="width:100%;border-collapse:collapse;font-size:13.5px"><thead><tr style="color:var(--mu);font-size:12px">
+      <th style="${td};text-align:left">Asesora</th><th style="${td}">Total</th><th style="${td}">Por contactar</th><th style="${td}">Contactado</th><th style="${td}">Confirmado</th><th style="${td}">Enviado / entregado</th><th style="${td}">Cancelado / rechazado</th><th style="${td}">% confirmado</th></tr></thead><tbody>
+      ${l.map((f) => `<tr><td style="${td};text-align:left;font-weight:600">${esc(f.nombre)}</td><td style="${td};font-weight:800">${f.total}</td><td style="${td};color:${f.por ? 'var(--am)' : 'var(--mu)'};font-weight:${f.por ? 700 : 400}">${f.por}</td><td style="${td}">${f.cont}</td><td style="${td};color:var(--ok);font-weight:700">${f.conf}</td><td style="${td}">${f.camino}</td><td style="${td};color:${f.caidos ? 'var(--rd)' : 'var(--mu)'}">${f.caidos}</td><td style="${td}">${f.total ? Math.round((f.conf + f.camino) / f.total * 100) : 0}%</td></tr>`).join('')}
+      </tbody></table></div>` : '<div class="muted" style="margin-top:8px">Todavía no hay pedidos repartidos hoy.</div>'}</div>`;
+  $('#reparto-hoy')?.remove(); cont.insertAdjacentHTML('afterbegin', html);
+  $('#rh-act').onclick = repartoHoy;
+}
 async function vistaDashboard() {
   const cont = $('#p-dashboard'); cont.innerHTML = '<div class="muted">Calculando…</div>';
   const r = rango(dash.rango);
@@ -3300,6 +3329,9 @@ pintarBanner = function (...a) {
   $('#banner').insertAdjacentHTML('afterbegin', `<div class="banner" style="background:#FEE2E2;color:#B91C1C;justify-content:space-between;text-align:left">🔔 ${esc((sel.alerta_texto || 'El bot pidió ayuda de una asesora').replace(/\. Resumen:.*/, ''))}<button class="btn sm" id="alerta-ok" style="flex:none">Ya lo atiendo</button></div>`);
   $('#alerta-ok').onclick = async () => { await sb.from('conversaciones').update({ alerta_asesora: null, alerta_texto: null }).eq('id', sel.id); const et = etiquetas.find((e) => e.nombre === '🔔 Atender ya'); if (et) await sb.from('conversacion_etiquetas').delete().eq('conversacion_id', sel.id).eq('etiqueta_id', et.id); sel.alerta_asesora = null; pintarBanner(); recargar(); };
 };
+
+// El reparto del día va arriba del Dashboard
+{ const _vd = vistaDashboard; vistaDashboard = async function (...a) { const r = await _vd.apply(this, a); await repartoHoy().catch(() => null); return r; }; }
 </script>
 </body>
 </html>
