@@ -117,7 +117,7 @@ svg.i{width:18px;height:18px;flex:0 0 18px;stroke:currentColor;fill:none;stroke-
 #tour-caja .k{font-size:11px;font-weight:700;color:#0284C7;letter-spacing:.06em;text-transform:uppercase}
 td.dens-s{padding:5px 10px}
 .av{width:34px;height:34px;border-radius:50%;background:var(--p3);border:1px solid var(--bd);display:flex;align-items:center;justify-content:center;font-weight:600;font-size:12px;flex:0 0 34px;position:relative}
-.av .wa{position:absolute;right:-3px;bottom:-3px;width:14px;height:14px;border-radius:50%;background:#25D366;border:2px solid var(--p1)}
+.av .wa{position:absolute;right:-3px;bottom:-3px;width:14px;height:14px;border-radius:50%;background:#25D366;border:2px solid var(--p1)}.av .wa.messenger{background:#0084FF}.av .wa.instagram{background:linear-gradient(45deg,#f58529,#dd2a7b,#8134af)}.canal-tag{font-size:10.5px;font-weight:700;border-radius:6px;padding:1px 6px;color:#fff;white-space:nowrap}.canal-tag.messenger{background:#0084FF}.canal-tag.instagram{background:linear-gradient(45deg,#f58529,#dd2a7b,#8134af)}
 #main{flex:1;min-width:0;display:flex;flex-direction:column;min-height:0}
 .vista{flex:1;min-height:0;display:flex}
 .pagina{flex:1;overflow:auto;padding:22px 26px;display:flex;flex-direction:column;gap:18px}
@@ -446,7 +446,13 @@ let carpeta = 'todo', tabModo = 'todos', vistaActual = 'chats';
 const esJefa = () => yo && (yo.rol === 'admin' || yo.rol === 'supervisora');
 
 function toast(t) { const el = $('#toast'); el.textContent = t; el.classList.remove('hidden'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.add('hidden'), 3800); }
+let paginasMeta = {};
+const telVer = (t) => /^fb:/.test(t || '') ? 'Messenger' : /^ig:/.test(t || '') ? 'Instagram' : '+' + (t || '');
+const canalTag = (c) => c?.canal === 'messenger' || c?.canal === 'instagram' ? `<span class="canal-tag ${c.canal}">${c.canal === 'messenger' ? 'Messenger' : 'Instagram'}${paginasMeta[c.cuenta_id] ? ' · ' + esc(c.canal === 'instagram' && paginasMeta[c.cuenta_id].ig ? '@' + paginasMeta[c.cuenta_id].ig : paginasMeta[c.cuenta_id].nombre) : ''}</span>` : '';
+async function cargarPaginasMeta() { try { const { data } = await sb.rpc('meta_paginas_nombres'); paginasMeta = Object.fromEntries((data || []).map((x) => [x.page_id, { nombre: x.nombre, ig: x.ig_usuario }])); } catch {} }
 async function llamar(fn, body) {
+  // Los chats de Messenger e Instagram se responden por su propia conexión
+  if (fn === 'whatsapp-enviar' && body?.conversacion_id) { const cc = convs.find((x) => x.id === body.conversacion_id) || sel; if (cc && (cc.canal === 'messenger' || cc.canal === 'instagram')) { fn = 'meta-mensajes'; body = { accion: 'enviar', ...body }; } }
   const ir = async (tok) => fetch(`${CONFIG.supabaseUrl}/functions/v1/${fn}`, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: CONFIG.supabaseKey, Authorization: 'Bearer ' + (tok || CONFIG.supabaseKey) }, body: JSON.stringify(body) });
   const { data: { session } } = await sb.auth.getSession();
   let r = await ir(session?.access_token);
@@ -661,7 +667,8 @@ async function entrar() {
   equipo = eq || []; productos = pr || [];
   const [{ data: pm }, { data: et }] = await Promise.all([sb.rpc('leer_permisos'), sb.from('etiquetas').select('*').order('orden').order('nombre')]); permisos = pm || {}; etiquetas = (et || []).filter((t) => esJefa() || (!t.solo_supervisora && (!t.asesora_id || t.asesora_id === yo.id)));
   if (leerLocal('crm_ficha') === 'no' || innerWidth < 1250) $('#ficha').classList.add('cerrada');
-  await cargarRapidas();
+  await Promise.all([cargarRapidas(), cargarPaginasMeta()]);
+  revisarRegresoMeta();
   pintarMenu();
   await cargarConvs();
   canal = sb.channel('crm')
@@ -773,8 +780,8 @@ function pintarLista() {
   $('#chats').innerHTML = l.map((c) => {
     const e = etapa(c.etapa || 'nuevo'), a = equipo.find((x) => x.id === c.asignada_a);
     return `<button class="it ${sel && sel.id === c.id ? 'sel' : ''} ${c.no_leidos > 0 || (c.ultimo_entrante && new Date(c.ultimo_entrante) >= new Date(c.ultima_actividad) - 2000) ? 'pend' : ''}" data-id="${c.id}">
-      <div class="av">${esc(iniciales(c.contactos?.nombre || c.contactos?.telefono))}<span class="wa"></span></div>
-      <div class="cuerpo"><div class="nom">${esc(c.contactos?.nombre || '+' + c.contactos?.telefono)}</div>
+      <div class="av">${esc(iniciales(c.contactos?.nombre || c.contactos?.telefono))}<span class="wa ${c.canal || ''}"></span></div>
+      <div class="cuerpo"><div class="nom">${esc(c.contactos?.nombre || telVer(c.contactos?.telefono))} ${canalTag(c)}</div>
         <div class="ult">${c.modo_ia !== 'copiloto' ? '🤖 ' : ''}${esc(c.ultimo_mensaje || '')}</div>
         <div class="fila" style="gap:5px;margin-top:2px"><span class="chip" style="color:${e.color};border-color:${e.color}55;background:${e.color}14"><span class="punto" style="background:${e.color}"></span>${e.nombre.replace(/s$/, '')}</span>${c.monto_en_juego > 0 ? `<span class="chip" style="color:var(--ok)">${din(c.monto_en_juego)}</span>` : ''}${a ? `<span class="chip" style="color:var(--bl)">${ic('usuario','style="width:11px;height:11px"')}${esc(a.nombre.split(' ')[0])}</span>` : '<span class="chip">Sin asignar</span>'}${tagsDe(c).map(chipTag).join('')}</div></div>
       <div class="der"><span class="muted" style="font-size:11px">${hora(c.ultima_actividad)}</span>${c.no_leidos ? `<span class="nl">${c.no_leidos}</span>` : ''}</div>
@@ -829,9 +836,9 @@ function pintarCabecera() {
     : (c.asignada_a === yo.id ? `<span class="chip">Es tuyo</span>` : c.asignada_a ? `<span class="chip">Lo atiende ${esc(a?.nombre || '')}</span>` : `<button class="btn sm pri" id="tomar">Tomar este chat</button>`);
   const bot = c.modo_ia !== 'copiloto';
   $('#chat-head').innerHTML = `<button class="btn ico" id="volver" title="Volver" style="display:none">←</button>
-    <div class="av">${esc(iniciales(c.contactos?.nombre || c.contactos?.telefono))}<span class="wa"></span></div>
-    <div style="flex:1;min-width:150px"><div style="font-weight:700;font-size:15px">${esc(c.contactos?.nombre || '+' + c.contactos?.telefono)}</div>
-      <div class="muted" style="font-size:12px">+${esc(c.contactos?.telefono)} · ${textoVentana(c)}</div></div>
+    <div class="av">${esc(iniciales(c.contactos?.nombre || c.contactos?.telefono))}<span class="wa ${c.canal || ''}"></span></div>
+    <div style="flex:1;min-width:150px"><div style="font-weight:700;font-size:15px">${esc(c.contactos?.nombre || telVer(c.contactos?.telefono))}</div>
+      <div class="muted" style="font-size:12px">${canalTag(c) || '+' + esc(c.contactos?.telefono)} · ${textoVentana(c)}</div></div>
     ${asig}
     <label class="fila" style="flex-direction:row;gap:8px;font-size:13px;color:var(--tx);font-weight:600" title="Prende para que el bot responda solo">${ic('bot')}Bot <span class="sw"><input type="checkbox" id="bot-on" ${bot ? 'checked' : ''}><span></span></span></label>
     <button class="btn ico" id="ver-ficha" title="Mostrar u ocultar el panel del cliente">${ic('ficha')}</button>
@@ -1638,6 +1645,8 @@ async function vistaConexiones() {
     <h3>Líneas de WhatsApp</h3>
     <div class="conx">${tarjeta('🟢', esc(w.nombre || 'WhatsApp'), 'Meta Cloud API', w.conectado ? `+${esc((w.numero || '').replace(/\D/g, ''))} · calidad ${esc(w.calidad || '—')} · límite ${esc(w.limite || '—')}<br>API oficial: sin riesgo de bloqueo por QR.` : esc(w.error || 'Aún no conectado.'), estado(w.conectado))}
       ${tarjeta('➕', 'Agregar WhatsApp', 'Otro número', 'Conecta otro número a la API oficial de Meta. Pídeselo a Claude: él hace todo, tú solo copias y pegas.', estado(false, 'Disponible'))}</div>
+    <h3>Messenger e Instagram</h3>
+    <div class="card col" style="gap:10px" id="cx-meta"><div class="muted">Cargando páginas…</div></div>
     <h3>Integraciones</h3>
     <div class="conx">
       ${tarjeta('🛍️', 'Shopify', 'Pedidos y productos', `Tienda: ${esc(x.shopify?.dominio || '—')}<br>${x.shopify?.ultima_sincronizacion ? 'Productos actualizados ' + horaLarga(x.shopify.ultima_sincronizacion) : 'Productos sin traer'}`, estado(x.shopify?.webhook_listo, x.shopify?.webhook_listo ? 'Recibe pedidos' : 'Falta webhook'), `<button class="btn sm" data-ir="confirmacion">Administrar</button>`)}
@@ -1649,6 +1658,33 @@ async function vistaConexiones() {
     </div>`;
   $('#cx-rec').onclick = vistaConexiones;
   $$('[data-ir]', cont).forEach((b) => b.onclick = () => ir(b.dataset.ir));
+  pintarMetaConexion();
+}
+const META_REDIRECT = location.origin + location.pathname;
+async function pintarMetaConexion() {
+  const box = $('#cx-meta'); if (!box) return;
+  const { data } = await sb.rpc('meta_paginas_lista');
+  const l = data || [];
+  box.innerHTML = `<div class="entre"><div><b>Páginas de Facebook e Instagram de todos tus portafolios</b><div class="muted" style="font-size:12.5px">Los mensajes de Messenger e Instagram Direct llegan a Chats con su etiqueta azul o de Instagram y se responden desde aquí. El bot solo responde WhatsApp.</div></div>${esJefa() ? `<button class="btn pri" id="cx-meta-con">📘 ${l.length ? 'Agregar o actualizar páginas' : 'Conectar con Facebook'}</button>` : ''}</div>
+    ${l.length ? `<div class="tabla"><table><thead><tr><th>Página</th><th>Instagram</th><th>Estado</th><th>Recibir</th></tr></thead><tbody>${l.map((p) => `<tr><td><div class="fila" style="gap:8px">${p.foto ? `<img src="${esc(p.foto)}" style="width:26px;height:26px;border-radius:50%">` : ''}<b>${esc(p.nombre || p.page_id)}</b></div></td><td>${p.ig_usuario ? '@' + esc(p.ig_usuario) : '<span class="muted">Sin Instagram</span>'}</td><td>${p.suscrita ? '<span class="chip" style="color:var(--ok)">Conectada</span>' : `<span class="chip" style="color:var(--rd)" title="${esc(p.error || '')}">Error</span>`}</td><td><label class="sw"><input type="checkbox" data-mp="${p.page_id}" ${p.activo ? 'checked' : ''}><span></span></label></td></tr>`).join('')}</tbody></table></div>` : '<div class="muted">Aún no hay páginas conectadas.</div>'}`;
+  if ($('#cx-meta-con')) $('#cx-meta-con').onclick = async () => {
+    try { const cfg = await llamar('meta-mensajes', { accion: 'config' });
+      const st = 'meta' + Math.random().toString(36).slice(2, 10); guardarLocal('crm_meta_state', st);
+      location.href = `https://www.facebook.com/v21.0/dialog/oauth?client_id=${cfg.app_id}&config_id=${cfg.config_id}&response_type=code&override_default_response_type=true&redirect_uri=${encodeURIComponent(META_REDIRECT)}&state=${st}`;
+    } catch (e) { toast(e.message); } };
+  $$('[data-mp]', box).forEach((x) => x.onchange = async () => { const { error } = await sb.rpc('meta_pagina_activar', { p_page: x.dataset.mp, p_activo: x.checked }); toast(error ? error.message : (x.checked ? 'Esta página entra al CRM' : 'Esta página ya no entra al CRM')); });
+}
+async function revisarRegresoMeta() {
+  const u = new URL(location.href); const code = u.searchParams.get('code'), st = u.searchParams.get('state');
+  if (!st || !st.startsWith('meta')) return;
+  history.replaceState(null, '', META_REDIRECT);
+  if (u.searchParams.get('error')) return toast('No se conectó Facebook: ' + (u.searchParams.get('error_description') || 'cancelado'));
+  if (!code || st !== leerLocal('crm_meta_state')) return toast('No se pudo verificar el regreso de Facebook. Inténtalo de nuevo.');
+  toast('Conectando tus páginas de Facebook e Instagram…');
+  try { const r = await llamar('meta-mensajes', { accion: 'conectar', code, redirect_uri: META_REDIRECT });
+    const ok = (r.paginas || []).filter((p) => p.ok).length;
+    toast(`✓ ${ok} de ${(r.paginas || []).length} páginas conectadas`); await cargarPaginasMeta(); ir('conexiones');
+  } catch (e) { toast(e.message); }
 }
 
 /* ======================= USUARIOS Y REPARTO ======================= */
