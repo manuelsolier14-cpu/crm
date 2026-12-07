@@ -303,7 +303,7 @@ tr:last-child td{border-bottom:0}
       <section id="lista"><div class="top">
         <div class="entre"><div class="logo"><div class="u marca-letra" style="width:30px;height:30px;font-size:15px">U</div><b class="marca-nombre" style="font-size:15px">CRM</b></div><div class="fila" style="gap:4px"><button class="btn ico" id="tema2" title="Cambiar modo: claro · suave · oscuro"></button><button class="btn ico" id="salir2" title="Salir"></button></div></div>
         <div class="atajos" id="atajos"></div>
-        <input id="buscar" placeholder="Buscar nombre o número…" aria-label="Buscar">
+        <div class="fila" style="gap:6px;flex-wrap:nowrap"><input id="buscar" placeholder="Buscar nombre o número…" aria-label="Buscar" style="flex:1;min-width:0"><button class="btn ok" id="b-nuevo-chat" title="Nuevo chat: escribir o enviar plantilla a un número" style="flex:none;font-weight:800;font-size:18px;padding:0 13px">＋</button></div>
         <div class="fila" style="gap:6px;flex-wrap:nowrap"><select id="carpeta" style="flex:1"></select></div>
         <div class="tabs" id="tab-modo"><button data-m="todos" class="on">Todos</button><button data-m="humano">Humano</button><button data-m="bot">Bot</button></div>
       </div><div id="chats"></div></section>
@@ -733,7 +733,12 @@ function pintarLista() {
     if (tabModo === 'humano' && c.modo_ia !== 'copiloto') return false;
     return true;
   });
-  if (!l.length) { $('#chats').innerHTML = '<div class="vacio" style="padding:40px 16px">No hay chats aquí.</div>'; return; }
+  if (!l.length) {
+    const dq = q.replace(/\D/g, '');
+    $('#chats').innerHTML = '<div class="vacio" style="padding:40px 16px">No hay chats aquí.' + (dq.length >= 9 ? `<br><br><button class="btn ok" id="b-nc-desde">＋ Escribir a ${esc(q)}</button>` : '') + '</div>';
+    const bb = $('#b-nc-desde'); if (bb) bb.onclick = () => nuevoChat(q);
+    return;
+  }
   $('#chats').innerHTML = l.map((c) => {
     const e = etapa(c.etapa || 'nuevo'), a = equipo.find((x) => x.id === c.asignada_a);
     return `<button class="it ${sel && sel.id === c.id ? 'sel' : ''}" data-id="${c.id}">
@@ -2933,6 +2938,33 @@ function enviarPlantillaChat() {
   selectorPlantilla({ titulo: '📋 Enviar plantilla a ' + esc(sel.contactos?.nombre || '+' + sel.contactos?.telefono), boton: 'Enviar plantilla', nombreCliente: nombre,
     alElegir: async (t, vars, img) => { await llamar('plantillas', { accion: 'enviar', conversacion_id: sel.id, plantilla: t.nombre, idioma: t.idioma, variables: vars, imagen_url: img }); cerrarModal(); toast('Plantilla enviada ✅'); } });
 }
+// Nuevo chat: buscar un número (con o sin 51) y escribirle o mandarle una plantilla, como en SendyPro
+function nuevoChat(tel0 = '') {
+  const m = abrirModal(`<div class="entre"><h3>＋ Nuevo chat</h3><button class="btn ico sm" data-cerrar>✕</button></div>
+    <div class="muted" style="font-size:13px">Escribe el celular del cliente (con o sin 51). Si ya existe, se abre su chat.</div>
+    <label>Celular<input id="nc-tel" inputmode="tel" placeholder="987 654 321" value="${esc(tel0)}"></label>
+    <label>Nombre (opcional)<input id="nc-nom" placeholder="Nombre del cliente"></label>
+    <div class="muted" style="font-size:12.5px">💡 Si el cliente no te escribió en las últimas 24 h, WhatsApp solo deja enviarle una <b>plantilla</b> aprobada.</div>
+    <div class="err" id="nc-err"></div>
+    <div class="fila" style="justify-content:flex-end;flex-wrap:wrap"><button class="btn" data-cerrar>Cancelar</button><button class="btn" id="nc-abrir">💬 Abrir chat</button><button class="btn ok" id="nc-tpl">📋 Abrir y enviar plantilla</button></div>`);
+  setTimeout(() => $('#nc-tel', m)?.focus(), 50);
+  const ir = async (conPlantilla) => {
+    const tel = $('#nc-tel', m).value, d = tel.replace(/\D/g, '');
+    if (!(d.length === 9 || (d.length === 11 && d.startsWith('51')))) return $('#nc-err', m).textContent = 'Escribe los 9 números del celular (con o sin 51)';
+    $('#nc-err', m).textContent = 'Abriendo…';
+    const { data: r, error } = await sb.rpc('chat_nuevo', { p_tel: tel, p_nombre: $('#nc-nom', m).value || null });
+    if (error || r?.error) return $('#nc-err', m).textContent = error?.message || r.error;
+    let c = convs.find((x) => x.id === r.conversacion_id);
+    if (!c) { const { data } = await sb.from('conversaciones').select('*, contactos(id,nombre,telefono,dni,riesgo,notas,created_at), conversacion_etiquetas(etiqueta_id)').eq('id', r.conversacion_id).single(); if (data) { convs.unshift(data); c = data; } }
+    if (!c) return $('#nc-err', m).textContent = 'No se pudo abrir el chat';
+    cerrarModal(); $('#buscar').value = ''; pintarCarpetas?.(); pintarLista();
+    await abrir(c.id);
+    if (conPlantilla) enviarPlantillaChat(); else toast(r.nuevo ? 'Chat nuevo creado' : 'Este cliente ya tenía chat: lo abrí');
+  };
+  $('#nc-abrir', m).onclick = () => ir(false); $('#nc-tpl', m).onclick = () => ir(true);
+  $('#nc-tel', m).onkeydown = (e) => { if (e.key === 'Enter') ir(false); };
+}
+$('#b-nuevo-chat').onclick = () => { const q = $('#buscar').value.trim(); nuevoChat(q.replace(/\D/g, '').length >= 9 ? q : ''); };
 const _abrir14 = abrir;
 abrir = async function (...a) {
   const r = await _abrir14.apply(this, a);
