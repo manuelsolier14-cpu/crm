@@ -905,26 +905,31 @@ function abrirEmojis() {
 // Captura pegada o archivo arrastrado: vista previa y enviar (el texto escrito va como descripción)
 function prepararArchivo(f) {
   if (!sel) return;
-  if (f.size > 16 * 1024 * 1024) return toast('El archivo pesa más de 16 MB');
-  const url = URL.createObjectURL(f), img = /^image\//.test(f.type);
-  const m = abrirModal(`<div class="entre"><h3>Enviar ${img ? 'imagen' : 'archivo'}</h3><button class="btn ico sm" data-cerrar>✕</button></div>
-    ${img ? `<img src="${url}" style="max-width:100%;max-height:50vh;border-radius:10px;display:block;margin:0 auto">` : `<div class="card">${esc(f.name || 'archivo')}</div>`}
-    <label>Descripción (opcional)<input id="pa-txt" value="${esc($('#txt')?.value || '')}" placeholder="Escribe un mensaje…"></label>
+  if (f.size > 16 * 1024 * 1024) return toast('El archivo pesa más de 16 MB (límite de WhatsApp)');
+  if (/^image\//.test(f.type) && f.size > 5 * 1024 * 1024) return toast('La foto pesa más de 5 MB (límite de WhatsApp)');
+  const url = URL.createObjectURL(f), img = /^image\//.test(f.type), vid = /^video\//.test(f.type), aud = /^audio\//.test(f.type);
+  const vista = img ? `<img src="${url}" style="max-width:100%;max-height:52vh;border-radius:10px;display:block;margin:0 auto;background:#000">`
+    : vid ? `<video src="${url}" controls style="max-width:100%;max-height:52vh;border-radius:10px;display:block;margin:0 auto;background:#000"></video>`
+    : aud ? `<audio src="${url}" controls style="width:100%"></audio>` : `<div class="card">📄 ${esc(f.name || 'archivo')}</div>`;
+  const m = abrirModal(`<div class="entre"><h3>Enviar ${img ? 'foto' : vid ? 'video' : aud ? 'audio' : 'archivo'}</h3><button class="btn ico sm" data-cerrar>✕</button></div>
+    ${vista}
+    ${aud ? '' : `<label>Mensaje que va con ${img ? 'la foto' : vid ? 'el video' : 'el archivo'} (opcional)<textarea id="pa-txt" rows="2" placeholder="Escribe un mensaje… (Enter envía · Shift+Enter salto)" style="resize:vertical">${esc($('#txt')?.value || '')}</textarea></label>`}
     <div class="fila" style="justify-content:flex-end"><button class="btn" data-cerrar>Cancelar</button><button class="btn ok" id="pa-ok">Enviar</button></div>`);
-  setTimeout(() => $('#pa-ok', m)?.focus(), 50);
-  $('#pa-txt', m).onkeydown = (e) => { if (e.key === 'Enter') $('#pa-ok', m).click(); };
+  setTimeout(() => ($('#pa-txt', m) || $('#pa-ok', m))?.focus(), 50);
+  if ($('#pa-txt', m)) $('#pa-txt', m).onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('#pa-ok', m).click(); } };
   $('#pa-ok', m).onclick = async () => {
     const b = $('#pa-ok', m); b.disabled = true; b.textContent = 'Enviando…';
     const nombre = f.name && f.name !== 'image.png' ? f.name : `captura-${Date.now()}.${(f.type.split('/')[1] || 'png').replace('jpeg', 'jpg')}`;
     const file = f.name === nombre ? f : new File([f], nombre, { type: f.type });
     try {
-      const a = await subirArchivo(file); $('#txt').value = $('#pa-txt', m).value; cerrarModal(); URL.revokeObjectURL(url);
+      const a = await subirArchivo(file); $('#txt').value = $('#pa-txt', m)?.value || ''; cerrarModal(); URL.revokeObjectURL(url);
       await enviar({ tipo: a.tipo, media_url: a.url, media_mime: a.mime, media_nombre: a.nombre }); toast('Enviado ✅');
     } catch (e) { b.disabled = false; b.textContent = 'Enviar'; toast(e.message); }
   };
 }
 async function adjuntar() {
   const f = await elegirArchivo('image/*,video/*,audio/*,application/pdf'); if (!f) return;
+  return prepararArchivo(f); // vista previa + mensaje antes de enviar
   toast('Subiendo archivo…');
   try { const a = await subirArchivo(f); await enviar({ tipo: a.tipo, media_url: a.url, media_mime: a.mime, media_nombre: a.nombre }); toast('Archivo enviado'); }
   catch (e) { toast(e.message); }
