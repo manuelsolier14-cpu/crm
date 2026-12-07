@@ -696,18 +696,41 @@ function pintarCarpetas() {
 }
 $('#carpeta').addEventListener('change', (e) => { carpeta = e.target.value; pintarLista(); });
 $('#tab-modo').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; tabModo = b.dataset.m; $$('#tab-modo button').forEach((x) => x.classList.toggle('on', x === b)); pintarLista(); });
-$('#buscar').addEventListener('input', () => pintarLista());
+// Buscador: nombre sin importar tildes; número con o sin 51, con espacios o guiones. Si no está entre los chats cargados, lo busca en el servidor.
+const sinTilde = (x) => String(x || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+function coincide(c, q) {
+  if (!q) return true;
+  const d = q.replace(/\D/g, ''), tel = String(c.contactos?.telefono || '').replace(/\D/g, '');
+  if (d.length >= 3 && d.length >= q.replace(/[\s+\-().]/g, '').length) {
+    const d9 = d.length > 9 && d.startsWith('51') ? d.slice(2) : d;
+    return tel.includes(d9) || tel.includes(d) || String(c.contactos?.dni || '').includes(d);
+  }
+  return sinTilde(`${c.contactos?.nombre || ''} ${c.contactos?.dni || ''}`).includes(sinTilde(q));
+}
+let tBuscar;
+$('#buscar').addEventListener('input', () => { pintarLista(); clearTimeout(tBuscar); tBuscar = setTimeout(buscarServidor, 450); });
+async function buscarServidor() {
+  const q = $('#buscar').value.trim(); if (q.length < 3) return;
+  const d = q.replace(/\D/g, ''), esNum = d.length >= 3 && d.length >= q.replace(/[\s+\-().]/g, '').length;
+  const d9 = esNum && d.length > 9 && d.startsWith('51') ? d.slice(2) : d;
+  const lim = q.replace(/[%_,()]/g, ' ');
+  const { data: cs } = await sb.from('contactos').select('id').or(esNum ? `telefono.ilike.%${d9}%,dni.ilike.%${d9}%` : `nombre.ilike.%${lim}%`).limit(30);
+  const ids = (cs || []).map((x) => x.id); if (!ids.length) return;
+  const { data } = await sb.from('conversaciones').select('*, contactos(id,nombre,telefono,dni,riesgo,notas,created_at), conversacion_etiquetas(etiqueta_id)').in('contacto_id', ids).order('ultima_actividad', { ascending: false }).limit(30);
+  let nuevos = 0; for (const c of data || []) if (!convs.find((x) => x.id === c.id)) { convs.push(c); nuevos++; }
+  if (nuevos && $('#buscar').value.trim() === q) pintarLista();
+}
 function pintarLista() {
-  const q = $('#buscar').value.trim().toLowerCase();
+  const q = $('#buscar').value.trim();
   const k = CARPETAS.find((x) => x.id === carpeta);
   let l = visibles().filter((c) => {
+    if (q) return coincide(c, q); // al buscar se busca en todos los chats que puede ver, sin importar carpeta ni pestaña
     if (k && !k.f(c)) return false;
     if (carpeta.startsWith('e:') && (c.etapa || 'nuevo') !== carpeta.slice(2)) return false;
     if (carpeta.startsWith('a:') && c.asignada_a !== carpeta.slice(2)) return false;
     if (carpeta.startsWith('t:') && !tagsDe(c).some((x) => x.id === carpeta.slice(2))) return false;
     if (tabModo === 'bot' && c.modo_ia === 'copiloto') return false;
     if (tabModo === 'humano' && c.modo_ia !== 'copiloto') return false;
-    if (q && !(`${c.contactos?.nombre || ''} ${c.contactos?.telefono || ''}`.toLowerCase().includes(q))) return false;
     return true;
   });
   if (!l.length) { $('#chats').innerHTML = '<div class="vacio" style="padding:40px 16px">No hay chats aquí.</div>'; return; }
