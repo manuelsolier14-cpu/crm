@@ -611,7 +611,7 @@ async function entrar() {
   if (!p || !p.activo) { await sb.auth.signOut(); mostrar('vista-login'); $('#e-login').textContent = 'Tu usuario no tiene acceso. Habla con el administrador.'; return; }
   yo = p; mostrar('app');
   $('#yo-nombre').textContent = p.nombre; $('#yo-rol').textContent = CONFIG.roles[p.rol]; $('#yo-av').textContent = iniciales(p.nombre);
-  const [{ data: eq }, { data: pr }] = await Promise.all([sb.from('perfiles').select('id,nombre,usuario,rol,activo'), sb.from('productos').select('id,nombre,precio,imagen_url,vende_ia,activo').order('nombre')]);
+  const [{ data: eq }, { data: pr }] = await Promise.all([sb.from('perfiles').select('id,nombre,usuario,rol,activo,erp_perfil_id'), sb.from('productos').select('id,nombre,precio,imagen_url,vende_ia,activo').order('nombre')]);
   equipo = eq || []; productos = pr || [];
   const [{ data: pm }, { data: et }] = await Promise.all([sb.rpc('leer_permisos'), sb.from('etiquetas').select('*').order('nombre')]); permisos = pm || {}; etiquetas = et || [];
   if (leerLocal('crm_ficha') === 'no' || innerWidth < 1250) $('#ficha').classList.add('cerrada');
@@ -1617,7 +1617,50 @@ async function vistaDashboard() {
 /* ======================= PEDIDOS (CRM global) ======================= */
 let pedFiltro = 'todos', pedVista = 'lista', pedidosCache = [], pedDens = leerLocal('crm_dens') || 'm';
 const pf = { origen: '', asesora: '', envio: '', orden: 'reciente', rango: '30', q: '' };
+let pedFuente = 'crm', erpCache = [], erpFiltro = 'abiertos', erpQ = '';
+const ERP_ESTADOS = { por_asignar: ['Por asignar', '#94a3b8'], por_contactar: ['Por contactar', '#f59e0b'], contactado: ['Contactado', '#3b82f6'], confirmado: ['Confirmado', '#16a34a'], preparado: ['Preparado', '#0ea5e9'], enviado: ['Enviado', '#8b5cf6'], entregado: ['Entregado', '#15803d'], rechazado: ['Rechazado', '#dc2626'], cancelado: ['Cancelado', '#6b7280'] };
+const ERP_GRUPOS = { abiertos: ['por_asignar', 'por_contactar', 'contactado'], confirmados: ['confirmado', 'preparado'], en_camino: ['enviado'], cerrados: ['entregado', 'rechazado', 'cancelado'] };
+const fuenteTabs = () => `<div class="seg2" id="pd-fuente" style="margin-bottom:10px"><button data-fu="crm" class="${pedFuente === 'crm' ? 'on' : ''}">WhatsApp (bot y CRM)</button><button data-fu="erp" class="${pedFuente === 'erp' ? 'on' : ''}">Shopify · Unbox System</button></div>`;
+function activarFuente() { const t = $('#pd-fuente'); if (t) t.onclick = (e) => { const b = e.target.closest('button'); if (!b || b.dataset.fu === pedFuente) return; pedFuente = b.dataset.fu; vistaPedidos(); }; }
+async function vistaPedidosErp() {
+  const cont = $('#p-pedidos'); cont.innerHTML = fuenteTabs() + '<div class="muted">Cargando pedidos de Unbox System…</div>'; activarFuente();
+  const r = rango(pf.rango);
+  let q = sb.from('erp_pedidos').select('id,numero,estado,canal,cliente_nombre,cliente_telefono,total,adelanto,forma_entrega,courier,agencia,departamento,provincia,distrito,productos_resumen,creado,vendedora_id,guia_numero,estado_courier').order('creado', { ascending: false }).limit(3000);
+  if (pf.rango !== 'todo') q = q.gte('creado', r.desde.toISOString());
+  const { data, error } = await q;
+  if (error) { cont.innerHTML = fuenteTabs() + `<div class="muted">No pude leer los pedidos: ${esc(error.message)}</div>`; activarFuente(); return; }
+  erpCache = data || []; pintarErp();
+}
+function pintarErp() {
+  const cont = $('#p-pedidos'); const nomErp = (id) => equipo.find((e) => e.erp_perfil_id === id)?.nombre || (id ? 'Otra asesora' : 'Sin asignar');
+  const q = erpQ.toLowerCase();
+  const base = erpCache.filter((p) => (!pf.asesora || equipo.find((e) => e.id === pf.asesora)?.erp_perfil_id === p.vendedora_id) && (!q || `${p.numero} ${p.cliente_nombre} ${p.cliente_telefono} ${p.productos_resumen}`.toLowerCase().includes(q)));
+  const l = erpFiltro === 'todos' ? base : base.filter((p) => (ERP_GRUPOS[erpFiltro] || []).includes(p.estado));
+  const chatDe = (tel) => convs.find((c) => c.contactos?.telefono === tel)?.id;
+  const n = (g) => base.filter((p) => (ERP_GRUPOS[g] || []).includes(p.estado)).length;
+  cont.innerHTML = `${fuenteTabs()}<div class="cab"><div><h2 style="font-size:26px">Pedidos de Shopify</h2><p>${veTodosLosChats() ? 'Todos los pedidos de Unbox System con la asesora que tienen asignada.' : 'Tus pedidos asignados en Unbox System.'} Se actualizan solos cada 15 segundos.</p></div>
+      <div class="fila"><button class="btn ico" id="pe-rec" title="Actualizar">${ic('recargar')}</button></div></div>
+    <input id="pe-q" placeholder="N.º de pedido, cliente, teléfono o producto…" value="${esc(erpQ)}">
+    <div class="chips-estado" id="pe-chips">${[['abiertos', 'Por atender', '#f59e0b'], ['confirmados', 'Confirmados', '#16a34a'], ['en_camino', 'En camino', '#8b5cf6'], ['cerrados', 'Cerrados', '#6b7280'], ['todos', 'Todos', '#94a3b8']].map(([k, t, c]) => `<button data-f="${k}" class="${erpFiltro === k ? 'on' : ''}"><span class="punto" style="background:${c}"></span>${t} <b>${k === 'todos' ? base.length : n(k)}</b></button>`).join('')}</div>
+    <div class="fila">${veTodosLosChats() ? `<select id="pe-as" style="width:auto"><option value="">Asesora: todas</option>${equipo.filter((e) => e.activo && e.erp_perfil_id).map((e) => `<option value="${e.id}" ${pf.asesora === e.id ? 'selected' : ''}>Asesora: ${esc(e.nombre)}</option>`).join('')}</select>` : ''}
+      <select id="pe-fe" style="width:auto">${[...RANGOS, ['todo', 'Todas las fechas']].map(([v, t]) => `<option value="${v}" ${pf.rango === v ? 'selected' : ''}>📅 ${t}</option>`).join('')}</select></div>
+    <div class="tabla"><table><thead><tr><th>Fecha</th><th>Pedido</th><th>Cliente</th><th>Productos</th><th>Destino</th><th>Total</th><th>Estado</th>${veTodosLosChats() ? '<th>Asesora</th>' : ''}<th></th></tr></thead><tbody>
+    ${l.slice(0, 500).map((p) => { const e = ERP_ESTADOS[p.estado] || [p.estado, '#94a3b8']; const ch = chatDe(p.cliente_telefono); return `<tr><td>${horaLarga(p.creado)}</td><td><b>${esc(p.numero || '—')}</b>${p.guia_numero ? `<div class="muted" style="font-size:11.5px">Guía ${esc(p.guia_numero)}</div>` : ''}</td>
+      <td>${esc(p.cliente_nombre || '')}<div class="muted" style="font-size:12px">${p.cliente_telefono ? '+' + esc(p.cliente_telefono) : ''}</div></td><td style="font-size:12.5px">${esc(p.productos_resumen || '')}</td>
+      <td style="font-size:12.5px">${esc([p.departamento, p.provincia, p.distrito].filter(Boolean).join(' / '))}${p.courier ? `<div class="muted">${esc(p.courier)}${p.agencia ? ' · ' + esc(p.agencia) : ''}</div>` : ''}</td>
+      <td class="mo">${din(p.total)}</td><td><span class="chip" style="color:${e[1]};border-color:${e[1]}55;background:${e[1]}14">${e[0]}</span>${p.estado_courier ? `<div class="muted" style="font-size:11.5px">${esc(p.estado_courier)}</div>` : ''}</td>
+      ${veTodosLosChats() ? `<td>${esc(nomErp(p.vendedora_id))}</td>` : ''}<td>${ch ? `<button class="btn ico sm" data-chat="${ch}" title="Abrir chat">${ic('chat')}</button>` : ''}</td></tr>`; }).join('') || `<tr><td colspan="9" class="muted" style="text-align:center;padding:18px">No hay pedidos en esta etapa</td></tr>`}</tbody></table></div>
+    <p class="muted" style="font-size:12px">El estado de estos pedidos se cambia en Unbox System; aquí se ven al instante.</p>`;
+  activarFuente();
+  $('#pe-q').oninput = debounce(() => { const pos = $('#pe-q').selectionStart; erpQ = $('#pe-q').value; pintarErp(); const i = $('#pe-q'); i.focus(); i.setSelectionRange(pos, pos); }, 250);
+  $('#pe-chips').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; erpFiltro = b.dataset.f; pintarErp(); };
+  if ($('#pe-as')) $('#pe-as').onchange = (e) => { pf.asesora = e.target.value; pintarErp(); };
+  $('#pe-fe').onchange = (e) => { pf.rango = e.target.value; vistaPedidosErp(); };
+  $('#pe-rec').onclick = vistaPedidosErp;
+  $$('[data-chat]', cont).forEach((b) => b.onclick = () => { ir('chats'); abrir(b.dataset.chat); });
+}
 async function vistaPedidos() {
+  if (pedFuente === 'erp') return vistaPedidosErp();
   const cont = $('#p-pedidos'); cont.innerHTML = '<div class="muted">Cargando…</div>';
   const r = rango(pf.rango);
   let q = sb.from('pedidos').select('*, contactos(nombre,telefono,dni)').order('created_at', { ascending: false }).limit(2000);
@@ -1636,7 +1679,7 @@ function pedidosFiltrados(sinEstado) {
 }
 function pintarCabPedidos() {
   const cont = $('#p-pedidos'); const base = pedidosFiltrados(true);
-  cont.innerHTML = `<div class="cab"><div><h2 style="font-size:26px">CRM de pedidos</h2><p>Todos los canales: bot, asesoras y Shopify. Se actualizan solos.</p></div>
+  cont.innerHTML = `${fuenteTabs()}<div class="cab"><div><h2 style="font-size:26px">CRM de pedidos</h2><p>Todos los canales: bot, asesoras y Shopify. Se actualizan solos.</p></div>
       <div class="fila"><button class="btn ico" id="pd-rec" title="Actualizar">${ic('recargar')}</button><div class="seg2" id="pd-vista"><button data-v="lista" class="${pedVista === 'lista' ? 'on' : ''}">Lista</button><button data-v="tablero" class="${pedVista === 'tablero' ? 'on' : ''}">Tablero</button></div>
       <div class="seg2" id="pd-dens" title="Tamaño de la lista">${['s', 'm', 'l'].map((d) => `<button data-d="${d}" class="${pedDens === d ? 'on' : ''}">${d.toUpperCase()}</button>`).join('')}</div>
       <button class="btn" id="pd-exp">⬇ Exportar</button></div></div>
@@ -1649,6 +1692,7 @@ function pintarCabPedidos() {
       <select id="pd-ord" style="width:auto"><option value="reciente">Ordenar: más recientes</option><option value="antiguo" ${pf.orden === 'antiguo' ? 'selected' : ''}>Ordenar: más antiguos</option><option value="monto" ${pf.orden === 'monto' ? 'selected' : ''}>Ordenar: mayor monto</option></select>
       <select id="pd-fe" style="width:auto">${[...RANGOS, ['todo', 'Todas las fechas']].map(([v, t]) => `<option value="${v}" ${pf.rango === v ? 'selected' : ''}>📅 ${t}</option>`).join('')}</select></div>
     <div id="pd-cuerpo"></div>`;
+  activarFuente();
   const recargarLista = () => pintarPedidos();
   $('#pd-q').oninput = debounce((e) => { pf.q = $('#pd-q').value; pintarCabPedidosConservandoFoco(); }, 250);
   $('#pd-chips').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; pedFiltro = b.dataset.f; $$('#pd-chips button').forEach((x) => x.classList.toggle('on', x === b)); recargarLista(); };
