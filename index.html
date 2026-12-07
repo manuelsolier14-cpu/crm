@@ -781,7 +781,9 @@ function pintarLista() {
     if (tabModo === 'humano' && c.modo_ia !== 'copiloto') return false;
     return true;
   });
-  l.sort((a, b) => new Date(b.ultima_actividad || 0) - new Date(a.ultima_actividad || 0)); // el último que se escribió/respondió arriba
+  // Arriba: los chats donde el CLIENTE escribió y espera respuesta (sombreados), el más reciente primero. Debajo, el resto por última actividad.
+  const espera = (c) => c.no_leidos > 0 || (c.ultimo_entrante && new Date(c.ultimo_entrante) >= new Date(c.ultima_actividad) - 2000);
+  l.sort((a, b) => (espera(b) - espera(a)) || (espera(a) ? new Date(b.ultimo_entrante || 0) - new Date(a.ultimo_entrante || 0) : new Date(b.ultima_actividad || 0) - new Date(a.ultima_actividad || 0)));
   if (!l.length) {
     const dq = q.replace(/\D/g, '');
     $('#chats').innerHTML = '<div class="vacio" style="padding:40px 16px">No hay chats aquí.' + (dq.length >= 9 ? `<br><br><button class="btn ok" id="b-nc-desde">＋ Escribir a ${esc(q)}</button>` : '') + '</div>';
@@ -790,7 +792,7 @@ function pintarLista() {
   }
   $('#chats').innerHTML = l.map((c) => {
     const e = etapa(c.etapa || 'nuevo'), a = equipo.find((x) => x.id === c.asignada_a);
-    return `<button class="it ${sel && sel.id === c.id ? 'sel' : ''} ${c.no_leidos > 0 || (c.ultimo_entrante && new Date(c.ultimo_entrante) >= new Date(c.ultima_actividad) - 2000) ? 'pend' : ''}" data-id="${c.id}">
+    return `<button class="it ${sel && sel.id === c.id ? 'sel' : ''} ${espera(c) ? 'pend' : ''}" data-id="${c.id}">
       <div class="av">${esc(iniciales(c.contactos?.nombre || c.contactos?.telefono))}<span class="wa ${c.canal || ''}"></span></div>
       <div class="cuerpo"><div class="nom">${esc(c.contactos?.nombre || telVer(c.contactos?.telefono))} ${canalTag(c)}</div>
         <div class="ult">${c.modo_ia !== 'copiloto' ? '🤖 ' : ''}${esc(c.ultimo_mensaje || '')}</div>
