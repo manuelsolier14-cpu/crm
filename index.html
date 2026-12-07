@@ -2955,5 +2955,51 @@ pintarEmbudo = function (...a) {
 document.addEventListener('input', (e) => { const t = e.target; if (t && t.id === 'txt') { t.style.height = '40px'; t.style.height = Math.min(t.scrollHeight, 160) + 'px'; } });
 document.addEventListener('keydown', (e) => { const t = e.target; if (t && t.id === 'txt' && e.key === 'Enter' && !e.shiftKey) setTimeout(() => { if (!t.value) t.style.height = '40px'; }, 50); });
 </script>
+<script>
+/* ===== Avisos del bot a la asesora: sonido + notificación + carpeta "Por atender" ===== */
+ICON.campana = '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>';
+CARPETAS.splice(1, 0, { id: 'alerta', t: 'Por atender', i: 'campana', f: (c) => !!c.alerta_asesora && (c.asignada_a === yo.id || !c.asignada_a || veTodosLosChats()) });
+const alertasVistas = new Map(); let alertasListas = false;
+function sonarAviso() {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    [[880, 0], [1175, 0.18], [880, 0.36]].forEach(([f, t]) => { const o = ctx.createOscillator(), g = ctx.createGain(); o.frequency.value = f; o.type = 'sine'; g.gain.setValueAtTime(0.0001, ctx.currentTime + t); g.gain.exponentialRampToValueAtTime(0.35, ctx.currentTime + t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + t + 0.16); o.connect(g).connect(ctx.destination); o.start(ctx.currentTime + t); o.stop(ctx.currentTime + t + 0.18); });
+  } catch { /* sin audio */ }
+}
+let tituloBase = document.title, parpadeo = null;
+function parpadearTitulo(txt) { clearInterval(parpadeo); let on = false; parpadeo = setInterval(() => { document.title = (on = !on) ? '🔔 ' + txt : tituloBase; }, 1000); setTimeout(() => { clearInterval(parpadeo); document.title = tituloBase; }, 60000); }
+window.addEventListener('focus', () => { clearInterval(parpadeo); document.title = tituloBase; });
+document.addEventListener('click', () => { if (window.Notification && Notification.permission === 'default') Notification.requestPermission(); }, { once: true });
+function avisarAsesora(c) {
+  const nombre = c.contactos?.nombre || ('+' + (c.contactos?.telefono || ''));
+  const texto = (c.alerta_texto || 'El bot necesita a una asesora').replace(/\. Resumen:.*/, '');
+  sonarAviso(); parpadearTitulo(nombre);
+  if (window.Notification && Notification.permission === 'granted') { try { const n = new Notification('🔔 Cliente por atender: ' + nombre, { body: texto, tag: 'alerta-' + c.id, requireInteraction: true }); n.onclick = () => { window.focus(); ir('chats'); abrir(c.id); n.close(); }; } catch { /* */ } }
+  const t = $('#toast'); t.innerHTML = `🔔 <b>${esc(nombre)}</b>: ${esc(texto.slice(0, 120))} <button class="btn sm" style="margin-left:8px">Abrir chat</button>`; t.classList.remove('hidden'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.add('hidden'), 15000);
+  t.querySelector('button').onclick = () => { t.classList.add('hidden'); ir('chats'); abrir(c.id); };
+}
+function revisarAlertas() {
+  if (!yo) return;
+  for (const c of convs) {
+    if (!c.alerta_asesora) { alertasVistas.delete(c.id); continue; }
+    if (alertasVistas.get(c.id) === c.alerta_asesora) continue;
+    alertasVistas.set(c.id, c.alerta_asesora);
+    const mia = c.asignada_a === yo.id || (!c.asignada_a && yo.rol !== 'cobranza') || (yo.rol === 'supervisora' || yo.rol === 'admin');
+    if (alertasListas && mia) avisarAsesora(c);
+  }
+  alertasListas = true;
+  const n = convs.filter((c) => c.alerta_asesora && (c.asignada_a === yo.id || !c.asignada_a || veTodosLosChats())).length;
+  const b = $('#nav button[data-v="chats"] .n'); if (b && n) { b.classList.remove('hidden'); b.style.background = '#DC2626'; b.title = n + ' por atender'; }
+}
+const _cargarConvsA = cargarConvs;
+cargarConvs = async function (...a) { const r = await _cargarConvsA.apply(this, a); revisarAlertas(); if (sel && $('#banner')) pintarBanner(); return r; };
+const _pintarBannerA = pintarBanner;
+pintarBanner = function (...a) {
+  _pintarBannerA.apply(this, a);
+  if (!sel || !$('#banner') || !sel.alerta_asesora) return;
+  $('#banner').insertAdjacentHTML('afterbegin', `<div class="banner" style="background:#FEE2E2;color:#B91C1C;justify-content:space-between;text-align:left">🔔 ${esc((sel.alerta_texto || 'El bot pidió ayuda de una asesora').replace(/\. Resumen:.*/, ''))}<button class="btn sm" id="alerta-ok" style="flex:none">Ya lo atiendo</button></div>`);
+  $('#alerta-ok').onclick = async () => { await sb.from('conversaciones').update({ alerta_asesora: null, alerta_texto: null }).eq('id', sel.id); const et = etiquetas.find((e) => e.nombre === '🔔 Atender ya'); if (et) await sb.from('conversacion_etiquetas').delete().eq('conversacion_id', sel.id).eq('etiqueta_id', et.id); sel.alerta_asesora = null; pintarBanner(); recargar(); };
+};
+</script>
 </body>
 </html>
