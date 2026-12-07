@@ -781,6 +781,12 @@ async function abrir(id) {
   $('#b-ia').onclick = pedirSugerencia;
   $('#b-adj').onclick = adjuntar;
   $('#b-mic').onclick = grabar;
+  // Emojis y pegar capturas (Ctrl+V) o arrastrar archivos al chat
+  $('#b-mic').insertAdjacentHTML('beforebegin', '<button class="btn ico" id="b-emoji" title="Emojis" style="font-size:18px">😊</button>');
+  $('#b-emoji').onclick = abrirEmojis;
+  $('#txt').addEventListener('paste', (e) => { const f = [...(e.clipboardData?.files || [])].find((x) => /^(image|video|audio)\/|pdf/.test(x.type)); if (f) { e.preventDefault(); prepararArchivo(f); } });
+  $('#msgs').addEventListener('dragover', (e) => e.preventDefault());
+  $('#msgs').addEventListener('drop', (e) => { e.preventDefault(); const f = e.dataTransfer?.files?.[0]; if (f) prepararArchivo(f); });
   pintarFicha();
 }
 function bajar() { const m = $('#msgs'); if (m) m.scrollTop = m.scrollHeight; }
@@ -883,6 +889,39 @@ async function enviar(extra) {
     $('#txt').value = ''; cerrarPop();
   } catch (e) { toast(e.message); }
   btn.disabled = false;
+}
+const EMOJIS = '😊 😁 😂 🤣 😍 🥰 😘 😉 😎 🤗 🤩 🙏 👍 👌 👏 🙌 💪 👋 🤝 ✌️ ❤️ 💚 💙 💛 🧡 💜 🔥 ✨ 🎉 🎁 ✅ ☑️ ❌ ⚠️ ❗ ❓ 💯 ⭐ 🌟 📦 🚚 🛵 🏪 🏠 📍 🗺️ 📞 📲 💬 📝 📸 🧾 💰 💵 💳 🏦 ⏰ 📅 ⏳ 🕐 👉 👇 ☝️ 😢 😔 😅 🤔 😮 🥳 😴 🌿 🍃 💊 🩺 🫶 💐 🙋‍♀️ 🙋‍♂️ 👩 👨'.split(' ');
+function abrirEmojis() {
+  if ($('#pop-emo')) { $('#pop-emo').remove(); return; }
+  cerrarPop();
+  $('#composer').insertAdjacentHTML('beforeend', `<div id="pop-emo" style="position:absolute;bottom:110px;left:16px;width:330px;max-height:240px;overflow:auto;background:var(--p1);border:1px solid var(--bd);border-radius:12px;box-shadow:0 10px 30px #0003;z-index:6;padding:8px;display:grid;grid-template-columns:repeat(9,1fr);gap:2px">${EMOJIS.map((x) => `<button type="button" data-e="${x}" style="border:0;background:none;font-size:22px;cursor:pointer;padding:3px;border-radius:6px">${x}</button>`).join('')}</div>`);
+  $('#pop-emo').onclick = (e) => {
+    const b = e.target.closest('[data-e]'); if (!b) return;
+    const t = $('#txt'), i = t.selectionStart ?? t.value.length, j = t.selectionEnd ?? i;
+    t.value = t.value.slice(0, i) + b.dataset.e + t.value.slice(j); t.focus(); t.selectionStart = t.selectionEnd = i + b.dataset.e.length;
+  };
+  setTimeout(() => document.addEventListener('click', function fuera(e) { if (!e.target.closest('#pop-emo,#b-emoji')) { $('#pop-emo')?.remove(); document.removeEventListener('click', fuera); } }), 0);
+}
+// Captura pegada o archivo arrastrado: vista previa y enviar (el texto escrito va como descripción)
+function prepararArchivo(f) {
+  if (!sel) return;
+  if (f.size > 16 * 1024 * 1024) return toast('El archivo pesa más de 16 MB');
+  const url = URL.createObjectURL(f), img = /^image\//.test(f.type);
+  const m = abrirModal(`<div class="entre"><h3>Enviar ${img ? 'imagen' : 'archivo'}</h3><button class="btn ico sm" data-cerrar>✕</button></div>
+    ${img ? `<img src="${url}" style="max-width:100%;max-height:50vh;border-radius:10px;display:block;margin:0 auto">` : `<div class="card">${esc(f.name || 'archivo')}</div>`}
+    <label>Descripción (opcional)<input id="pa-txt" value="${esc($('#txt')?.value || '')}" placeholder="Escribe un mensaje…"></label>
+    <div class="fila" style="justify-content:flex-end"><button class="btn" data-cerrar>Cancelar</button><button class="btn ok" id="pa-ok">Enviar</button></div>`);
+  setTimeout(() => $('#pa-ok', m)?.focus(), 50);
+  $('#pa-txt', m).onkeydown = (e) => { if (e.key === 'Enter') $('#pa-ok', m).click(); };
+  $('#pa-ok', m).onclick = async () => {
+    const b = $('#pa-ok', m); b.disabled = true; b.textContent = 'Enviando…';
+    const nombre = f.name && f.name !== 'image.png' ? f.name : `captura-${Date.now()}.${(f.type.split('/')[1] || 'png').replace('jpeg', 'jpg')}`;
+    const file = f.name === nombre ? f : new File([f], nombre, { type: f.type });
+    try {
+      const a = await subirArchivo(file); $('#txt').value = $('#pa-txt', m).value; cerrarModal(); URL.revokeObjectURL(url);
+      await enviar({ tipo: a.tipo, media_url: a.url, media_mime: a.mime, media_nombre: a.nombre }); toast('Enviado ✅');
+    } catch (e) { b.disabled = false; b.textContent = 'Enviar'; toast(e.message); }
+  };
 }
 async function adjuntar() {
   const f = await elegirArchivo('image/*,video/*,audio/*,application/pdf'); if (!f) return;
