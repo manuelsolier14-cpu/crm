@@ -681,6 +681,7 @@ async function entrar() {
   await Promise.all([cargarRapidas(), cargarPaginasMeta()]);
   revisarRegresoMeta();
   pintarMenu();
+  if (yo.rol === 'cobranza') carpeta = 'cobro'; // cobranza abre directo en sus clientes
   await cargarConvs();
   canal = sb.channel('crm')
     .on('postgres_changes', { event: '*', schema: 'public', table: 'conversaciones' }, () => recargar())
@@ -712,6 +713,7 @@ const sinResponder = (c) => c.no_leidos > 0 && c.ultimo_entrante && new Date(c.u
 const CARPETAS = [
   { id: 'todo', t: 'Todo', i: 'todo', f: () => true },
   { id: 'mios', t: 'Mi bandeja', i: 'bandeja', f: (c) => c.asignada_a === yo.id },
+  { id: 'cobro', t: '💰 Mis clientes de cobranza', i: 'bandeja', f: (c) => COBRO_IDS.has(c.id), solo: () => veCobranza() },
   { id: 'redes', t: 'Messenger / Instagram', i: 'todo', f: (c) => ['messenger', 'instagram'].includes(c.canal) },
   { id: 'redes_mios', t: 'Mis Messenger / Instagram', i: 'bandeja', f: (c) => ['messenger', 'instagram'].includes(c.canal) && c.asignada_a === yo.id },
   { id: 'libres', t: 'Sin asignar', i: 'sinasig', f: (c) => !c.asignada_a },
@@ -723,6 +725,7 @@ async function cargarConvs() {
   const { data, error } = await sb.from('conversaciones').select('*, contactos(id,nombre,telefono,dni,riesgo,notas,created_at), conversacion_etiquetas(etiqueta_id)').order('ultima_actividad', { ascending: false }).limit(500);
   if (error) { toast('No pude cargar los chats: ' + error.message); return; }
   convs = data || [];
+  await mezclarCobro();
   if (sel && vistaActual === 'chats' && !document.hidden) { const n = convs.find((c) => c.id === sel.id); if (n && n.no_leidos) { n.no_leidos = 0; sb.rpc('marcar_leido', { p_conv: n.id }); } }
   if (sel) { const n = convs.find((c) => c.id === sel.id); if (n) { const cambioModo = n.modo_ia !== sel.modo_ia; sel = n; pintarCabecera(); if (cambioModo) pintarBanner(); pintarSugerencia(); } }
   pintarCarpetas(); pintarLista();
@@ -733,12 +736,33 @@ function contarNoLeidos() {
   const n = $('#n-chats'); if (n) { n.textContent = nl; n.classList.toggle('hidden', !nl); }
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && sel && sel.no_leidos && vistaActual === 'chats') { sel.no_leidos = 0; sb.rpc('marcar_leido', { p_conv: sel.id }); pintarLista(); contarNoLeidos(); } });
-function visibles() { return veTodosLosChats() ? convs : convs.filter((c) => !c.asignada_a || c.asignada_a === yo.id); }
+function visibles() { return veTodosLosChats() ? convs : convs.filter((c) => !c.asignada_a || c.asignada_a === yo.id || COBRO_IDS.has(c.id)); }
+// Cobranza: los chats de los clientes que cada cobrador tiene por cobrar (aunque el chat sea de una asesora o sea antiguo)
+let COBRO_IDS = new Set(), _cobroExtra = [], _cobroAt = 0;
+const veCobranza = () => yo && (yo.rol === 'cobranza' || esJefa());
+async function mezclarCobro() {
+  if (!veCobranza()) return;
+  try {
+    if (Date.now() - _cobroAt > 60000) {
+      _cobroAt = Date.now();
+      const { data } = await sb.rpc('mis_chats_cobranza');
+      COBRO_IDS = new Set((data || []).map((x) => x.conversacion_id));
+      const faltan = [...COBRO_IDS].filter((id) => !convs.some((c) => c.id === id));
+      _cobroExtra = [];
+      for (let i = 0; i < faltan.length; i += 100) {
+        const { data: d } = await sb.from('conversaciones').select('*, contactos(id,nombre,telefono,dni,riesgo,notas,created_at), conversacion_etiquetas(etiqueta_id)').in('id', faltan.slice(i, i + 100));
+        _cobroExtra.push(...(d || []));
+      }
+    }
+    const ya = new Set(convs.map((c) => c.id));
+    convs.push(..._cobroExtra.filter((c) => !ya.has(c.id)));
+  } catch (e) { /* si falla, la lista normal sigue funcionando */ }
+}
 const tagsDe = (c) => (c.conversacion_etiquetas || []).map((x) => etiquetas.find((e) => e.id === x.etiqueta_id)).filter(Boolean);
 const chipTag = (t) => `<span class="chip" style="color:#fff;background:${esc(t.color)};border-color:${esc(t.color)}">${esc(t.nombre)}</span>`;
 function pintarCarpetas() {
   const v = visibles(), sel0 = carpeta;
-  $('#carpeta').innerHTML = `<optgroup label="Bandejas">${CARPETAS.map((k) => `<option value="${k.id}">${k.t} (${v.filter(k.f).length})</option>`).join('')}</optgroup>`
+  $('#carpeta').innerHTML = `<optgroup label="Bandejas">${CARPETAS.filter((k) => !k.solo || k.solo()).map((k) => `<option value="${k.id}">${k.t} (${v.filter(k.f).length})</option>`).join('')}</optgroup>`
     + `<optgroup label="Embudo">${CONFIG.etapas.map((e) => `<option value="e:${e.id}">${e.nombre} (${v.filter((c) => (c.etapa || 'nuevo') === e.id).length})</option>`).join('')}</optgroup>`
     + (etiquetas.length ? `<optgroup label="Etiquetas">${etiquetas.map((t) => `<option value="t:${t.id}">${esc(t.nombre)} (${v.filter((c) => tagsDe(c).some((x) => x.id === t.id)).length})</option>`).join('')}</optgroup>` : '')
     + (veTodosLosChats() ? `<optgroup label="Asesoras">${equipo.filter((e) => e.activo).map((e) => `<option value="a:${e.id}">${esc(e.nombre)} (${convs.filter((c) => c.asignada_a === e.id).length})</option>`).join('')}</optgroup>` : '');
