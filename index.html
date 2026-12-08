@@ -712,6 +712,8 @@ const sinResponder = (c) => c.no_leidos > 0 && c.ultimo_entrante && new Date(c.u
 const CARPETAS = [
   { id: 'todo', t: 'Todo', i: 'todo', f: () => true },
   { id: 'mios', t: 'Mi bandeja', i: 'bandeja', f: (c) => c.asignada_a === yo.id },
+  { id: 'redes', t: 'Messenger / Instagram', i: 'todo', f: (c) => ['messenger', 'instagram'].includes(c.canal) },
+  { id: 'redes_mios', t: 'Mis Messenger / Instagram', i: 'bandeja', f: (c) => ['messenger', 'instagram'].includes(c.canal) && c.asignada_a === yo.id },
   { id: 'libres', t: 'Sin asignar', i: 'sinasig', f: (c) => !c.asignada_a },
   { id: 'sinresp', t: 'Sin responder', i: 'respuesta', f: sinResponder },
   { id: 'seguim', t: 'Seguimiento', i: 'estrella', f: (c) => (c.seguimientos || 0) > 0 && !['venta', 'perdido'].includes(c.etapa) },
@@ -781,9 +783,10 @@ function pintarLista() {
     if (tabModo === 'humano' && c.modo_ia !== 'copiloto') return false;
     return true;
   });
-  // Arriba: los chats donde el CLIENTE escribió y espera respuesta (sombreados), el más reciente primero. Debajo, el resto por última actividad.
+  // Orden por hora: arriba el chat con el mensaje más reciente y hacia abajo según la hora (la que se ve en cada chat).
+  // Los que esperan respuesta del equipo siguen sombreados; cuando el cliente escribe, su chat sube solo porque es el más reciente.
   const espera = (c) => c.no_leidos > 0 || (c.ultimo_entrante && new Date(c.ultimo_entrante) >= new Date(c.ultima_actividad) - 2000);
-  l.sort((a, b) => (espera(b) - espera(a)) || (espera(a) ? new Date(b.ultimo_entrante || 0) - new Date(a.ultimo_entrante || 0) : new Date(b.ultima_actividad || 0) - new Date(a.ultima_actividad || 0)));
+  l.sort((a, b) => new Date(b.ultima_actividad || 0) - new Date(a.ultima_actividad || 0));
   if (!l.length) {
     const dq = q.replace(/\D/g, '');
     $('#chats').innerHTML = '<div class="vacio" style="padding:40px 16px">No hay chats aquí.' + (dq.length >= 9 ? `<br><br><button class="btn ok" id="b-nc-desde">＋ Escribir a ${esc(q)}</button>` : '') + '</div>';
