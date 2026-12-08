@@ -1113,8 +1113,9 @@ function pintarSugerencia() {
   if (!s && !r) { box.classList.add('hidden'); return; }
   box.classList.remove('hidden');
   box.innerHTML = `${r ? `<div class="res" title="Toca para ver todo" style="font-size:12.5px"><b style="color:var(--mo)">Resumen del bot:</b> ${esc(r)}</div>` : ''}
-    ${s ? `<div style="font-size:13px"><b style="color:var(--mo)">✨ Sugerencia:</b> ${esc(s)}</div><div class="fila"><button class="btn sm pri" id="sug-usar">Usar</button><button class="btn sm" id="sug-desc">Descartar</button></div>` : ''}`;
+    ${s ? `<div class="sg" title="Toca para ver todo"><b style="color:var(--mo)">✨ Sugerencia:</b> ${esc(s)}</div><div class="fila"><button class="btn sm pri" id="sug-usar">Usar</button><button class="btn sm" id="sug-desc">Descartar</button></div>` : ''}`;
   const res = $('#sug .res'); if (res) res.onclick = () => res.classList.toggle('abierto');
+  const sg = $('#sug .sg'); if (sg) sg.onclick = () => sg.classList.toggle('abierto');
   if ($('#sug-usar')) $('#sug-usar').onclick = () => { $('#txt').value = s; $('#txt').focus(); actualizarConv({ sugerencia_ia: null }); };
   if ($('#sug-desc')) $('#sug-desc').onclick = () => actualizarConv({ sugerencia_ia: null });
 }
@@ -3442,7 +3443,9 @@ pintarEmbudo = function (...a) {
 /* Chat más alto: todo lo de arriba y abajo de los mensajes ocupa menos espacio */
 #chat-head{padding:6px 14px;gap:6px}
 .banner{padding:3px 10px;font-size:12px}
-#sug{margin:0 12px 4px;padding:6px 10px;gap:4px;max-height:30vh;overflow:auto}
+#sug{margin:0 12px 6px;padding:8px 12px;gap:6px;max-height:34vh;overflow:auto;flex-shrink:0;min-height:fit-content}
+#sug .sg{font-size:13.5px;line-height:1.45;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;cursor:pointer}
+#sug .sg.abierto{display:block;-webkit-line-clamp:unset}
 #sug .res{display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden;cursor:pointer}
 #sug .res.abierto{display:block;-webkit-line-clamp:unset}
 #composer{padding:6px 12px 8px;gap:5px}
