@@ -262,8 +262,13 @@ const correo = (u) => { u = String(u || '').trim().toLowerCase(); return u.inclu
 $('#f-login').addEventListener('submit', async (e) => {
   e.preventDefault(); const f = new FormData(e.target); $('#e-login').textContent = '';
   const u = String(f.get('usuario') || '').trim().toLowerCase();
-  if (u.includes('@')) { try { await fetch(`${SB_URL}/functions/v1/login-erp`, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SB_KEY }, body: JSON.stringify({ email: u, password: f.get('password') }) }); } catch (er) {} }
-  const { error } = await sb.auth.signInWithPassword({ email: correo(u), password: f.get('password') });
+  let { error } = await sb.auth.signInWithPassword({ email: correo(u), password: f.get('password') });
+  // Solo si falla con la contraseña del CRM se valida en Unbox System (contraseña nueva) y se reintenta
+  if (error && u.includes('@')) {
+    let r = null; try { r = await (await fetch(`${SB_URL}/functions/v1/login-erp`, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SB_KEY }, body: JSON.stringify({ email: u, password: f.get('password') }) })).json(); } catch (er) {}
+    if (r && r.ok) ({ error } = await sb.auth.signInWithPassword({ email: correo(u), password: f.get('password') }));
+    else if (r && r.error && r.error !== 'Correo o contraseña incorrectos') { $('#e-login').textContent = r.error; return; }
+  }
   if (error) { $('#e-login').textContent = 'Usuario o contraseña incorrectos'; return; }
   iniciar();
 });

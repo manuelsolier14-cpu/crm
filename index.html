@@ -553,10 +553,15 @@ $('#f-activar').addEventListener('submit', async (ev) => {
 $('#f-login').addEventListener('submit', async (ev) => {
   ev.preventDefault(); const f = new FormData(ev.target); $('#e-login').textContent = '';
   const u = String(f.get('usuario') || '').trim().toLowerCase(), pw = f.get('password');
-  let r = null;
-  if (u.includes('@')) r = await loginErp(u, pw); // mismo correo y contraseña de Unbox System
-  let { error } = await sb.auth.signInWithPassword({ email: await correoLogin(u), password: pw });
-  if (error) { $('#e-login').textContent = r && r.error && r.error !== 'Correo o contraseña incorrectos' ? r.error : 'Usuario o contraseña incorrectos'; return; }
+  // 1) Primero con la contraseña del CRM (no molesta a Unbox System). 2) Solo si falla y es un correo, se valida en Unbox System (contraseña nueva) y se reintenta.
+  const em = await correoLogin(u);
+  let { error } = await sb.auth.signInWithPassword({ email: em, password: pw });
+  if (error && u.includes('@')) {
+    const r = await loginErp(u, pw);
+    if (r && r.ok) ({ error } = await sb.auth.signInWithPassword({ email: em, password: pw }));
+    else if (r && r.error && r.error !== 'Correo o contraseña incorrectos') { $('#e-login').textContent = r.error; return; }
+  }
+  if (error) { $('#e-login').textContent = 'Usuario o contraseña incorrectos'; return; }
   entrar();
 });
 $('#salir').innerHTML = ic('salir');
