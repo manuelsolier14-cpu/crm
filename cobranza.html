@@ -220,6 +220,7 @@ const NIVELES = {
   rescate: { t: '✖ Rechazado' }, automatico: { t: '🔵 Automático' }, cerrado: { t: '✅ Cerrado' },
 };
 const TABS = {
+  general: { t: '📊 Vista general', a: 'Resumen de tu cartera: por agencia (Shalom / Olva / otras) y por días en agencia' },
   lista: { t: '📋 Mi lista del día', a: 'Todos tus clientes por cobrar: a quién ya contactaste hoy y a quién te falta' },
   top: { t: '⭐ Los 10 de hoy', a: 'Los más urgentes que todavía no gestionaste hoy' },
   caliente: { t: '🔥 Calientes', a: 'Ya llegaron (o prometieron recoger hoy): van a recoger, ¡cóbralos primero!' },
@@ -228,14 +229,14 @@ const TABS = {
   sin_llamar: { t: '📵 Faltan llamadas', a: 'Clientes urgentes que todavía no tienen sus 2 llamadas de hoy' },
   contesto: { t: '✅ Contestó', a: 'Gestionados hoy: contestaron' },
   no_contesta: { t: '📵 No contesta', a: 'Gestionados hoy: no contestaron (vuelve a llamar o manda WhatsApp)' },
-  promete: { t: '📅 Promete', a: 'Gestionados hoy: prometieron recoger' },
+  promete: { t: '📅 Compromiso', a: 'Gestionados hoy: se comprometieron a recoger en una fecha' },
   preparar: { t: '🟠 Preparar', a: 'Mandar WhatsApp de aviso; llamar si no responde' },
-  rescate: { t: '✖ Rechazados / retorno', a: 'Solo se manda a retorno (devolución) si el pedido tiene MÁS de 2 unidades' },
+  rescate: { t: '✖ Rechazados / retorno', a: 'Lista del día de rechazados: solo se manda a retorno (devolución) si el pedido tiene MÁS de 2 unidades' },
   automatico: { t: '🔵 Automático', a: 'Lo atiende el WhatsApp; no gastes llamadas aquí' },
   cerrado: { t: '💰 Cobrados y entregados hoy', a: 'Todo lo que se logró hoy' },
 };
-const GRUPOS_TABS = [['Mi lista', ['lista']], ['Prioridad', ['top', 'caliente', 'tibio', 'frio', 'sin_llamar']], ['Gestionados hoy', ['contesto', 'no_contesta', 'promete']], ['Otros', ['preparar', 'automatico', 'rescate', 'cerrado']]];
-const ESTADOS = { contesto: '✅ Contestó hoy', no_contesta: '📵 No contesta hoy', promete: '📅 Promete' };
+const GRUPOS_TABS = [['Mi lista', ['general', 'lista']], ['Prioridad', ['top', 'caliente', 'tibio', 'frio', 'sin_llamar']], ['Gestionados hoy', ['contesto', 'no_contesta', 'promete']], ['Otros', ['preparar', 'automatico', 'rescate', 'cerrado']]];
+const ESTADOS = { contesto: '✅ Contestó hoy', no_contesta: '📵 No contesta hoy', promete: '📅 Compromiso' };
 let llam = {}, seg = [], META_LL = 2, marca = {}, extra = {};
 let filtroLista = 'faltan';
 let yo = null, casos = [], avance = [], duelo = [], tab = 'lista', filtroCob = '', canal = null;
@@ -309,6 +310,7 @@ async function cargar() {
     sb.rpc('cobranza_seguimiento_hoy'),
   ]);
   llam = Object.fromEntries((l.data || []).map((x) => [x.caso_id, x])); seg = sg.data || [];
+  await cargarExtras((c.data || []).map((x) => x.id));
   const desde = hoyLima() + 'T05:00:00Z';
   const { data: cerr } = await sb.from('cobranza_prioridad').select('*').eq('nivel', 'cerrado').or(`cobrado_at.gte.${desde},entregado_at.gte.${desde}`).limit(300);
   const vistos = new Set();
@@ -334,6 +336,7 @@ function grupos(mios) {
   L.rescate = abiertos.filter((x) => x.nivel === 'rescate').sort((a, b) => unidades(b) - unidades(a) || b.saldo - a.saldo);
   L.automatico = libres.filter((x) => x.nivel === 'automatico');
   const contactadoHoy = (x) => !!estadoHoy(x) || (llam[x.id]?.llamadas || 0) > 0;
+  L.general = abiertos;
   L.lista = abiertos.filter((x) => x.nivel !== 'automatico').map((x) => x).sort((a, b) => contactadoHoy(a) - contactadoHoy(b) || a.nivel_orden - b.nivel_orden || b.puntaje - a.puntaje);
   L.lista.contactadoHoy = contactadoHoy;
   L.cerrado = mios.filter((x) => x.nivel === 'cerrado').sort((a, b) => String(b.cobrado_at || b.entregado_at).localeCompare(String(a.cobrado_at || a.entregado_at)));
@@ -383,10 +386,10 @@ function pintar() {
   <section class="contenido">
   ${TABS[tab].a ? `<div class="ayuda"><b>${TABS[tab].t}</b> · ${TABS[tab].a}</div>` : ''}
   ${tab === 'cerrado' && listas.cerrado.length ? `<div class="card resumen"><span>💰 ${listas.cerrado.filter((x) => x.cobrado_at && diaLima(x.cobrado_at) === hoy).length} cobrados</span><span>📦 ${listas.cerrado.filter((x) => x.entregado_at && diaLima(x.entregado_at) === hoy).length} entregados</span><span style="color:#067647">Total ${soles(S(listas.cerrado))}</span></div>` : ''}
-  ${tab === 'rescate' && rech.length ? `<div class="card resumen"><span class="ret si">🔁 Mandar a retorno: ${ret.length} pedidos · ${soles(S(ret, 'total'))}</span><span class="ret no">⛔ No retornar: ${noRet.length} pedidos · se pierden ${soles(S(noRet, 'total'))}</span></div>` : ''}
-  ${tab === 'lista' ? vistaLista(listas.lista) : `<div class="lista ${tab === 'top' ? 'top10' : ''}">${listas[tab].map((x, i) => tarjeta(x, tab === 'top' ? i + 1 : 0)).join('') || `<div class="card vacio">${tab === 'top' ? '¡Nada urgente! Revisa "Preparar" para adelantarte.' : tab === 'sin_llamar' ? '🎉 ¡Todos los clientes urgentes tienen su seguimiento de hoy!' : 'No hay clientes aquí.'}</div>`}</div>`}</section></div>`;
+  ${tab === 'general' ? vistaGeneral(listas.general, mios) : tab === 'lista' ? vistaLista(listas.lista) : tab === 'rescate' ? vistaRescate(listas.rescate) : `<div class="lista ${tab === 'top' ? 'top10' : ''}">${listas[tab].map((x, i) => tarjeta(x, tab === 'top' ? i + 1 : 0)).join('') || `<div class="card vacio">${tab === 'top' ? '¡Nada urgente! Revisa "Preparar" para adelantarte.' : tab === 'sin_llamar' ? '🎉 ¡Todos los clientes urgentes tienen su seguimiento de hoy!' : 'No hay clientes aquí.'}</div>`}</div>`}</section></div>`;
   document.querySelectorAll('[data-tab]').forEach((b) => b.onclick = () => { tab = b.dataset.tab; pintar(); });
   document.querySelectorAll('[data-fl]').forEach((b) => b.onclick = () => { filtroLista = b.dataset.fl; pintar(); });
+  pintarAlertas();
   document.querySelectorAll('[data-ir]').forEach((b) => b.onclick = () => { tab = b.dataset.ir; pintar(); document.querySelector('.cuerpo').scrollIntoView({ block: 'start', behavior: 'smooth' }); });
 }
 
@@ -417,8 +420,8 @@ function vistaLista(l) {
   const ok = l.contactadoHoy, hechos = l.filter(ok), faltan = l.filter((x) => !ok(x));
   const pct = l.length ? Math.round(hechos.length / l.length * 100) : 100;
   const ver = filtroLista === 'faltan' ? faltan : filtroLista === 'hechos' ? hechos : l;
-  const RES = { contesto: ['✅ Contestó', '#067647'], no_contesta: ['📵 No contesta', '#B42318'], promete: ['📅 Promete', '#B54708'] };
-  const envio = (x) => x.estado_envio === 'en_agencia' ? `🏢 En agencia${x.dias_en_agencia != null ? ` · ${x.dias_en_agencia} d` : ''}` : x.estado_envio === 'en_camino' ? '🚚 En camino' : esc(x.estado_envio || '');
+  const RES = { contesto: ['✅ Contestó', '#067647'], no_contesta: ['📵 No contesta', '#B42318'], promete: ['📅 Compromiso', '#B54708'] };
+  const envio = (x) => x.estado_envio === 'en_agencia' ? textoAgencia(x) : x.estado_envio === 'en_camino' ? '🚚 En camino' : esc(x.estado_envio || '');
   const th = 'padding:8px 10px;text-align:left;font-size:12px;color:var(--mu);border-bottom:1px solid var(--bd);white-space:nowrap';
   const td = 'padding:8px 10px;border-bottom:1px solid var(--bd);vertical-align:middle';
   return `<div class="card resumen" style="flex-wrap:wrap;gap:14px"><span>👥 <b>${l.length}</b> clientes por cobrar</span><span style="color:#067647">✅ <b>${hechos.length}</b> contactados hoy</span><span style="color:#B42318">⏳ <b>${faltan.length}</b> te faltan</span><span><b>${pct}%</b> avanzado</span>
@@ -433,13 +436,149 @@ function vistaLista(l) {
           <td style="${td};font-weight:800">${soles(x.saldo)}</td><td style="${td};white-space:nowrap">${envio(x)}</td>
           <td style="${td};text-align:center;font-weight:700;color:${ll >= META_LL ? '#067647' : ll ? '#B54708' : '#B42318'}">${ll} / ${META_LL}</td>
           <td style="${td};white-space:nowrap">${r ? `<b style="color:${r[1]}">${r[0]}</b><div class="muted" style="font-size:12px">${horaLima(x.gestion_at || x.ultima_gestion_at)}${x.promesa_fecha && st === 'promete' ? ' · recoge ' + esc(x.promesa_fecha) : ''}</div>` : ll ? '<span style="color:#B54708">Llamado, sin resultado</span>' : '<span style="color:#B42318;font-weight:700">⏳ Falta</span>'}</td>
-          <td style="${td};white-space:nowrap">${t ? '<button type="button" class="btn sm b-ll" data-a="llamar">📞</button> <button type="button" class="btn sm b-wa" data-a="wa">💬</button> ' : ''}<button type="button" class="btn sm b-ok" data-a="contesto" title="Contestó">✅</button> <button type="button" class="btn sm b-no" data-a="no_contesta" title="No contesta">📵</button> <button type="button" class="btn sm b-pr" data-a="promete" title="Promete">📅</button> <button type="button" class="btn sm b-ok" data-a="recogio" title="Recogió">💰</button></td></tr>`; }).join('') || `<tr><td colspan="8" style="${td};text-align:center;padding:24px" class="muted">${filtroLista === 'faltan' ? '🎉 ¡Ya contactaste a todos tus clientes de hoy!' : 'No hay clientes aquí.'}</td></tr>`}
+          <td style="${td};white-space:nowrap">${t ? '<button type="button" class="btn sm b-ll" data-a="llamar">📞</button> <button type="button" class="btn sm b-wa" data-a="wa">💬</button> ' : ''}<button type="button" class="btn sm b-ok" data-a="contesto" title="Contestó">✅</button> <button type="button" class="btn sm b-no" data-a="no_contesta" title="No contesta">📵</button> <button type="button" class="btn sm b-pr" data-a="promete" title="Promete">📅</button> <button type="button" class="btn sm b-ok" data-a="recogio" title="Recogió">💰</button> <button type="button" class="btn sm b-pago" data-a="pago" title="Registrar pago en Unbox System">💳</button></td></tr>`; }).join('') || `<tr><td colspan="8" style="${td};text-align:center;padding:24px" class="muted">${filtroLista === 'faltan' ? '🎉 ¡Ya contactaste a todos tus clientes de hoy!' : 'No hay clientes aquí.'}</td></tr>`}
     </tbody></table></div>`;
 }
 
+/* ===== Datos extra del caso (pagos desde cobranza, descuento, retorno) y avisos de hoy ===== */
+let EXTRA = {}, AVISOS_HOY = [];
+async function cargarExtras(ids) {
+  EXTRA = {};
+  for (let i = 0; i < ids.length; i += 150) {
+    const { data } = await sb.from('cobranza_casos').select('id, retorno_at, pagado_cobranza, descuento, llego_agencia_at').in('id', ids.slice(i, i + 150));
+    for (const r of data || []) EXTRA[r.id] = r;
+  }
+  const { data: av } = await sb.from('cobranza_avisos').select('caso_id, hito, via, created_at').gte('created_at', hoyLima() + 'T05:00:00Z').not('via', 'in', '(saltado,enviando)');
+  AVISOS_HOY = av || [];
+}
+const fechaCorta = (t) => t ? new Date(t).toLocaleDateString('es-PE', { day: '2-digit', month: '2-digit', timeZone: 'America/Lima' }) : '';
+function diasAgencia(x) {
+  const t = EXTRA[x.id]?.llego_agencia_at || x.llego_agencia_at; if (!t) return x.dias_en_agencia ?? null;
+  return Math.round((Date.parse(hoyLima()) - Date.parse(diaLima(t))) / 864e5);
+}
+function textoAgencia(x) {
+  const d = diasAgencia(x), t = EXTRA[x.id]?.llego_agencia_at || x.llego_agencia_at;
+  const color = d == null ? '' : d >= 15 ? '#B42318' : d >= 7 ? '#D92D20' : d >= 4 ? '#B54708' : '#067647';
+  return `<span style="color:${color};font-weight:700">🏢 ${d != null ? d + (d === 1 ? ' día' : ' días') + ' en agencia' : 'En agencia'}</span>${t ? ` <span class="muted" style="font-size:11.5px">· llegó ${fechaCorta(t)}</span>` : ''}`;
+}
+const saldoReal = (x) => Math.max(0, Number(x.saldo || 0) - Number(EXTRA[x.id]?.pagado_cobranza || 0));
+
+/* ===== Vista general: por agencia y por días en agencia ===== */
+function vistaGeneral(abiertos, mios) {
+  const hoy = hoyLima();
+  const S = (l) => l.reduce((a, x) => a + saldoReal(x), 0);
+  const ag = (x) => /shalom/i.test(x.courier || '') ? 'Shalom' : /olva/i.test(x.courier || '') ? 'Olva' : 'Otras agencias';
+  const grupos = ['Shalom', 'Olva', 'Otras agencias'].map((n) => { const l = abiertos.filter((x) => ag(x) === n); return { n, l, camino: l.filter((x) => x.estado_envio === 'en_camino'), agencia: l.filter((x) => x.estado_envio === 'en_agencia'), rech: l.filter((x) => x.nivel === 'rescate') }; });
+  const TR = [[0, 3, '0 a 3 días'], [4, 6, '4 a 6 días'], [7, 9, '7 a 9 días'], [10, 12, '10 a 12 días'], [13, 14, '13 a 14 días'], [15, 19, '15 a 19 días · desc. S/10'], [20, 9999, '20 días o más · desc. S/20']];
+  const enAg = abiertos.filter((x) => x.estado_envio === 'en_agencia' && x.nivel !== 'rescate');
+  const tramos = TR.map(([a, b, t]) => { const l = enAg.filter((x) => { const d = diasAgencia(x) ?? 0; return d >= a && d <= b; }); return { t, l, a }; });
+  const comp = abiertos.filter((x) => x.promesa_fecha === hoy), vencidos = abiertos.filter((x) => x.promesa_fecha && x.promesa_fecha < hoy);
+  const cobradosHoy = mios.filter((x) => x.cobrado_at && diaLima(x.cobrado_at) === hoy);
+  const td = 'padding:8px 10px;border-bottom:1px solid var(--bd);text-align:center', th = td + ';font-size:12px;color:var(--mu)';
+  return `<div class="grid" style="margin-bottom:12px">
+      <div class="card kpi"><div class="l">Por cobrar</div><div class="n">${abiertos.length}</div><div class="muted">${soles(S(abiertos))} de saldo</div></div>
+      <div class="card kpi"><div class="l">En agencia</div><div class="n">${enAg.length}</div><div class="muted">${soles(S(enAg))}</div></div>
+      <div class="card kpi"><div class="l">📅 Compromisos de hoy</div><div class="n" style="color:#B54708">${comp.length}</div><div class="muted">${vencidos.length} vencidos</div></div>
+      <div class="card kpi"><div class="l">💰 Cobrados hoy</div><div class="n" style="color:#067647">${cobradosHoy.length}</div><div class="muted">${soles(cobradosHoy.reduce((a, x) => a + Number(x.saldo || 0), 0))}</div></div></div>
+    <div class="card" style="padding:0;overflow:auto;margin-bottom:12px"><table style="width:100%;border-collapse:collapse;font-size:13.5px"><thead><tr><th style="${th};text-align:left">Agencia</th><th style="${th}">Clientes</th><th style="${th}">🚚 En camino</th><th style="${th}">🏢 En agencia</th><th style="${th}">✖ Rechazados</th><th style="${th}">Saldo por cobrar</th></tr></thead><tbody>
+      ${grupos.map((g) => `<tr><td style="${td};text-align:left;font-weight:800">${g.n}</td><td style="${td};font-weight:800">${g.l.length}</td><td style="${td}">${g.camino.length}</td><td style="${td}">${g.agencia.length}</td><td style="${td};color:#B42318">${g.rech.length}</td><td style="${td};font-weight:700">${soles(S(g.l))}</td></tr>`).join('')}
+      <tr style="background:var(--p3,#F2F4F7)"><td style="${td};text-align:left;font-weight:800">TOTAL</td><td style="${td};font-weight:800">${abiertos.length}</td><td style="${td};font-weight:800">${grupos.reduce((a, g) => a + g.camino.length, 0)}</td><td style="${td};font-weight:800">${grupos.reduce((a, g) => a + g.agencia.length, 0)}</td><td style="${td};font-weight:800;color:#B42318">${grupos.reduce((a, g) => a + g.rech.length, 0)}</td><td style="${td};font-weight:800">${soles(S(abiertos))}</td></tr></tbody></table></div>
+    <div class="card" style="padding:0;overflow:auto"><table style="width:100%;border-collapse:collapse;font-size:13.5px"><thead><tr><th style="${th};text-align:left">Días en agencia</th><th style="${th}">Shalom</th><th style="${th}">Olva</th><th style="${th}">Otras</th><th style="${th}">Total</th><th style="${th}">Saldo</th></tr></thead><tbody>
+      ${tramos.map((r) => `<tr style="${r.a >= 15 ? 'background:#FEF3F2' : r.a >= 7 ? 'background:#FFFAEB' : ''}"><td style="${td};text-align:left;font-weight:700">${r.t}</td>${['Shalom', 'Olva', 'Otras agencias'].map((n) => `<td style="${td}">${r.l.filter((x) => ag(x) === n).length}</td>`).join('')}<td style="${td};font-weight:800">${r.l.length}</td><td style="${td}">${soles(S(r.l))}</td></tr>`).join('')}
+    </tbody></table></div>`;
+}
+
+/* ===== Rechazados / retorno como lista del día ===== */
+function vistaRescate(l) {
+  const td = 'padding:8px 10px;border-bottom:1px solid var(--bd);vertical-align:middle', th = 'padding:8px 10px;text-align:left;font-size:12px;color:var(--mu);border-bottom:1px solid var(--bd);white-space:nowrap';
+  const ret = l.filter((x) => EXTRA[x.id]?.retorno_at), pend = l.filter((x) => !EXTRA[x.id]?.retorno_at);
+  return `<div class="card resumen" style="flex-wrap:wrap;gap:14px"><span>✖ <b>${l.length}</b> rechazados</span><span class="ret si">🔁 Más de 2 uds (van a retorno): ${l.filter((x) => unidades(x) > 2).length}</span><span class="ret no">⛔ 2 uds o menos: ${l.filter((x) => unidades(x) <= 2).length}</span><span style="color:#067647">✅ Ya marcados a retorno: ${ret.length}</span><span style="color:#B42318">⏳ Por decidir: ${pend.length}</span></div>
+    <div class="card" style="padding:0;overflow:auto;margin-top:10px"><table style="width:100%;border-collapse:collapse;font-size:13.5px"><thead><tr><th style="${th}">#</th><th style="${th}">Cliente</th><th style="${th}">Pedido</th><th style="${th}">Uds.</th><th style="${th}">Total</th><th style="${th}">Agencia</th><th style="${th}">Motivo / nota</th><th style="${th}">Retorno</th><th style="${th}">Acciones</th></tr></thead><tbody>
+    ${l.map((x, i) => { const t = tel(x), r = EXTRA[x.id]?.retorno_at, u = unidades(x);
+      return `<tr data-id="${x.id}"><td style="${td};color:var(--mu)">${i + 1}</td><td style="${td}"><b>${esc(x.cliente || 'Cliente')}</b><div class="muted" style="font-size:12px">${esc(t || 'sin celular')}</div></td>
+        <td style="${td}">#${esc(x.numero || '')}<div class="muted" style="font-size:12px">${esc(String(x.producto || '').slice(0, 40))}</div></td>
+        <td style="${td};font-weight:800;color:${u > 2 ? '#067647' : '#B42318'}">${u}</td><td style="${td};font-weight:700">${soles(x.total)}</td>
+        <td style="${td}">${esc(x.courier || '')}${x.agencia_nombre ? `<div class="muted" style="font-size:12px">${esc(x.agencia_nombre)}</div>` : ''}</td>
+        <td style="${td};font-size:12.5px;max-width:260px">${esc(x.ultima_nota || x.estado_courier || '')}</td>
+        <td style="${td};white-space:nowrap">${r ? `<b style="color:#067647">🔁 Sí · ${fechaCorta(r)}</b>` : u > 2 ? '<b style="color:#B54708">Mandar a retorno</b>' : '<span class="muted">No retornar</span>'}</td>
+        <td style="${td};white-space:nowrap">${t ? '<button type="button" class="btn sm b-ll" data-a="llamar">📞</button> <button type="button" class="btn sm b-wa" data-a="wa">💬</button> ' : ''}${r ? '' : '<button type="button" class="btn sm" data-a="retorno">🔁 Retorno</button> '}<button type="button" class="btn sm" data-a="nota">📝</button></td></tr>`; }).join('') || `<tr><td colspan="9" style="${td};text-align:center;padding:24px" class="muted">No hay rechazados.</td></tr>`}
+    </tbody></table></div>`;
+}
+
+/* ===== Registrar pago: se guarda directo en Unbox System ===== */
+function achicarFoto(f) {
+  return new Promise((ok, mal) => { const img = new Image(); img.onload = () => { const k = Math.min(1, 1400 / Math.max(img.width, img.height)); const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); ok(c.toDataURL('image/jpeg', 0.82)); }; img.onerror = mal; img.src = URL.createObjectURL(f); });
+}
+function registrarPago(id) {
+  const x = casoPorId(id); if (!x) return;
+  const desc = Number(EXTRA[id]?.descuento || 0), falta = Math.max(0, saldoReal(x) - desc);
+  abrirModal(`<form class="card" id="f-pago" style="display:flex;flex-direction:column;gap:10px">
+    <div class="entre"><div style="font-weight:800;font-size:16px">💳 Pago de ${esc(x.cliente || 'cliente')} · #${esc(x.numero)}</div><button type="button" class="btn sm" data-cerrar>✕</button></div>
+    <div class="muted" style="font-size:13px">Saldo: <b>${soles(saldoReal(x))}</b>${desc ? ` · descuento por días en agencia: <b>-${soles(desc)}</b> → paga <b>${soles(falta)}</b>` : ''}. Se guarda directo en Unbox System (no necesitas entrar allá).</div>
+    <label>Monto pagado (S/)<input name="monto" type="number" step="0.01" min="0.1" value="${falta || ''}" required></label>
+    <label>Método<select name="metodo"><option>YAPE</option><option>PLIN</option><option>BCP</option><option>INTERBANK</option><option>BBVA</option><option>SCOTIABANK</option><option>EFECTIVO</option></select></label>
+    <label>N.º de operación<input name="op" placeholder="Ej.: 12345678"></label>
+    <label>Foto del comprobante<input name="foto" type="file" accept="image/*"></label>
+    <div id="p-err" class="muted" style="color:#B42318"></div>
+    <div class="fila" style="justify-content:flex-end"><button type="button" class="btn" data-cerrar>Cancelar</button><button class="btn pri" id="p-ok">💾 Guardar pago</button></div></form>`);
+  $('#f-pago').onsubmit = async (e) => {
+    e.preventDefault(); const f = e.target, b = $('#p-ok'); b.disabled = true; b.textContent = 'Guardando…';
+    try {
+      const foto = f.foto.files[0] ? await achicarFoto(f.foto.files[0]) : null;
+      const { data, error } = await sb.functions.invoke('cobranza-pago', { body: { caso_id: id, monto: Number(f.monto.value), metodo: f.metodo.value, operacion: f.op.value.trim(), foto_base64: foto } });
+      if (error || data?.error) { let m = data?.error; if (!m && error?.context) { try { m = (await error.context.json()).error; } catch (er) {} } throw new Error(m || error.message); }
+      cerrarModal(); toast(data.completo ? '💰 Pago guardado en Unbox System: ¡saldo completo! La clave se envía sola al cliente' : `💳 Pago guardado en Unbox System. Falta ${soles(Math.max(0, Number(data.saldo) - Number(data.pagado)))}`);
+      await cargar();
+    } catch (er) { $('#p-err').textContent = er.message; b.disabled = false; b.textContent = '💾 Guardar pago'; }
+  };
+}
+
+/* ===== Alertas: compromisos de hoy, recién llegados a agencia y avisos automáticos (sonido + parpadeo rojo) ===== */
+let _vistosAlerta = new Set(); try { _vistosAlerta = new Set(JSON.parse(localStorage.getItem('cob_alertas_' + hoyLima()) || '[]')); } catch (e) {}
+function sonarAlerta() {
+  try { const C = new (window.AudioContext || window.webkitAudioContext)(); [0, 0.25, 0.5].forEach((t) => { const o = C.createOscillator(), g = C.createGain(); o.type = 'square'; o.frequency.value = 880; g.gain.value = 0.15; o.connect(g); g.connect(C.destination); o.start(C.currentTime + t); o.stop(C.currentTime + t + 0.15); }); } catch (e) {}
+}
+function alertasHoy() {
+  const hoy = hoyLima(), mios = casos.filter((x) => x.nivel !== 'cerrado' && (!filtroCob || x.cobrador_id === filtroCob) && (yo.rol !== 'cobranza' || x.cobrador_id === yo.id));
+  const out = [];
+  for (const x of mios) {
+    if (x.promesa_fecha === hoy) out.push({ k: 'c' + x.id, x, t: `📅 Compromiso de recojo HOY: ${x.cliente || ''} · #${x.numero} · ${soles(saldoReal(x))}` });
+    else if (x.promesa_fecha && x.promesa_fecha < hoy) out.push({ k: 'v' + x.id, x, t: `⛔ Compromiso VENCIDO (${x.promesa_fecha}): ${x.cliente || ''} · #${x.numero}` });
+    const d = diasAgencia(x);
+    if (x.estado_envio === 'en_agencia' && d === 0) out.push({ k: 'l' + x.id, x, t: `🏢 Llegó HOY a la agencia (por recoger): ${x.cliente || ''} · #${x.numero}` });
+  }
+  const ids = new Set(mios.map((x) => x.id));
+  for (const a of AVISOS_HOY) if (ids.has(a.caso_id)) { const x = mios.find((y) => y.id === a.caso_id); out.push({ k: 'a' + a.caso_id + a.hito, x, t: `🤖 Día ${a.hito} en agencia: se le envió aviso${a.hito >= 15 ? ' con descuento' : ''} · ${x.cliente || ''} · #${x.numero} · ¡llámalo!` }); }
+  return out;
+}
+function pintarAlertas() {
+  if (!yo || !$('#main')) return;
+  const l = alertasHoy(); $('#alertas-cob')?.remove();
+  if (!l.length) return;
+  const nuevas = l.filter((a) => !_vistosAlerta.has(a.k));
+  $('#main').insertAdjacentHTML('afterbegin', `<div id="alertas-cob" class="${nuevas.length ? 'parpadea' : ''}"><div class="entre"><b>🔔 ${l.length} alerta${l.length > 1 ? 's' : ''} de hoy${nuevas.length ? ` · ${nuevas.length} nueva${nuevas.length > 1 ? 's' : ''}` : ''}</b><button type="button" class="btn sm" id="al-ok">Entendido</button></div>
+    <div class="al-lista">${l.slice(0, 30).map((a) => `<div class="al ${_vistosAlerta.has(a.k) ? '' : 'nueva'}" data-al="${a.x.id}">${esc(a.t)}</div>`).join('')}${l.length > 30 ? `<div class="muted">y ${l.length - 30} más…</div>` : ''}</div></div>`);
+  if (nuevas.length) {
+    sonarAlerta();
+    try { if ('Notification' in window && Notification.permission === 'granted') new Notification('Cobranza Unbox', { body: nuevas.slice(0, 3).map((a) => a.t).join('\n') }); else if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission(); } catch (e) {}
+  }
+  $('#al-ok').onclick = () => { l.forEach((a) => _vistosAlerta.add(a.k)); try { localStorage.setItem('cob_alertas_' + hoyLima(), JSON.stringify([..._vistosAlerta])); } catch (e) {} pintarAlertas(); };
+  document.querySelectorAll('[data-al]').forEach((d) => d.onclick = () => { const x = casoPorId(d.dataset.al); if (x) { $('#q').value = x.numero; buscar(); } });
+}
+document.head.insertAdjacentHTML('beforeend', `<style>
+#alertas-cob{background:#FEF3F2;border:2px solid #D92D20;border-radius:12px;padding:10px 12px;margin-bottom:12px;color:#7A271A}
+#alertas-cob.parpadea{animation:parpadeoRojo 1s infinite}
+@keyframes parpadeoRojo{0%,100%{background:#FEF3F2;border-color:#D92D20}50%{background:#F04438;border-color:#B42318;color:#fff}}
+#alertas-cob .al-lista{display:flex;flex-direction:column;gap:4px;margin-top:6px;max-height:180px;overflow:auto}
+#alertas-cob .al{font-size:13px;padding:4px 8px;border-radius:6px;cursor:pointer;background:#FFFFFF99}
+#alertas-cob .al.nueva{font-weight:800;background:#fff;border-left:4px solid #D92D20}
+.btn.b-pago{background:#EEF4FF;color:#3538CD;border-color:#C7D7FE}
+</style>`);
+setInterval(async () => { try { await cargar(); } catch (e) {} }, 60 * 1000);
+
 function tarjeta(x, n, busq) {
   const t = tel(x), cerrado = x.nivel === 'cerrado', st = cerrado ? null : estadoHoy(x);
-  const dias = x.dias_en_agencia != null && x.estado_envio === 'en_agencia' ? `${x.dias_en_agencia} d en agencia` : (x.estado_envio === 'en_camino' ? 'En camino' : '');
+  const dias = x.estado_envio === 'en_agencia' ? textoAgencia(x) : (x.estado_envio === 'en_camino' ? 'En camino' : '');
   const uds = unidades(x);
   const logro = cerrado ? (x.cobrado_at && diaLima(x.cobrado_at) === hoyLima() ? `💰 Cobrado ${horaLima(x.cobrado_at)}` : x.entregado_at ? `📦 Entregado ${horaLima(x.entregado_at)}` : '✅ Cerrado') : '';
   return `<div class="card caso ${x.nivel} ${st ? 'st-' + st : ''}" data-id="${x.id}">
@@ -457,9 +596,11 @@ function tarjeta(x, n, busq) {
     </div><div class="acciones">
       <button type="button" class="btn b-ok" data-a="contesto">✅ Contestó</button>
       <button type="button" class="btn b-no" data-a="no_contesta">📵 No contesta</button>
-      <button type="button" class="btn b-pr" data-a="promete">📅 Promete</button>
+      <button type="button" class="btn b-pr" data-a="promete">📅 Compromiso</button>
       <button type="button" class="btn b-ok" data-a="recogio">💰 Recogió</button>
       <button type="button" class="btn" data-a="rechaza">✖ Rechaza</button>
+      <button type="button" class="btn b-pago" data-a="pago">💳 Registrar pago</button>
+      <button type="button" class="btn" data-a="retorno">🔁 Retorno</button>
       <button type="button" class="btn" data-a="nota">📝</button>
     </div>`}</div>`;
 }
@@ -507,6 +648,8 @@ document.addEventListener('click', async (e) => {
   if (a === 'wa') return verMensajes(id);
   if (a === 'chat') { irAlChat(id, b); return; }
   if (a === 'promete' || a === 'nota' || a === 'rechaza') return preguntar(id, a);
+  if (a === 'pago') return registrarPago(id);
+  if (a === 'retorno') { if (confirm('¿Mandar este pedido a RETORNO (devolución)?')) registrar(id, 'retorno', '🔁 Mandado a retorno'); return; }
   registrar(id, a, null);
 });
 
@@ -533,12 +676,12 @@ function verLlamada(id) {
     <div class="ops">
       <button type="button" class="btn b-ok" data-r="contesto">✅ Contestó</button>
       <button type="button" class="btn b-no" data-r="no_contesta">📵 No contesta</button>
-      <button type="button" class="btn b-pr" data-r="promete">📅 Promete</button>
+      <button type="button" class="btn b-pr" data-r="promete">📅 Compromiso</button>
       <button type="button" class="btn b-ok" data-r="recogio">💰 Recogió</button>
       <button type="button" class="btn" data-r="rechaza">✖ Rechaza</button>
       <button type="button" class="btn" data-r="nota">📝 Solo nota</button>
     </div>
-    <label id="m-lfecha" class="hidden" style="display:flex;align-items:center;gap:8px;font-size:12px;font-weight:700;color:var(--mu)">📅 ¿Qué día promete recoger?
+    <label id="m-lfecha" class="hidden" style="display:flex;align-items:center;gap:8px;font-size:12px;font-weight:700;color:var(--mu)">📅 ¿Qué día se compromete recoger?
       <input type="date" id="m-fecha" style="width:auto"></label>
     <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;color:var(--mu)">2️⃣ 📝 ¿Qué pasó en la llamada?
       <textarea id="m-nota" rows="3" placeholder="Ej.: dice que recoge el sábado en la tarde, está de viaje, pidió el número de la agencia…"></textarea></label>
@@ -552,9 +695,9 @@ function verLlamada(id) {
   });
   $('#m-guardar').onclick = () => {
     const nota = $('#m-nota').value.trim() || null, fecha = $('#m-fecha').value || null;
-    if (!r) { toast('Toca primero cómo te fue (Contestó, No contesta, Promete…)'); return; }
+    if (!r) { toast('Toca primero cómo te fue (Contestó, No contesta, Compromiso…)'); return; }
     if ((r === 'nota' || r === 'rechaza') && !nota) { toast('Escribe la nota primero'); $('#m-nota').focus(); return; }
-    if (r === 'promete' && !fecha) { toast('Elige el día que promete recoger'); return; }
+    if (r === 'promete' && !fecha) { toast('Elige el día de su compromiso de recojo'); return; }
     cerrarModal(); registrar(id, r, nota, r === 'promete' ? fecha : null);
   };
 }
@@ -570,8 +713,11 @@ function plantillas(x) {
   if (x.estado_envio === 'en_agencia') L.push({ t: '📦 Ya llegó a la agencia', m: `¡Hola ${nomC}! 💚 Te saluda Unbox Nutrition. Tu pedido N° ${x.numero} ya llegó a la agencia *${ag}* y está listo para que lo recojas con tu DNI.${clave}Saldo a pagar: *${saldo}*. ¿A qué hora podrías pasar hoy? 🙌` });
   if (x.estado_envio === 'en_agencia') L.push({ t: '⏰ Recordatorio', m: `Hola ${nomC} 👋 te escribimos de Unbox Nutrition. Tu pedido N° ${x.numero} sigue esperándote en la agencia *${ag}*${x.dias_en_agencia ? ` desde hace ${x.dias_en_agencia} días` : ''}. La agencia lo guarda solo unos días. ¿Puedes recogerlo hoy? Saldo: *${saldo}*.` });
   if (x.estado_envio === 'en_agencia') L.push({ t: '⚠️ Último aviso', m: `⚠️ ${nomC}, último aviso de Unbox Nutrition: tu pedido N° ${x.numero} está por ser devuelto por la agencia *${ag}*. Ya hiciste tu adelanto de ${soles(x.adelanto)}, no lo pierdas 🙏 ¿Lo recoges hoy? Si no puedes, respóndenos y buscamos una solución juntos.` });
-  if (x.promesa_fecha) L.push({ t: '📅 Promesa de recojo', m: `Hola ${nomC} 😊 quedamos en que recogías tu pedido N° ${x.numero} en la agencia *${ag}*. ¿Pudiste pasar? Si necesitas la dirección o el horario, te lo envío al toque.` });
+  if (x.promesa_fecha) L.push({ t: '📅 Compromiso de recojo', m: `Hola ${nomC} 😊 quedamos en que recogías tu pedido N° ${x.numero} en la agencia *${ag}*. ¿Pudiste pasar? Si necesitas la dirección o el horario, te lo envío al toque.` });
   if (x.estado_envio === 'en_camino') L.push({ t: '🚚 Está en camino', m: `Hola ${nomC} 👋 tu pedido N° ${x.numero} de Unbox Nutrition ya está en camino a la agencia *${ag}*. Te avisamos apenas llegue para que lo recojas con tu DNI 📦 Saldo a pagar al recoger: *${saldo}*.` });
+  if (x.estado_envio === 'en_agencia' && /shalom/i.test(x.courier || '')) L.push({ t: '⛔ Shalom: máximo 7 días', m: `⚠️ ${nomC}, te escribimos de Unbox Nutrition. Shalom guarda los pedidos *máximo 7 días*: si no recoges tu pedido N° ${x.numero} de la agencia *${ag}*, se devuelve, *pierdes el envío gratis* y tu número *queda reportado en Shalom* y no podrás recibir más envíos. Saldo a pagar: *${saldo}*. ¿Lo pagas hoy y te envío tu clave de recojo? 🔑` });
+  if (x.estado_envio === 'en_agencia') L.push({ t: '🚩 Sede de riesgo (10 días)', m: `⚠️ ${nomC}, tu pedido N° ${x.numero} lleva ${diasAgencia(x) ?? 'varios'} días en la agencia *${ag}*, que es una *sede de riesgo*: a los 10 días se devuelve sí o sí y pierdes el envío gratis. Saldo a pagar: *${saldo}*. Págalo hoy y te envío tu clave de recojo 🔑` });
+  L.push({ t: '📉 Reporte a Infocorp', m: `${nomC}, te escribimos de Unbox Nutrition por tu pedido N° ${x.numero} con saldo pendiente de *${saldo}*. Al no recogerlo ni pagarlo, tu caso pasará al área legal y podrás ser *reportado en Infocorp* como deuda impaga. Aún estás a tiempo: paga hoy y te enviamos tu clave de recojo 🔑` });
   L.push({ t: '🙏 No contesta las llamadas', m: `Hola ${nomC}, te estuvimos llamando de Unbox Nutrition por tu pedido N° ${x.numero}. Está en la agencia *${ag}* esperándote. ¿Nos confirmas por aquí cuándo puedes recogerlo? 🙌` });
   return L;
 }
@@ -610,7 +756,7 @@ function enfocar(p) {
 
 function preguntar(id, a) {
   const manana = new Date(Date.now() + 86400000 - 5 * 3600000).toISOString().slice(0, 10);
-  const t = { promete: '📅 ¿Qué día promete recoger?', nota: '📝 Agregar nota', rechaza: '✖ ¿Por qué rechaza?' }[a];
+  const t = { promete: '📅 ¿Qué día se compromete a recoger?', nota: '📝 Agregar nota', rechaza: '✖ ¿Por qué rechaza?' }[a];
   abrirModal(`<form class="card" id="f-modal"><div style="font-weight:800;font-size:16px">${t}</div>
     ${a === 'promete' ? `<input type="date" name="fecha" value="${manana}" required>` : ''}
     <textarea name="nota" rows="3" placeholder="${a === 'rechaza' ? 'Motivo (no tiene dinero, ya no lo quiere, viajó…)' : 'Nota (opcional)'}" ${a !== 'promete' ? 'required' : ''}></textarea>
@@ -622,7 +768,7 @@ async function registrar(caso_id, accion, nota, promesa_fecha) {
   const { error } = await sb.from('cobranza_gestiones').insert({ caso_id, accion, nota, promesa_fecha, usuario_id: yo.id });
   if (error) { toast('No se pudo guardar: ' + error.message); return; }
   if (ESTADOS[accion]) { marca[caso_id] = accion; pintar(); if ($('#q').value.trim()) buscar(); }
-  toast({ contesto: 'Pasó a ✅ Contestó', no_contesta: 'Pasó a 📵 No contesta', promete: 'Pasó a 📅 Promete', recogio: '💰 ¡Cobrado! Suma a tu meta', rechaza: 'Pasa a ✖ Rechazados', nota: 'Nota guardada', whatsapp: 'WhatsApp registrado' }[accion]);
+  toast({ contesto: 'Pasó a ✅ Contestó', no_contesta: 'Pasó a 📵 No contesta', promete: 'Pasó a 📅 Compromiso', recogio: '💰 ¡Cobrado! Suma a tu meta', retorno: '🔁 Marcado para retorno', pago: '💳 Pago registrado', rechaza: 'Pasa a ✖ Rechazados', nota: 'Nota guardada', whatsapp: 'WhatsApp registrado' }[accion]);
   const m = { ...marca }; await cargar(); Object.assign(marca, m); pintar();
 }
 
