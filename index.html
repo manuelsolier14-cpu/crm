@@ -691,13 +691,28 @@ async function entrar() {
     .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'mensajes' }, (p) => { if (sel && p.new.conversacion_id === sel.id) actualizarMensaje(p.new); })
     .subscribe();
   setInterval(() => { if (vistaActual === 'chats') pintarLista(); }, 60000);
-  const qs = new URLSearchParams(location.search), chatId = qs.get('chat');
+  const qs = new URLSearchParams(location.search);
+  let chatId = qs.get('chat');
+  // Abrir el chat por número de celular (lo usan los botones de chat de UNBOX SYSTEM): ?tel=51987654321&texto=...
+  const telQ = (qs.get('tel') || '').replace(/\D/g, '').slice(-9);
+  if (!chatId && telQ.length === 9) {
+    const { data: cs } = await sb.from('contactos').select('id').ilike('telefono', '%' + telQ).limit(10);
+    const ids = (cs || []).map((x) => x.id);
+    if (ids.length) {
+      const { data: cv } = await sb.from('conversaciones').select('id').in('contacto_id', ids).order('ultima_actividad', { ascending: false }).limit(1);
+      if (cv && cv[0]) chatId = cv[0].id;
+    }
+    // No tiene chat todavía: se abre «Nuevo chat» con el número ya puesto (abrir chat o enviarle una plantilla)
+    if (!chatId) { ir('chats'); nuevoChat(telQ); toast('Este cliente todavía no tiene chat en el CRM: puedes crearlo aquí'); }
+  }
   if (chatId) {
     ir('chats');
     if (!convs.find((x) => x.id === chatId)) { const { data } = await sb.from('conversaciones').select('*, contactos(id,nombre,telefono,dni,riesgo,notas,created_at), conversacion_etiquetas(etiqueta_id)').eq('id', chatId).single(); if (data) { convs.unshift(data); pintarLista(); } }
     await abrir(chatId);
+    const textoQ = qs.get('texto');
+    if (textoQ && $('#txt')) { $('#txt').value = textoQ; $('#txt').focus(); }
     if (qs.get('desde') === 'cobranza') document.body.insertAdjacentHTML('beforeend', '<a href="cobranza.html" id="volver-cobranza" style="position:fixed;left:16px;bottom:16px;z-index:60;background:#0FA968;color:#fff;font-weight:700;padding:12px 18px;border-radius:999px;text-decoration:none;box-shadow:0 6px 20px #0003">← Volver a Cobranza</a>');
-  } else {
+  } else if (!(telQ.length === 9)) {
   const v = leerLocal('crm_vista'); ir(v && puede(v) ? v : (puede('dashboard') ? 'dashboard' : 'chats'));
   }
   if (!leerLocal('crm_tour_visto')) setTimeout(() => { if (VISTA_TOUR[vistaActual]) iniciarTour(vistaActual); guardarLocal('crm_tour_visto', '1'); }, 1200);
