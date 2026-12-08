@@ -905,7 +905,7 @@ function textoDe(m, med, url, t) {
 }
 // Nota interna "📲 App Mi Tratamiento ... --- <mensaje>": la asesora lo envía con un clic
 function tarjetaListo(d, m) {
-  if (m.direccion !== 'interno' || !String(m.texto || '').startsWith('📲 App Mi Tratamiento') || !m.texto.includes('\n---\n')) return;
+  if (m.direccion !== 'interno' || !String(m.texto || '').startsWith('📲') || !m.texto.includes('\n---\n')) return;
   const cuerpo = m.texto.split('\n---\n').slice(1).join('\n---\n').trim(); if (!cuerpo) return;
   const enviado = /✅ ENVIADO/.test(m.texto);
   const tx = d.querySelector('.tx'); if (tx) tx.innerHTML = `<b>📲 Mensaje listo para enviar</b><div class="listo-msg">${fmtWA(cuerpo)}</div>`;
@@ -915,7 +915,7 @@ function tarjetaListo(d, m) {
     b.disabled = true; b.textContent = 'Enviando…';
     try {
       await llamar('whatsapp-enviar', { conversacion_id: m.conversacion_id || sel.id, texto: cuerpo });
-      await sb.from('mensajes').update({ texto: m.texto.replace('📲 App Mi Tratamiento:', '📲 App Mi Tratamiento: ✅ ENVIADO ·') }).eq('id', m.id);
+      await sb.from('mensajes').update({ texto: m.texto.replace(/^📲 ([^:]+):/, '📲 $1: ✅ ENVIADO ·') }).eq('id', m.id);
       b.outerHTML = '<div class="muted" style="font-size:12px;margin-top:6px">✅ Ya se envió al cliente</div>'; toast('Mensaje enviado ✅');
     } catch (e) { b.disabled = false; b.textContent = '➤ Enviar al cliente'; toast('No se pudo enviar: ' + e.message + ' (si pasaron más de 24 h sin que el cliente escriba, primero escríbele con una plantilla)'); }
   };
