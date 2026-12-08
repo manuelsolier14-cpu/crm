@@ -1915,14 +1915,17 @@ async function repartoHoy() {
   const fLima = new Date(Date.now() - 5 * 3600e3).toISOString().slice(0, 10);
   const desde = `${fLima}T05:00:00.000Z`; // 00:00 de hoy en Lima, en UTC
   const desdeMs = Date.parse(desde);
-  const { data } = await sb.from('erp_pedidos').select('numero, estado, vendedora_id, asignado_en, creado, canal, confirmado_en').or(`asignado_en.gte.${desde},creado.gte.${desde}`).limit(2000);
+  const { data } = await sb.from('erp_pedidos').select('numero, estado, vendedora_id, asignado_en, creado, canal, confirmado_en').or(`asignado_en.gte.${desde},creado.gte.${desde},confirmado_en.gte.${desde}`).limit(3000);
   const filas = {};
   for (const p of data || []) {
     const k = p.vendedora_id || 'sin';
     const f = filas[k] ??= { nombre: k === 'sin' ? 'Sin asignar' : (equipo.find((e) => e.erp_perfil_id === k)?.nombre || 'Otra (Unbox System)'), total: 0, hoy: 0, antes: 0, carritos: 0, confTot: 0, por: 0, cont: 0, conf: 0, camino: 0, caidos: 0 };
+    const delDia = Date.parse(p.asignado_en || 0) >= desdeMs || Date.parse(p.creado || 0) >= desdeMs;
+    // Confirmados como Unbox System: todo lo que la asesora confirmó HOY (aunque el pedido sea de días anteriores o ya se haya enviado)
+    if (p.canal !== 'carrito' && p.confirmado_en && Date.parse(p.confirmado_en) >= desdeMs) f.confTot++;
+    if (!delDia) continue; // pedido de otro día confirmado hoy: suma solo en Confirmados
     if (p.canal === 'carrito') { f.carritos++; continue; } // los carritos van aparte: no son pedidos reales
     f.total++; if (Date.parse(p.creado) >= desdeMs) f.hoy++; else f.antes++;
-    if (p.confirmado_en) f.confTot++; // como Unbox System: todo pedido confirmado, aunque ya se haya enviado
     if (['por_asignar', 'por_contactar'].includes(p.estado)) f.por++; else if (p.estado === 'contactado') f.cont++;
     else if (['confirmado', 'preparado'].includes(p.estado)) f.conf++; else if (['enviado', 'entregado'].includes(p.estado)) f.camino++; else f.caidos++;
   }
