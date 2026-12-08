@@ -1870,15 +1870,16 @@ const dash = { rango: 'mes', asesora: '', franja: 'todo', canal: 'todos', tab: '
 // Reparto del día: cuántos pedidos de Unbox System tiene cada asesora hoy y cómo van
 async function repartoHoy() {
   const cont = $('#p-dashboard'); if (!cont || !esJefa()) return;
-  const hoy = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/Lima' })); hoy.setHours(0, 0, 0, 0);
-  const desde = new Date(hoy.getTime() + 5 * 3600e3).toISOString(); // 00:00 Lima en UTC
+  const fLima = new Date(Date.now() - 5 * 3600e3).toISOString().slice(0, 10);
+  const desde = `${fLima}T05:00:00.000Z`; // 00:00 de hoy en Lima, en UTC
+  const desdeMs = Date.parse(desde);
   const { data } = await sb.from('erp_pedidos').select('numero, estado, vendedora_id, asignado_en, creado, canal').or(`asignado_en.gte.${desde},creado.gte.${desde}`).limit(2000);
   const filas = {};
   for (const p of data || []) {
     const k = p.vendedora_id || 'sin';
     const f = filas[k] ??= { nombre: k === 'sin' ? 'Sin asignar' : (equipo.find((e) => e.erp_perfil_id === k)?.nombre || 'Otra (Unbox System)'), total: 0, hoy: 0, antes: 0, carritos: 0, por: 0, cont: 0, conf: 0, camino: 0, caidos: 0 };
     if (p.canal === 'carrito') { f.carritos++; continue; } // los carritos van aparte: no son pedidos reales
-    f.total++; if (p.creado >= desde) f.hoy++; else f.antes++;
+    f.total++; if (Date.parse(p.creado) >= desdeMs) f.hoy++; else f.antes++;
     if (['por_asignar', 'por_contactar'].includes(p.estado)) f.por++; else if (p.estado === 'contactado') f.cont++;
     else if (['confirmado', 'preparado'].includes(p.estado)) f.conf++; else if (['enviado', 'entregado'].includes(p.estado)) f.camino++; else f.caidos++;
   }
@@ -1999,7 +2000,7 @@ function activarFuente() { const t = $('#pd-fuente'); if (t) t.onclick = (e) => 
 async function vistaPedidosErp() {
   const cont = $('#p-pedidos'); cont.innerHTML = fuenteTabs() + '<div class="muted">Cargando pedidos de Unbox System…</div>'; activarFuente();
   const r = rango(pf.rango);
-  let q = sb.from('erp_pedidos').select('id,numero,estado,canal,cliente_nombre,cliente_telefono,total,adelanto,forma_entrega,courier,agencia,departamento,provincia,distrito,productos_resumen,creado,vendedora_id,guia_numero,estado_courier').order('creado', { ascending: false }).limit(3000);
+  let q = sb.from('erp_pedidos').select('id,numero,estado,canal,cliente_nombre,cliente_telefono,total,adelanto,forma_entrega,courier,agencia,departamento,provincia,distrito,productos_resumen,creado,vendedora_id,guia_numero,estado_courier,guia_enviada_at').order('creado', { ascending: false }).limit(3000);
   if (pf.rango !== 'todo') q = q.gte('creado', r.desde.toISOString());
   const { data, error } = await q;
   if (error) { cont.innerHTML = fuenteTabs() + `<div class="muted">No pude leer los pedidos: ${esc(error.message)}</div>`; activarFuente(); return; }
@@ -2008,26 +2009,30 @@ async function vistaPedidosErp() {
 function pintarErp() {
   const cont = $('#p-pedidos'); const nomErp = (id) => equipo.find((e) => e.erp_perfil_id === id)?.nombre || (id ? 'Otra asesora' : 'Sin asignar');
   const q = erpQ.toLowerCase();
-  const base = erpCache.filter((p) => (!pf.asesora || equipo.find((e) => e.id === pf.asesora)?.erp_perfil_id === p.vendedora_id) && (!q || `${p.numero} ${p.cliente_nombre} ${p.cliente_telefono} ${p.productos_resumen}`.toLowerCase().includes(q)));
-  const l = erpFiltro === 'todos' ? base : base.filter((p) => (ERP_GRUPOS[erpFiltro] || []).includes(p.estado));
+  const base = erpCache.filter((p) => (!pf.asesora || equipo.find((e) => e.id === pf.asesora)?.erp_perfil_id === p.vendedora_id) && (!q || `${p.numero} ${p.cliente_nombre} ${p.cliente_telefono} ${p.productos_resumen} ${p.guia_numero || ''}`.toLowerCase().includes(q)));
+  const logi = (p) => { const ec = String(p.estado_courier || '').toLowerCase(); if (p.guia_numero && !p.guia_enviada_at && !['entregado', 'cancelado', 'rechazado'].includes(p.estado)) return 'por_guia'; if (p.estado !== 'enviado') return ''; return /destino|en agencia|recoger/.test(ec) ? 'en_agencia' : 'en_transito'; };
+  const LOGI = [['por_guia', '📦 Por enviar guía', '#EA580C'], ['en_transito', '🚚 En tránsito', '#0891B2'], ['en_agencia', '🏬 En agencia', '#7C3AED']];
+  const l = erpFiltro === 'todos' ? base : LOGI.some(([k]) => k === erpFiltro) ? base.filter((p) => logi(p) === erpFiltro) : base.filter((p) => (ERP_GRUPOS[erpFiltro] || []).includes(p.estado));
   const chatDe = (tel) => convs.find((c) => c.contactos?.telefono === tel)?.id;
   const n = (g) => base.filter((p) => (ERP_GRUPOS[g] || []).includes(p.estado)).length;
   cont.innerHTML = `${fuenteTabs()}<div class="cab"><div><h2 style="font-size:26px">Pedidos de Shopify</h2><p>${veTodosLosChats() ? 'Todos los pedidos de Unbox System con la asesora que tienen asignada.' : 'Tus pedidos asignados en Unbox System.'} Se actualizan solos cada 15 segundos.</p></div>
       <div class="fila"><button class="btn ico" id="pe-rec" title="Actualizar">${ic('recargar')}</button></div></div>
-    <input id="pe-q" placeholder="N.º de pedido, cliente, teléfono o producto…" value="${esc(erpQ)}">
+    <input id="pe-q" placeholder="N.º de pedido, guía, cliente, teléfono o producto…" value="${esc(erpQ)}">
     <div class="chips-estado" id="pe-chips">${[['abiertos', 'Por atender', '#f59e0b'], ['confirmados', 'Confirmados', '#16a34a'], ['en_camino', 'En camino', '#8b5cf6'], ['cerrados', 'Cerrados', '#6b7280'], ['todos', 'Todos', '#94a3b8']].map(([k, t, c]) => `<button data-f="${k}" class="${erpFiltro === k ? 'on' : ''}"><span class="punto" style="background:${c}"></span>${t} <b>${k === 'todos' ? base.length : n(k)}</b></button>`).join('')}</div>
+    <div class="chips-estado" id="pe-logi"><span class="muted" style="font-size:12px;align-self:center">Logística:</span>${LOGI.map(([k, t, c]) => `<button data-f="${k}" class="${erpFiltro === k ? 'on' : ''}"><span class="punto" style="background:${c}"></span>${t} <b>${base.filter((p) => logi(p) === k).length}</b></button>`).join('')}</div>
     <div class="fila">${veTodosLosChats() ? `<select id="pe-as" style="width:auto"><option value="">Asesora: todas</option>${equipo.filter((e) => e.activo && e.erp_perfil_id).map((e) => `<option value="${e.id}" ${pf.asesora === e.id ? 'selected' : ''}>Asesora: ${esc(e.nombre)}</option>`).join('')}</select>` : ''}
       <select id="pe-fe" style="width:auto">${[...RANGOS, ['todo', 'Todas las fechas']].map(([v, t]) => `<option value="${v}" ${pf.rango === v ? 'selected' : ''}>📅 ${t}</option>`).join('')}</select></div>
     <div class="tabla"><table><thead><tr><th>Fecha</th><th>Pedido</th><th>Cliente</th><th>Productos</th><th>Destino</th><th>Total</th><th>Estado</th>${veTodosLosChats() ? '<th>Asesora</th>' : ''}<th></th></tr></thead><tbody>
     ${l.slice(0, 500).map((p) => { const e = ERP_ESTADOS[p.estado] || [p.estado, '#94a3b8']; const ch = chatDe(p.cliente_telefono); return `<tr><td>${horaLarga(p.creado)}</td><td><b>${esc(p.numero || '—')}</b>${p.guia_numero ? `<div class="muted" style="font-size:11.5px">Guía ${esc(p.guia_numero)}</div>` : ''}</td>
       <td>${esc(p.cliente_nombre || '')}<div class="muted" style="font-size:12px">${p.cliente_telefono ? '+' + esc(p.cliente_telefono) : ''}</div></td><td style="font-size:12.5px">${esc(p.productos_resumen || '')}</td>
       <td style="font-size:12.5px">${esc([p.departamento, p.provincia, p.distrito].filter(Boolean).join(' / '))}${p.courier ? `<div class="muted">${esc(p.courier)}${p.agencia ? ' · ' + esc(p.agencia) : ''}</div>` : ''}</td>
-      <td class="mo">${din(p.total)}</td><td><span class="chip" style="color:${e[1]};border-color:${e[1]}55;background:${e[1]}14">${e[0]}</span>${p.estado_courier ? `<div class="muted" style="font-size:11.5px">${esc(p.estado_courier)}</div>` : ''}</td>
+      <td class="mo">${din(p.total)}</td><td><span class="chip" style="color:${e[1]};border-color:${e[1]}55;background:${e[1]}14">${e[0]}</span>${p.estado_courier ? `<div class="muted" style="font-size:11.5px">${esc(p.estado_courier)}</div>` : ''}${logi(p) ? `<div style="font-size:11.5px;font-weight:600;color:${LOGI.find(([k]) => k === logi(p))[2]}">${LOGI.find(([k]) => k === logi(p))[1]}</div>` : ''}</td>
       ${veTodosLosChats() ? `<td>${esc(nomErp(p.vendedora_id))}</td>` : ''}<td>${ch ? `<button class="btn ico sm" data-chat="${ch}" title="Abrir chat">${ic('chat')}</button>` : ''}</td></tr>`; }).join('') || `<tr><td colspan="9" class="muted" style="text-align:center;padding:18px">No hay pedidos en esta etapa</td></tr>`}</tbody></table></div>
     <p class="muted" style="font-size:12px">El estado de estos pedidos se cambia en Unbox System; aquí se ven al instante.</p>`;
   activarFuente();
   $('#pe-q').oninput = debounce(() => { const pos = $('#pe-q').selectionStart; erpQ = $('#pe-q').value; pintarErp(); const i = $('#pe-q'); i.focus(); i.setSelectionRange(pos, pos); }, 250);
   $('#pe-chips').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; erpFiltro = b.dataset.f; pintarErp(); };
+  $('#pe-logi').onclick = $('#pe-chips').onclick;
   if ($('#pe-as')) $('#pe-as').onchange = (e) => { pf.asesora = e.target.value; pintarErp(); };
   $('#pe-fe').onchange = (e) => { pf.rango = e.target.value; vistaPedidosErp(); };
   $('#pe-rec').onclick = vistaPedidosErp;
