@@ -2685,7 +2685,8 @@ function editarRapida(r, personal) {
     const primero = limpios[0];
     const fila = { nombre: nombre || null, atajo, pasos: limpios, botones: $$('[data-bt]', c).map((x) => x.value.trim()).filter(Boolean).slice(0, 3), texto: limpios.find((p) => p.tipo === 'texto')?.texto || limpios.find((p) => p.texto)?.texto || null, media_url: primero.tipo !== 'texto' ? primero.url : null, media_tipo: primero.tipo !== 'texto' ? primero.tipo : null, media_nombre: primero.tipo !== 'texto' ? primero.nombre : null };
     if (!r) { fila.orden = rapidas.length; const g = $('input[name="rr-tipo"]:checked', c); fila.propietario = (g ? g.value === 'm' : mia) ? yo.id : null; }
-    const { error } = r ? await sb.from('respuestas_rapidas').update(fila).eq('id', r.id) : await sb.from('respuestas_rapidas').insert(fila);
+    if (window._rrGuardando) return; window._rrGuardando = true; // evita guardar la misma respuesta varias veces por doble clic
+    let error; try { ({ error } = r ? await sb.from('respuestas_rapidas').update(fila).eq('id', r.id) : await sb.from('respuestas_rapidas').insert(fila)); } finally { window._rrGuardando = false; }
     if (error) return toast(/duplicate|unique/i.test(error.message) ? 'Ese atajo ya existe, usa otro' : error.message); cerrarModal(); toast('✓ Guardada'); await cargarRapidas(); if (vistaActual === 'rapidas') vistaRapidas(); pintarChipsRR(); window._pintarR?.();
   };
 }
