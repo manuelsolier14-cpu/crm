@@ -3186,27 +3186,46 @@ pintarFicha = async function (...a) {
 };
 
 /* ---------- plantillas de WhatsApp ---------- */
-let PLANTILLAS = null;
+let PLANTILLAS = null, PLANTILLAS_TODAS = [], TPL_USO = [], TPL_OCULTAS = [];
+// Nombre legible: sin el código de Meta ni el prefijo del bot
+const nombreTpl = (n) => { const x = String(n).replace(/_mv[a-z0-9]{6,}$/, '').replace(/^unbox_/, '').replace(/_/g, ' ').trim(); return x.charAt(0).toUpperCase() + x.slice(1); };
+async function datosTpl() {
+  const [u, t] = await Promise.all([sb.rpc('plantillas_uso'), sb.from('tienda').select('plantillas_ocultas').eq('id', 1).single()]);
+  TPL_USO = u.data || []; TPL_OCULTAS = t.data?.plantillas_ocultas || [];
+}
+// Cuántas veces la mandó el equipo en los últimos 30 días (compara el texto enviado con el de la plantilla)
+function usoDe(t) {
+  const base = String(t.texto || '').slice(0, 90).replace(/\{\{?\d*\}?$/, '');
+  if (!base.trim()) return 0;
+  const re = new RegExp('^' + base.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\\\{\\\{\d+\\\}\\\}/g, '[\\s\\S]*?'));
+  return TPL_USO.reduce((a, x) => a + (re.test(String(x.texto)) ? Number(x.n) : 0), 0);
+}
 async function cargarPlantillas(forzar) {
   if (PLANTILLAS && !forzar) return PLANTILLAS;
   const r = await llamar('plantillas', { accion: 'listar' });
-  PLANTILLAS = r.plantillas || []; return PLANTILLAS;
+  await datosTpl(true);
+  PLANTILLAS_TODAS = (r.plantillas || []).map((t) => ({ ...t, uso: usoDe(t) }));
+  PLANTILLAS = PLANTILLAS_TODAS.filter((t) => !TPL_OCULTAS.includes(t.nombre)).sort((a, b) => b.uso - a.uso);
+  return PLANTILLAS;
 }
 const ESTADO_TPL = { APPROVED: ['✅ Aprobada', 'var(--ok)'], PENDING: ['⏳ En revisión', 'var(--am)'], REJECTED: ['❌ Rechazada', 'var(--rd)'], PAUSED: ['⏸ Pausada', 'var(--am)'], DISABLED: ['⛔ Desactivada', 'var(--rd)'] };
 const previaTpl = (t, vars, nombre) => String(t.texto || '').replace(/\{\{(\d+)\}\}/g, (_, i) => String(vars[i - 1] ?? (i == 1 ? '{nombre}' : '')).replace(/\{nombre\}/gi, nombre || 'María'));
 
-function selectorPlantilla({ titulo, boton, alElegir, nombreCliente, soloAprobadas = true }) {
+function selectorPlantilla({ titulo, boton, alElegir, nombreCliente, soloAprobadas = true, pre = null }) {
   const m = abrirModal(`<h3>${titulo}</h3><div id="tp-cuerpo" class="col"><div class="muted">Cargando plantillas de Meta…</div></div>`, true);
   let elegida = null, vars = [];
   const pintar = (lista) => {
     const aprob = lista.filter((t) => t.estado === 'APPROVED'), otras = lista.filter((t) => t.estado !== 'APPROVED');
-    $('#tp-cuerpo', m).innerHTML = `<div class="entre"><span class="muted" style="font-size:13px">Las plantillas las aprueba Meta. Sirven para escribir a clientes con la <b>ventana de 24 h cerrada</b>.</span>${esJefa() ? '<button class="btn sm" id="tp-crear">＋ Crear plantilla</button>' : ''}</div>
-      <div class="grid2" style="align-items:start"><div class="col" style="gap:8px;max-height:380px;overflow:auto">${aprob.length ? aprob.map((t, i) => `<div class="tpl" data-i="${i}"><div class="entre"><b>${esc(t.nombre)}</b><span class="chip">${t.categoria === 'MARKETING' ? 'Marketing' : t.categoria === 'UTILITY' ? 'Utilidad' : esc(t.categoria || '')}</span></div><div class="tx">${esc(String(t.texto).slice(0, 160))}</div></div>`).join('') : '<div class="muted">Aún no tienes plantillas aprobadas. Crea una con ＋ Crear plantilla.</div>'}
+    $('#tp-cuerpo', m).innerHTML = `<div class="entre"><span class="muted" style="font-size:13px">Las plantillas las aprueba Meta. Sirven para escribir a clientes con la <b>ventana de 24 h cerrada</b>.</span>${esJefa() ? '<span class="fila" style="gap:6px"><button class="btn sm" id="tp-ocultar" title="Elegir qué plantillas ve el equipo; las ocultas quedan solo para el bot">🙈 Ocultar / mostrar</button><button class="btn sm" id="tp-crear">＋ Crear plantilla</button></span>' : ''}</div>
+      <div class="grid2" style="align-items:start"><div class="col" style="gap:8px;max-height:380px;overflow:auto">${aprob.length ? (() => { const card = (t, i) => `<div class="tpl" data-i="${i}"><div class="entre"><b>${esc(nombreTpl(t.nombre))}</b><span class="chip">${t.uso ? `🔥 ${t.uso} usos` : t.categoria === 'MARKETING' ? 'Marketing' : t.categoria === 'UTILITY' ? 'Utilidad' : esc(t.categoria || '')}</span></div><div class="tx">${esc(String(t.texto).slice(0, 160))}</div></div>`;
+          const usadas = aprob.map((t, i) => [t, i]).filter(([t]) => t.uso > 0), resto = aprob.map((t, i) => [t, i]).filter(([t]) => !t.uso);
+          return (usadas.length ? `<div class="k-tit">Las que más usa el equipo</div>${usadas.map(([t, i]) => card(t, i)).join('')}` : '') + (resto.length ? `<details${usadas.length ? '' : ' open'}><summary class="muted" style="cursor:pointer;font-size:12.5px">Sin uso en los últimos 30 días (${resto.length})</summary><div class="col" style="gap:8px;margin-top:6px">${resto.map(([t, i]) => card(t, i)).join('')}</div></details>` : ''); })() : '<div class="muted">Aún no tienes plantillas aprobadas. Crea una con ＋ Crear plantilla.</div>'}
         ${!soloAprobadas || otras.length ? `<details><summary class="muted" style="cursor:pointer;font-size:12.5px">Otras (${otras.length}): en revisión o rechazadas</summary>${otras.map((t) => `<div class="tpl" style="cursor:default;margin-top:6px"><div class="entre"><b>${esc(t.nombre)}</b><span style="font-size:12px;color:${(ESTADO_TPL[t.estado] || ['', 'var(--mu)'])[1]}">${(ESTADO_TPL[t.estado] || [t.estado])[0]}</span></div><div class="tx">${esc(String(t.texto).slice(0, 120))}${t.motivo && t.motivo !== 'NONE' ? `<br><b>Motivo:</b> ${esc(t.motivo)}` : ''}</div></div>`).join('')}</details>` : ''}</div>
         <div class="col" id="tp-det"><div class="muted" style="font-size:13px">Elige una plantilla para ver cómo le llega al cliente.</div></div></div>
       <div class="fila" style="justify-content:flex-end"><button class="btn" data-cerrar>Cancelar</button><button class="btn pri" id="tp-ok" disabled>${boton}</button></div>`;
     $$('[data-cerrar]', m).forEach((b) => b.onclick = cerrarModal);
     const crear = $('#tp-crear', m); if (crear) crear.onclick = () => crearPlantilla(() => selectorPlantilla({ titulo, boton, alElegir, nombreCliente }));
+    const ocu = $('#tp-ocultar', m); if (ocu) ocu.onclick = () => gestionarOcultas(() => selectorPlantilla({ titulo, boton, alElegir, nombreCliente }));
     $$('.tpl[data-i]', m).forEach((d) => d.onclick = () => {
       elegida = aprob[d.dataset.i]; vars = Array.from({ length: elegida.variables }, (_, k) => (k === 0 ? '{nombre}' : ''));
       $$('.tpl[data-i]', m).forEach((x) => x.classList.toggle('on', x === d));
@@ -3221,6 +3240,7 @@ function selectorPlantilla({ titulo, boton, alElegir, nombreCliente, soloAprobad
       };
       det(); $('#tp-ok', m).disabled = false;
     });
+    if (pre) { const k = aprob.findIndex((t) => t.nombre === pre); const d = k >= 0 && $(`.tpl[data-i="${k}"]`, m); if (d) { d.closest('details')?.setAttribute('open', ''); d.click(); d.scrollIntoView({ block: 'nearest' }); } }
     $('#tp-ok', m).onclick = async () => { if (!elegida) return; const b = $('#tp-ok', m); b.disabled = true; try { await alElegir(elegida, vars, $('#tp-img', m)?.value?.trim() || null); } catch (e) { toast(e.message); b.disabled = false; } };
   };
   cargarPlantillas(true).then(pintar).catch((e) => { $('#tp-cuerpo', m).innerHTML = `<div class="err">${esc(e.message)}</div><div class="fila" style="justify-content:flex-end"><button class="btn" data-cerrar>Cerrar</button></div>`; $$('[data-cerrar]', m).forEach((b) => b.onclick = cerrarModal); });
@@ -3244,10 +3264,10 @@ function crearPlantilla(despues) {
   };
 }
 
-function enviarPlantillaChat() {
+function enviarPlantillaChat(pre) {
   if (!sel) return;
   const nombre = (sel.contactos?.nombre || '').split(' ')[0];
-  selectorPlantilla({ titulo: '📋 Enviar plantilla a ' + esc(sel.contactos?.nombre || '+' + sel.contactos?.telefono), boton: 'Enviar plantilla', nombreCliente: nombre,
+  selectorPlantilla({ pre: typeof pre === 'string' ? pre : null, titulo: '📋 Enviar plantilla a ' + esc(sel.contactos?.nombre || '+' + sel.contactos?.telefono), boton: 'Enviar plantilla', nombreCliente: nombre,
     alElegir: async (t, vars, img) => { await llamar('plantillas', { accion: 'enviar', conversacion_id: sel.id, plantilla: t.nombre, idioma: t.idioma, variables: vars, imagen_url: img }); cerrarModal(); toast('Plantilla enviada ✅'); } });
 }
 // Nuevo chat: buscar un número (con o sin 51) y escribirle o mandarle una plantilla, como en SendyPro
@@ -3569,3 +3589,78 @@ setTimeout(() => { avisoSaldo().catch(() => null); setInterval(() => avisoSaldo(
 </script>
 </body>
 </html>
+
+<script>
+/* ---------- plantillas: ocultar las del bot + las más usadas a la mano en el chat ---------- */
+function gestionarOcultas(volver) {
+  const l = [...PLANTILLAS_TODAS].filter((t) => t.estado === 'APPROVED').sort((a, b) => (TPL_OCULTAS.includes(a.nombre) - TPL_OCULTAS.includes(b.nombre)) || b.uso - a.uso);
+  const m = abrirModal(`<h3>🙈 Qué plantillas ve el equipo</h3><p class="muted" style="font-size:13px">Las que desmarques quedan <b>ocultas</b>: el bot las sigue usando, pero no aparecen a las asesoras.</p>
+    <div class="col" style="gap:6px;max-height:420px;overflow:auto">${l.map((t) => `<label class="fila" style="gap:8px;align-items:flex-start;flex-direction:row;font-size:13px"><input type="checkbox" data-n="${esc(t.nombre)}" ${TPL_OCULTAS.includes(t.nombre) ? '' : 'checked'}><span><b>${esc(nombreTpl(t.nombre))}</b> ${t.uso ? `<span class="chip">🔥 ${t.uso} usos</span>` : '<span class="muted">· sin uso</span>'}<br><span class="muted">${esc(String(t.texto).slice(0, 90))}</span></span></label>`).join('')}</div>
+    <div class="fila" style="justify-content:flex-end"><button class="btn" data-cerrar>Cancelar</button><button class="btn pri" id="oc-ok">Guardar</button></div>`, true);
+  $$('[data-cerrar]', m).forEach((b) => b.onclick = cerrarModal);
+  $('#oc-ok', m).onclick = async () => {
+    const ocultas = $$('[data-n]', m).filter((x) => !x.checked).map((x) => x.dataset.n);
+    const keep = TPL_OCULTAS.filter((n) => !PLANTILLAS_TODAS.some((t) => t.nombre === n && t.estado === 'APPROVED'));
+    const { error } = await sb.from('tienda').update({ plantillas_ocultas: [...new Set([...keep, ...ocultas])] }).eq('id', 1);
+    if (error) return toast(error.message);
+    cerrarModal(); toast('Listo ✅'); PLANTILLAS = null; pintarChipsTpl(true); volver && volver();
+  };
+}
+let _chipsTpl = null;
+async function pintarChipsTpl(forzar) {
+  const mc = $('#modo-comp'); if (!mc) return;
+  try { if (!_chipsTpl || forzar) { await cargarPlantillas(true); _chipsTpl = PLANTILLAS.filter((t) => t.estado === 'APPROVED' && t.uso > 0).slice(0, 6); } } catch { return; }
+  mc.querySelector('.tpl-rap')?.remove();
+  if (!_chipsTpl.length) return;
+  mc.insertAdjacentHTML('beforeend', `<div class="tpl-rap">${_chipsTpl.map((t) => `<button type="button" data-tpl="${esc(t.nombre)}" title="${esc(String(t.texto).slice(0, 200))}">📋 ${esc(nombreTpl(t.nombre))}</button>`).join('')}</div>`);
+  $$('.tpl-rap [data-tpl]', mc).forEach((b) => b.onclick = (e) => { e.stopPropagation(); enviarPlantillaChat(b.dataset.tpl); });
+}
+const _abrirTplRap = abrir;
+abrir = async function (...a) { const r = await _abrirTplRap.apply(this, a); pintarChipsTpl(); return r; };
+document.head.insertAdjacentHTML('beforeend', `<style>
+#modo-comp{flex-wrap:nowrap;align-items:center}
+#modo-comp .tpl-rap{display:flex;gap:6px;margin-left:10px;overflow-x:auto;flex:1;min-width:0;scrollbar-width:thin}
+#modo-comp .tpl-rap button{white-space:nowrap;border:1px solid var(--marca);background:transparent;color:var(--marca);border-radius:999px;padding:4px 10px;font-size:12px;font-weight:600}
+#modo-comp .tpl-rap button:hover{background:var(--marca);color:#fff}
+#composer.nota #modo-comp .tpl-rap{display:none}
+</style>`);
+</script>
+<script>
+/* ---------- anchos a gusto: arrastra el borde de la lista de chats y del panel del cliente ---------- */
+(function () {
+  const guard = (k, v) => { try { v === undefined ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch { /* */ } };
+  const leer = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
+  const raiz = document.documentElement;
+  const LIM = { lista: [240, 640, 370], ficha: [260, 700, 360] };
+  const poner = (q, px) => { const [mi, ma] = LIM[q]; px = Math.max(mi, Math.min(ma, Math.round(px))); raiz.style.setProperty(`--w-${q}`, px + 'px'); return px; };
+  for (const q of ['lista', 'ficha']) { const v = Number(leer('crm_w_' + q)); if (v) poner(q, v); }
+  document.head.insertAdjacentHTML('beforeend', `<style>
+@media (min-width:761px){#lista{width:var(--w-lista,370px)!important;flex:0 0 var(--w-lista,370px)!important}}
+@media (min-width:1251px){#ficha{width:var(--w-ficha,360px)!important;flex:0 0 var(--w-ficha,360px)!important}}
+.tirador{flex:0 0 6px;width:6px;margin:0 -3px;cursor:col-resize;position:relative;z-index:5;background:transparent;transition:background .15s}
+.tirador:hover,.tirador.on{background:var(--marca)}
+body.redim{cursor:col-resize!important;user-select:none}
+body.redim iframe{pointer-events:none}
+@media (max-width:760px){.tirador[data-q=lista]{display:none}}
+@media (max-width:1250px){.tirador[data-q=ficha]{display:none}}
+</style>`);
+  const montar = () => {
+    const lista = document.getElementById('lista'), chat = document.getElementById('chat'), ficha = document.getElementById('ficha');
+    if (!lista || !chat || !ficha || document.querySelector('.tirador')) return;
+    lista.insertAdjacentHTML('afterend', '<div class="tirador" data-q="lista" title="Arrastra para cambiar el ancho · doble clic: ancho normal"></div>');
+    ficha.insertAdjacentHTML('beforebegin', '<div class="tirador" data-q="ficha" title="Arrastra para cambiar el ancho · doble clic: ancho normal"></div>');
+    document.querySelectorAll('.tirador').forEach((t) => {
+      const q = t.dataset.q, panel = q === 'lista' ? lista : ficha;
+      t.addEventListener('dblclick', () => { raiz.style.removeProperty('--w-' + q); guard('crm_w_' + q); });
+      t.addEventListener('pointerdown', (e) => {
+        e.preventDefault(); const x0 = e.clientX, w0 = panel.getBoundingClientRect().width; let w = w0;
+        t.classList.add('on'); document.body.classList.add('redim'); t.setPointerCapture(e.pointerId);
+        const mover = (ev) => { const dx = ev.clientX - x0; w = poner(q, q === 'lista' ? w0 + dx : w0 - dx); };
+        const soltar = () => { t.classList.remove('on'); document.body.classList.remove('redim'); t.removeEventListener('pointermove', mover); t.removeEventListener('pointerup', soltar); guard('crm_w_' + q, String(w)); };
+        t.addEventListener('pointermove', mover); t.addEventListener('pointerup', soltar);
+      });
+    });
+  };
+  montar(); if (!document.querySelector('.tirador')) { const ob = new MutationObserver(() => { montar(); if (document.querySelector('.tirador')) ob.disconnect(); }); ob.observe(document.body, { childList: true, subtree: true }); }
+})();
+</script>
