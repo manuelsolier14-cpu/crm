@@ -1922,6 +1922,21 @@ async function avisoPrimerosPasos() {
   return `<div class="avisopp"><div class="col" style="gap:8px"><b>🚀 Te faltan ${faltan.length} paso${faltan.length > 1 ? 's' : ''} para que todo funcione solo</b><div class="fila" style="gap:6px">${pasos.map((p) => `<button class="chip" data-ir="${p[2]}" style="cursor:pointer;${p[1] ? 'color:var(--ok)' : ''}">${p[1] ? '✓' : '○'} ${p[0]}</button>`).join('')}</div></div><button class="btn pri" data-ir="${faltan[0][2]}">Ver primeros pasos →</button></div>`;
 }
 
+/* ======================= AUTO-ACTUALIZAR: si se publica una versión nueva del CRM, se recarga sola ======================= */
+(() => {
+  let base = null;
+  const huella = (t) => { let h = 0; for (let i = 0; i < t.length; i += 7) h = (h * 31 + t.charCodeAt(i)) | 0; return t.length + ':' + h; };
+  const leer = async () => { try { return huella(await (await fetch(location.pathname + '?v=' + Date.now(), { cache: 'no-store' })).text()); } catch { return null; } };
+  const ocupado = () => [...document.querySelectorAll('textarea, input[type=text], input:not([type])')].some((x) => x.offsetParent && String(x.value || '').trim().length > 0 && x.id !== 'q' && !/buscar/i.test(x.placeholder || '')) || document.querySelector('.modal:not(.hidden), dialog[open]');
+  const revisar = async () => {
+    const h = await leer(); if (!h) return; if (!base) { base = h; return; }
+    if (h === base) return;
+    if (!document.getElementById('aviso-version')) document.body.insertAdjacentHTML('beforeend', '<div id="aviso-version" style="position:fixed;bottom:16px;left:50%;transform:translateX(-50%);z-index:9999;background:#16A34A;color:#fff;padding:10px 16px;border-radius:12px;font-weight:700;box-shadow:0 8px 24px #0004;cursor:pointer">🔄 Hay una versión nueva del CRM · toca aquí para actualizar</div>');
+    document.getElementById('aviso-version').onclick = () => location.reload();
+    if (!ocupado()) location.reload();
+  };
+  revisar(); setInterval(revisar, 3 * 60 * 1000);
+})();
 /* ======================= DASHBOARD ======================= */
 const dash = { rango: 'mes', asesora: '', franja: 'todo', canal: 'todos', tab: 'resumen' };
 // Reparto del día: cuántos pedidos de Unbox System tiene cada asesora hoy y cómo van
@@ -1930,27 +1945,13 @@ async function repartoHoy() {
   const fLima = new Date(Date.now() - 5 * 3600e3).toISOString().slice(0, 10);
   const desde = `${fLima}T05:00:00.000Z`; // 00:00 de hoy en Lima, en UTC
   const desdeMs = Date.parse(desde);
-  // Se lee por páginas (Supabase devuelve máx. 1000 filas) y los carritos aparte: si se reasignan carritos viejos en bloque no tapan los pedidos reales
-  const COLS = 'numero, estado, vendedora_id, asignado_en, creado, canal, confirmado_en';
-  const leerTodo = async (q) => { const out = []; for (let i = 0; i < 20; i++) { const { data: d } = await q().range(i * 1000, i * 1000 + 999); out.push(...(d || [])); if (!d || d.length < 1000) break; } return out; };
-  const hace3 = new Date(desdeMs - 3 * 864e5).toISOString();
-  const [reales, carr] = await Promise.all([
-    leerTodo(() => sb.from('erp_pedidos').select(COLS).neq('canal', 'carrito').or(`asignado_en.gte.${desde},creado.gte.${desde},confirmado_en.gte.${desde}`).order('numero')),
-    leerTodo(() => sb.from('erp_pedidos').select(COLS).eq('canal', 'carrito').gte('creado', hace3).or(`asignado_en.gte.${desde},creado.gte.${desde}`).order('numero')),
-  ]);
-  const data = [...reales, ...carr];
+  // Los totales se calculan en la base de datos (reparto_hoy): sin topes de filas, así nunca se cortan los conteos
+  const { data: rh, error: erh } = await sb.rpc('reparto_hoy');
+  if (erh) { console.warn('reparto_hoy', erh); }
   const filas = {};
-  for (const p of data || []) {
-    const k = p.vendedora_id || 'sin';
-    const f = filas[k] ??= { nombre: k === 'sin' ? 'Sin asignar' : (equipo.find((e) => e.erp_perfil_id === k)?.nombre || 'Otra (Unbox System)'), total: 0, hoy: 0, antes: 0, carritos: 0, confTot: 0, por: 0, cont: 0, conf: 0, camino: 0, caidos: 0 };
-    const delDia = Date.parse(p.asignado_en || 0) >= desdeMs || Date.parse(p.creado || 0) >= desdeMs;
-    // Confirmados como Unbox System: todo lo que la asesora confirmó HOY (aunque el pedido sea de días anteriores o ya se haya enviado)
-    if (p.canal !== 'carrito' && p.confirmado_en && Date.parse(p.confirmado_en) >= desdeMs) f.confTot++;
-    if (!delDia) continue; // pedido de otro día confirmado hoy: suma solo en Confirmados
-    if (p.canal === 'carrito') { f.carritos++; continue; } // los carritos van aparte: no son pedidos reales
-    f.total++; if (Date.parse(p.creado) >= desdeMs) f.hoy++; else f.antes++;
-    if (['por_asignar', 'por_contactar'].includes(p.estado)) f.por++; else if (p.estado === 'contactado') f.cont++;
-    else if (['confirmado', 'preparado'].includes(p.estado)) f.conf++; else if (['enviado', 'entregado'].includes(p.estado)) f.camino++; else f.caidos++;
+  for (const r of rh || []) {
+    const k = r.vendedora_id || 'sin';
+    filas[k] = { nombre: k === 'sin' ? 'Sin asignar' : (equipo.find((e) => e.erp_perfil_id === k)?.nombre || 'Otra (Unbox System)'), total: r.total, hoy: r.hoy, antes: r.antes, carritos: r.carritos, confTot: r.conf_tot, por: r.por, cont: r.cont, conf: r.conf, camino: r.camino, caidos: r.caidos };
   }
   const l = Object.values(filas).sort((a, b) => b.total - a.total || b.carritos - a.carritos), tot = l.reduce((a, f) => a + f.total, 0), totCar = l.reduce((a, f) => a + f.carritos, 0), totHoy = l.reduce((a, f) => a + f.hoy, 0);
   const td = 'padding:8px 10px;border-bottom:1px solid var(--bd);text-align:center';
