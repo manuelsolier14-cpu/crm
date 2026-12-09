@@ -723,7 +723,10 @@ async function entrar() {
   if (!leerLocal('crm_tour_visto')) setTimeout(() => { if (VISTA_TOUR[vistaActual]) iniciarTour(vistaActual); guardarLocal('crm_tour_visto', '1'); }, 1200);
 }
 const recargar = debounce(async () => { await cargarConvs(); if (vistaActual === 'embudo') vistaEmbudo(true); }, 400);
-async function cargarRapidas() { const { data } = await sb.from('respuestas_rapidas').select('*').order('orden').order('atajo'); rapidas = data || []; }
+// Cobranza ve solo las respuestas que usa (agencia, recojo, clave, pagos, envío) y las suyas propias
+const RR_COBRANZA = /agencia|recoj|recog|clave|pago|medio|yape|plin|bcp|transfer|shalom|olva|saldo|gu[ií]a|seguimiento|ubicaci|horario|dni|confianza|devoluci|retorno|destino|tr[aá]nsito|env[ií]o|cobr/i;
+async function cargarRapidas() { const { data } = await sb.from('respuestas_rapidas').select('*').order('orden').order('atajo'); rapidas = data || [];
+  if (yo?.rol === 'cobranza') rapidas = rapidas.filter((r) => r.propietario === yo.id || RR_COBRANZA.test(`${r.nombre || ''} ${r.atajo || ''}`)); }
 </script>
 <script>
 /* ======================= CHATS ======================= */
@@ -3246,6 +3249,8 @@ pintarFicha = async function (...a) {
 
 /* ---------- plantillas de WhatsApp ---------- */
 let PLANTILLAS = null, PLANTILLAS_TODAS = [], TPL_USO = [], TPL_OCULTAS = [];
+// Cobranza solo ve las plantillas de su trabajo: agencia, descuento, destino, clave, guía y la de "responde OK" para reabrir el chat
+const TPL_COBRANZA = /unbox_agencia|envio_destino|envio_transito|clave_recojo|gu[ií]a|despach|abrir_conversacion|medios_de_pago|intentando/i;
 // Nombre legible: sin el código de Meta ni el prefijo del bot
 const nombreTpl = (n) => { const x = String(n).replace(/_mv[a-z0-9]{6,}$/, '').replace(/^unbox_/, '').replace(/_/g, ' ').trim(); return x.charAt(0).toUpperCase() + x.slice(1); };
 async function datosTpl() {
@@ -3264,7 +3269,7 @@ async function cargarPlantillas(forzar) {
   const r = await llamar('plantillas', { accion: 'listar' });
   await datosTpl(true);
   PLANTILLAS_TODAS = (r.plantillas || []).map((t) => ({ ...t, uso: usoDe(t) }));
-  PLANTILLAS = PLANTILLAS_TODAS.filter((t) => !TPL_OCULTAS.includes(t.nombre)).sort((a, b) => b.uso - a.uso);
+  PLANTILLAS = PLANTILLAS_TODAS.filter((t) => !TPL_OCULTAS.includes(t.nombre)).filter((t) => yo?.rol !== 'cobranza' || TPL_COBRANZA.test(t.nombre)).sort((a, b) => b.uso - a.uso);
   return PLANTILLAS;
 }
 const ESTADO_TPL = { APPROVED: ['✅ Aprobada', 'var(--ok)'], PENDING: ['⏳ En revisión', 'var(--am)'], REJECTED: ['❌ Rechazada', 'var(--rd)'], PAUSED: ['⏸ Pausada', 'var(--am)'], DISABLED: ['⛔ Desactivada', 'var(--rd)'] };
@@ -3741,5 +3746,68 @@ body.redim iframe{pointer-events:none}
     });
   };
   montar(); if (!document.querySelector('.tirador')) { const ob = new MutationObserver(() => { montar(); if (document.querySelector('.tirador')) ob.disconnect(); }); ob.observe(document.body, { childList: true, subtree: true }); }
+})();
+</script>
+<script>
+/* ===== 💰 Alerta de PAGO DE SALDO para cobranza: ventanita que parpadea, sonido y notificación. El cliente espera su clave ===== */
+(() => {
+  const css = `#ap-box{position:fixed;right:16px;bottom:16px;z-index:9999;width:340px;max-width:calc(100vw - 32px);background:#fff;color:#101828;border:3px solid #DC2626;border-radius:14px;box-shadow:0 12px 40px #0006;font:13px/1.35 'Plus Jakarta Sans',Inter,system-ui,sans-serif;overflow:hidden}
+#ap-box.parp{animation:apParp 1s infinite}@keyframes apParp{0%,100%{border-color:#DC2626;box-shadow:0 0 0 0 #DC262699,0 12px 40px #0006}50%{border-color:#F59E0B;box-shadow:0 0 0 10px #DC262600,0 12px 40px #0006}}
+#ap-box .ap-hd{display:flex;align-items:center;gap:8px;background:#DC2626;color:#fff;padding:9px 12px;font-weight:800}
+#ap-box .ap-hd .n{background:#fff;color:#DC2626;border-radius:999px;padding:1px 8px;font-size:12px}
+#ap-box .ap-hd button{margin-left:auto;background:transparent;border:0;color:#fff;font-size:16px;cursor:pointer}
+#ap-box .ap-l{max-height:330px;overflow:auto}
+#ap-box .ap-i{padding:9px 12px;border-bottom:1px solid #F2F4F7}
+#ap-box .ap-i b.t{display:block;font-size:13.5px}#ap-box .ap-i.ok b.t{color:#067647}#ap-box .ap-i.rv b.t{color:#B54708}
+#ap-box .ap-i .m{color:#667085;font-size:12px;margin:2px 0 6px}
+#ap-box .ap-i .f{display:flex;gap:6px}#ap-box .ap-i button{border:0;border-radius:8px;padding:6px 10px;font-weight:700;font-size:12px;cursor:pointer}
+#ap-box .ap-i .ch{background:#16A34A;color:#fff}#ap-box .ap-i .li{background:#F2F4F7;color:#344054}
+#ap-box.min .ap-l{display:none}`;
+  let st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
+  const vistos = new Set(JSON.parse(sessionStorage.getItem('ap_vistos') || '[]'));
+  let minim = false, primero = true;
+  const e = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const hace = (t) => { const m = Math.max(0, Math.round((Date.now() - new Date(t).getTime()) / 60000)); return m < 1 ? 'recién' : m < 60 ? `hace ${m} min` : `hace ${Math.floor(m / 60)} h ${m % 60} min`; };
+  const sol = (n) => n == null ? '' : 'S/ ' + Number(n).toLocaleString('es-PE', { maximumFractionDigits: 2 });
+  function sonar() { try { const C = new (window.AudioContext || window.webkitAudioContext)(); [0, .2, .4, .8, 1, 1.2].forEach((t) => { const o = C.createOscillator(), g = C.createGain(); o.type = 'square'; o.frequency.value = t < .7 ? 988 : 1319; g.gain.value = .12; o.connect(g); g.connect(C.destination); o.start(C.currentTime + t); o.stop(C.currentTime + t + .14); }); } catch (x) {} }
+  const usuario = () => (typeof yo !== 'undefined' && yo) ? yo : null;
+  const puede = () => { const u = usuario(); return u && ['cobranza', 'admin', 'supervisora'].includes(u.rol); };
+  function abrirChat(a) {
+    if (!a.conversacion_id) return;
+    if (typeof abrir === 'function' && typeof ir === 'function' && document.getElementById('chat')) { ir('chats'); abrir(a.conversacion_id); }
+    else location.href = `./?chat=${a.conversacion_id}&desde=cobranza`;
+  }
+  async function revisar() {
+    if (!puede() || typeof sb === 'undefined') return;
+    const { data } = await sb.from('cobranza_alertas_pago').select('*').is('atendida_at', null).gte('created_at', new Date(Date.now() - 2 * 864e5).toISOString()).order('created_at', { ascending: false }).limit(20);
+    const l = data || [];
+    let box = document.getElementById('ap-box');
+    if (!l.length) { box?.remove(); return; }
+    const nuevas = l.filter((a) => !vistos.has(a.id));
+    if (nuevas.length && !primero) {
+      sonar(); minim = false;
+      const a = nuevas[0];
+      if (window.Notification && Notification.permission === 'granted') { try { const n = new Notification(a.completo ? '💰 PAGÓ EL SALDO: envíale su clave' : '🧾 Cliente envió comprobante', { body: `${a.cliente || ''} · #${a.numero || ''}${a.monto ? ' · ' + sol(a.monto) : ''}`, tag: 'ap-' + a.id, requireInteraction: true }); n.onclick = () => { window.focus(); abrirChat(a); n.close(); }; } catch (x) {} }
+      document.title = '💰 ¡PAGO DE SALDO! · ' + (document.title.replace(/^💰 ¡PAGO DE SALDO! · /, ''));
+    }
+    if (primero && nuevas.length) { sonar(); }
+    primero = false;
+    nuevas.forEach((a) => vistos.add(a.id)); sessionStorage.setItem('ap_vistos', JSON.stringify([...vistos].slice(-200)));
+    if (!box) { box = document.createElement('div'); box.id = 'ap-box'; document.body.appendChild(box); }
+    box.className = 'parp' + (minim ? ' min' : '');
+    box.innerHTML = `<div class="ap-hd">🔔 Clientes esperando su clave <span class="n">${l.length}</span><button type="button" data-x="min" title="Minimizar">${minim ? '▴' : '▾'}</button></div><div class="ap-l">${l.map((a) => `
+      <div class="ap-i ${a.completo ? 'ok' : 'rv'}"><b class="t">${a.completo ? `💰 PAGÓ EL SALDO COMPLETO ${sol(a.monto)}` : a.monto ? `💵 Pagó ${sol(a.monto)} (saldo ${sol(a.saldo)}): revisa` : `🧾 Envió comprobante: revisa si pagó el saldo (${sol(a.saldo)})`}</b>
+      <div class="m">${e(a.cliente || '')} · #${e(a.numero || '')} · ${hace(a.created_at)}</div>
+      <div class="f"><button type="button" class="ch" data-c="${a.id}">💬 Abrir chat</button><button type="button" class="li" data-ok="${a.id}">✓ Ya lo atendí</button></div></div>`).join('')}</div>`;
+    box.onclick = async (ev) => {
+      const b = ev.target.closest('button'); if (!b) return;
+      if (b.dataset.x === 'min') { minim = !minim; revisar(); return; }
+      const a = l.find((x) => String(x.id) === (b.dataset.c || b.dataset.ok)); if (!a) return;
+      if (b.dataset.c) abrirChat(a);
+      if (b.dataset.ok) { b.disabled = true; await sb.from('cobranza_alertas_pago').update({ atendida_at: new Date().toISOString(), atendida_por: usuario()?.id }).eq('id', a.id); revisar(); }
+    };
+  }
+  document.addEventListener('click', () => { if (window.Notification && Notification.permission === 'default') Notification.requestPermission(); }, { once: true });
+  setTimeout(revisar, 3000); setInterval(revisar, 15000);
 })();
 </script>
