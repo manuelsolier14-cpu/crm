@@ -743,23 +743,38 @@ const CARPETAS = [
   { id: 'sinresp', t: 'Sin responder', i: 'respuesta', f: sinResponder },
   { id: 'seguim', t: 'Seguimiento', i: 'estrella', f: (c) => (c.seguimientos || 0) > 0 && !['venta', 'perdido'].includes(c.etapa) },
   { id: 'noleido', t: 'No leído', i: 'sinleer', f: (c) => c.no_leidos > 0 },
+  { id: 'postventa', t: '📦 Postventa (lo sigue cobranza / logística)', i: 'bandeja', f: (c) => POSTVENTA.has(c.id), solo: () => ocultaPostventa() },
 ];
 async function cargarConvs() {
   const { data, error } = await sb.from('conversaciones').select('*, contactos(id,nombre,telefono,dni,riesgo,notas,created_at), conversacion_etiquetas(etiqueta_id)').order('ultima_actividad', { ascending: false }).limit(500);
   if (error) { toast('No pude cargar los chats: ' + error.message); return; }
   convs = data || [];
-  await mezclarCobro();
+  await Promise.all([mezclarCobro(), cargarPostventa()]);
   if (sel && vistaActual === 'chats' && !document.hidden) { const n = convs.find((c) => c.id === sel.id); if (n && n.no_leidos) { n.no_leidos = 0; sb.rpc('marcar_leido', { p_conv: n.id }); } }
   if (sel) { const n = convs.find((c) => c.id === sel.id); if (n) { const cambioModo = n.modo_ia !== sel.modo_ia; sel = n; pintarCabecera(); if (cambioModo) pintarBanner(); pintarSugerencia(); } }
   pintarCarpetas(); pintarLista();
   contarNoLeidos();
 }
 function contarNoLeidos() {
-  const nl = convs.filter((c) => c.no_leidos > 0 && (esJefa() || c.asignada_a === yo.id || !c.asignada_a)).length;
+  const nl = convs.filter((c) => c.no_leidos > 0 && (esJefa() || c.asignada_a === yo.id || !c.asignada_a) && !(ocultaPostventa() && POSTVENTA.has(c.id))).length;
   const n = $('#n-chats'); if (n) { n.textContent = nl; n.classList.toggle('hidden', !nl); }
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && sel && sel.no_leidos && vistaActual === 'chats') { sel.no_leidos = 0; sb.rpc('marcar_leido', { p_conv: sel.id }); pintarLista(); contarNoLeidos(); } });
-function visibles() { return veTodosLosChats() ? convs : convs.filter((c) => !c.asignada_a || c.asignada_a === yo.id || COBRO_IDS.has(c.id)); }
+function visiblesBase() { return veTodosLosChats() ? convs : convs.filter((c) => !c.asignada_a || c.asignada_a === yo.id || COBRO_IDS.has(c.id)); }
+// Asesoras: los clientes con pedido ya confirmado / en camino / entregado (sin venta nueva en curso) los siguen Cobranza y Logística.
+// No salen en su lista (solo en la bandeja «📦 Postventa»), salvo el chat que tiene abierto en ese momento.
+let POSTVENTA = new Set(), _pvAt = 0;
+const ocultaPostventa = () => yo && yo.rol === 'asesora';
+async function cargarPostventa() {
+  if (!ocultaPostventa() || Date.now() - _pvAt < 60000) return;
+  _pvAt = Date.now();
+  try { const { data, error } = await sb.rpc('chats_postventa'); if (!error) POSTVENTA = new Set((data || []).map((x) => typeof x === 'string' ? x : x.chats_postventa)); } catch (e) { /* si falla, se ve la lista completa */ }
+}
+function visibles() {
+  const b = visiblesBase();
+  if (!ocultaPostventa() || carpeta === 'postventa' || !POSTVENTA.size) return b;
+  return b.filter((c) => !POSTVENTA.has(c.id) || (sel && sel.id === c.id));
+}
 // Cobranza: los chats de los clientes que cada cobrador tiene por cobrar (aunque el chat sea de una asesora o sea antiguo)
 let COBRO_IDS = new Set(), COBRO_MIOS = new Set(), _cobroExtra = [], _cobroAt = 0;
 const veCobranza = () => yo && (yo.rol === 'cobranza' || esJefa());
@@ -786,7 +801,7 @@ const tagsDe = (c) => (c.conversacion_etiquetas || []).map((x) => etiquetas.find
 const chipTag = (t) => `<span class="chip" style="color:#fff;background:${esc(t.color)};border-color:${esc(t.color)}">${esc(t.nombre)}</span>`;
 function pintarCarpetas() {
   const v = visibles(), sel0 = carpeta;
-  $('#carpeta').innerHTML = `<optgroup label="Bandejas">${CARPETAS.filter((k) => !k.solo || k.solo()).map((k) => `<option value="${k.id}">${k.t} (${v.filter(k.f).length})</option>`).join('')}</optgroup>`
+  $('#carpeta').innerHTML = `<optgroup label="Bandejas">${CARPETAS.filter((k) => !k.solo || k.solo()).map((k) => `<option value="${k.id}">${k.t} (${(k.id === 'postventa' ? visiblesBase() : v).filter(k.f).length})</option>`).join('')}</optgroup>`
     + `<optgroup label="Embudo">${CONFIG.etapas.map((e) => `<option value="e:${e.id}">${e.nombre} (${v.filter((c) => (c.etapa || 'nuevo') === e.id).length})</option>`).join('')}</optgroup>`
     + (etiquetas.length ? `<optgroup label="Etiquetas">${etiquetas.map((t) => `<option value="t:${t.id}">${esc(t.nombre)} (${v.filter((c) => tagsDe(c).some((x) => x.id === t.id)).length})</option>`).join('')}</optgroup>` : '')
     + (veTodosLosChats() ? `<optgroup label="Asesoras">${equipo.filter((e) => e.activo).map((e) => `<option value="a:${e.id}">${esc(e.nombre)} (${convs.filter((c) => c.asignada_a === e.id).length})</option>`).join('')}</optgroup>` : '');
@@ -821,7 +836,7 @@ async function buscarServidor() {
 function pintarLista() {
   const q = $('#buscar').value.trim();
   const k = CARPETAS.find((x) => x.id === carpeta);
-  let l = visibles().filter((c) => {
+  let l = (q ? visiblesBase() : visibles()).filter((c) => {
     if (q) return coincide(c, q); // al buscar se busca en todos los chats que puede ver, sin importar carpeta ni pestaña
     if (k && !k.f(c)) return false;
     if (carpeta.startsWith('e:') && (c.etapa || 'nuevo') !== carpeta.slice(2)) return false;
