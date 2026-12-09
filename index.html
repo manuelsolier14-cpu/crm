@@ -670,8 +670,6 @@ async function sugerenciasCobranza() {
   $('#composer').before(caja);
   caja.querySelectorAll('[data-sc]').forEach((b) => b.onclick = () => { const t = $('#txt'); t.value = L[+b.dataset.sc].m; t.dispatchEvent(new Event('input')); t.focus(); });
 }
-const _abrirCobranza = abrir;
-abrir = async function (id) { await _abrirCobranza(id); sugerenciasCobranza(); };
 
 async function entrar() {
   const { data: { user } } = await sb.auth.getUser();
@@ -3546,7 +3544,10 @@ pintarEmbudo = function (...a) {
   addEventListener('unhandledrejection', (e) => enviar('promesa: ' + (e.reason && e.reason.message || e.reason), e.reason && e.reason.stack));
 })();
 </script>
-<script>iniciar();</script>
+<script>
+// Sugerencias de cobranza al abrir un chat (va aquí, cuando abrir() ya existe)
+{ const _abrirCobranza = abrir; abrir = async function (id) { await _abrirCobranza(id); sugerenciasCobranza(); }; }
+iniciar();</script>
 <style>
 /* Chat más alto: todo lo de arriba y abajo de los mensajes ocupa menos espacio */
 #chat-head{padding:6px 14px;gap:6px}
