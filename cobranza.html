@@ -852,13 +852,15 @@ iniciar();
     if (!puede() || typeof sb === 'undefined') return;
     const { data } = await sb.from('cobranza_alertas_pago').select('*').is('atendida_at', null).gte('created_at', new Date(Date.now() - 2 * 864e5).toISOString()).order('created_at', { ascending: false }).limit(20);
     const l = data || [];
+    // cierra las notificaciones del navegador de alertas que ya se atendieron (en esta u otra pantalla)
+    try { const vivas = new Set(l.map((x) => String(x.id))); for (const [id, n] of Object.entries(window.__apNotis || {})) if (!vivas.has(String(id))) { n.close(); delete window.__apNotis[id]; } } catch (x) {}
     let box = document.getElementById('ap-box');
     if (!l.length) { box?.remove(); return; }
     const nuevas = l.filter((a) => !vistos.has(a.id));
     if (nuevas.length && !primero) {
       sonar(); minim = false;
       const a = nuevas[0];
-      if (window.Notification && Notification.permission === 'granted') { try { const n = new Notification(a.tipo === 'cita' ? '📅 Cliente dijo cuándo recoge' : a.completo ? '💰 PAGÓ EL SALDO: envíale su clave' : '🧾 Cliente envió comprobante', { body: `${a.cliente || ''} · #${a.numero || ''}${a.monto ? ' · ' + sol(a.monto) : ''}`, tag: 'ap-' + a.id, requireInteraction: true }); n.onclick = () => { window.focus(); abrirChat(a); n.close(); }; } catch (x) {} }
+      if (window.Notification && Notification.permission === 'granted') { try { const n = new Notification(a.tipo === 'cita' ? '📅 Cliente dijo cuándo recoge' : a.completo ? '💰 PAGÓ EL SALDO: envíale su clave' : '🧾 Cliente envió comprobante', { body: `${a.cliente || ''} · #${a.numero || ''}${a.monto ? ' · ' + sol(a.monto) : ''}`, tag: 'ap-' + a.id, requireInteraction: true }); n.onclick = () => { window.focus(); abrirChat(a); n.close(); }; (window.__apNotis ||= {})[a.id] = n; } catch (x) {} }
       document.title = '💰 ¡PAGO DE SALDO! · ' + (document.title.replace(/^💰 ¡PAGO DE SALDO! · /, ''));
     }
     if (primero && nuevas.length) { sonar(); }
