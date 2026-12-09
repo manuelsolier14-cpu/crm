@@ -489,17 +489,32 @@ function vistaGeneral(abiertos, mios) {
 }
 
 /* ===== Rechazados / retorno como lista del día ===== */
+// Rechazado = Unbox System marcó el pedido como rechazado: el cliente no recogió/no pagó y la agencia lo tiene "Por retornar"
+function diasRech(x) {
+  const d = diasAgencia(x), t = EXTRA[x.id]?.llego_agencia_at || x.llego_agencia_at;
+  if (d != null) { const c = d >= 15 ? '#B42318' : d >= 7 ? '#D92D20' : '#B54708'; return `<b style="color:${c}">🏢 ${d} ${d === 1 ? 'día' : 'días'}</b><div class="muted" style="font-size:11.5px">llegó ${fechaCorta(t)}</div>`; }
+  if (x.despachado_at) { const n = Math.round((Date.parse(hoyLima()) - Date.parse(diaLima(x.despachado_at))) / 864e5); return `<span style="color:#B42318;font-weight:700">🚚 ${n} días</span><div class="muted" style="font-size:11.5px">desde el despacho ${fechaCorta(x.despachado_at)}</div>`; }
+  return '<span class="muted">—</span>';
+}
+function motivoRech(x) {
+  const n = String(x.nota_zentro || x.ultima_nota || '').trim();
+  const m = n.match(/^\[([^\]]+)\]\s*([^:]{1,25}):\s*(.*)$/s);
+  const est = x.estado_courier ? `<div class="muted" style="font-size:11.5px">📦 ${esc(x.estado_courier)}</div>` : '';
+  if (!n) return `<span class="muted">Sin nota del asesor</span>${est}`;
+  return m ? `${esc(m[3])}<div class="muted" style="font-size:11.5px">— ${esc(m[2])} · ${esc(m[1])}</div>${est}` : esc(n) + est;
+}
 function vistaRescate(l) {
   const td = 'padding:8px 10px;border-bottom:1px solid var(--bd);vertical-align:middle', th = 'padding:8px 10px;text-align:left;font-size:12px;color:var(--mu);border-bottom:1px solid var(--bd);white-space:nowrap';
   const ret = l.filter((x) => EXTRA[x.id]?.retorno_at), pend = l.filter((x) => !EXTRA[x.id]?.retorno_at);
-  return `<div class="card resumen" style="flex-wrap:wrap;gap:14px"><span>✖ <b>${l.length}</b> rechazados</span><span class="ret si">🔁 Más de 2 uds (van a retorno): ${l.filter((x) => unidades(x) > 2).length}</span><span class="ret no">⛔ 2 uds o menos: ${l.filter((x) => unidades(x) <= 2).length}</span><span style="color:#067647">✅ Ya marcados a retorno: ${ret.length}</span><span style="color:#B42318">⏳ Por decidir: ${pend.length}</span></div>
-    <div class="card" style="padding:0;overflow:auto;margin-top:10px"><table style="width:100%;border-collapse:collapse;font-size:13.5px"><thead><tr><th style="${th}">#</th><th style="${th}">Cliente</th><th style="${th}">Pedido</th><th style="${th}">Uds.</th><th style="${th}">Total</th><th style="${th}">Agencia</th><th style="${th}">Motivo / nota</th><th style="${th}">Retorno</th><th style="${th}">Acciones</th></tr></thead><tbody>
+  return `<div class="card" style="font-size:13px;background:#FEF3F2;border-color:#FDA29B;margin-bottom:10px"><b>¿Qué es “rechazado”?</b> Son pedidos que Unbox System marcó como <b>rechazados</b>: el cliente no recogió o no pagó el saldo y la agencia lo tiene <b>“Por retornar”</b> (devolver al almacén). Los datos vienen de Unbox System: días = desde que llegó a la agencia de destino (Shalom); motivo = la última nota que dejó la asesora o cobranza. Se actualiza cada 30 min.</div><div class="card resumen" style="flex-wrap:wrap;gap:14px"><span>✖ <b>${l.length}</b> rechazados</span><span class="ret si">🔁 Más de 2 uds (van a retorno): ${l.filter((x) => unidades(x) > 2).length}</span><span class="ret no">⛔ 2 uds o menos: ${l.filter((x) => unidades(x) <= 2).length}</span><span style="color:#067647">✅ Ya marcados a retorno: ${ret.length}</span><span style="color:#B42318">⏳ Por decidir: ${pend.length}</span></div>
+    <div class="card" style="padding:0;overflow:auto;margin-top:10px"><table style="width:100%;border-collapse:collapse;font-size:13.5px"><thead><tr><th style="${th}">#</th><th style="${th}">Cliente</th><th style="${th}">Pedido</th><th style="${th}">Uds.</th><th style="${th}">Total</th><th style="${th}">Agencia</th><th style="${th}">Días en agencia</th><th style="${th}">Motivo del rechazo</th><th style="${th}">Retorno</th><th style="${th}">Acciones</th></tr></thead><tbody>
     ${l.map((x, i) => { const t = tel(x), r = EXTRA[x.id]?.retorno_at, u = unidades(x);
       return `<tr data-id="${x.id}"><td style="${td};color:var(--mu)">${i + 1}</td><td style="${td}"><b>${esc(x.cliente || 'Cliente')}</b><div class="muted" style="font-size:12px">${esc(t || 'sin celular')}</div></td>
         <td style="${td}">#${esc(x.numero || '')}<div class="muted" style="font-size:12px">${esc(String(x.producto || '').slice(0, 40))}</div></td>
         <td style="${td};font-weight:800;color:${u > 2 ? '#067647' : '#B42318'}">${u}</td><td style="${td};font-weight:700">${soles(x.total)}</td>
         <td style="${td}">${esc(x.courier || '')}${x.agencia_nombre ? `<div class="muted" style="font-size:12px">${esc(x.agencia_nombre)}</div>` : ''}</td>
-        <td style="${td};font-size:12.5px;max-width:260px">${esc(x.ultima_nota || x.estado_courier || '')}</td>
+        <td style="${td};white-space:nowrap">${diasRech(x)}</td>
+        <td style="${td};font-size:12.5px;max-width:300px">${motivoRech(x)}</td>
         <td style="${td};white-space:nowrap">${r ? `<b style="color:#067647">🔁 Sí · ${fechaCorta(r)}</b>` : u > 2 ? '<b style="color:#B54708">Mandar a retorno</b>' : '<span class="muted">No retornar</span>'}</td>
         <td style="${td};white-space:nowrap">${t ? '<button type="button" class="btn sm b-ll" data-a="llamar">📞</button> <button type="button" class="btn sm b-wa" data-a="wa">💬</button> ' : ''}${r ? '' : '<button type="button" class="btn sm" data-a="retorno">🔁 Retorno</button> '}<button type="button" class="btn sm" data-a="nota">📝</button></td></tr>`; }).join('') || `<tr><td colspan="9" style="${td};text-align:center;padding:24px" class="muted">No hay rechazados.</td></tr>`}
     </tbody></table></div>`;
