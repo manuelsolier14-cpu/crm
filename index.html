@@ -2889,6 +2889,9 @@ function fmtWA(t) {
 }
 
 /* ---------- modo Responder / Nota interna (más claro que el check) ---------- */
+// Plantillas nuevas de ventas a la mano, al costado de «Nota interna»
+const TPL_RAPIDAS = [['unbox_ultimo_mensaje', '🔔 Último mensaje'], ['unbox_habilitar_conversacion', '💬 Habilitar conversación'], ['unbox_recuperacion', '🎁 Recuperación'], ['unbox_adelanto_pendiente', '💚 Adelanto pendiente'], ['unbox_mensaje_carrito', '🛒 Carrito']];
+document.head.insertAdjacentHTML('beforeend', '<style>#modo-comp{flex-wrap:wrap}#modo-comp .tpl-rap{background:var(--p3,#f2f4f7);border:1px dashed var(--marca,#0FA968);color:var(--marca,#0FA968);font-weight:700}#modo-comp .tpl-rap:hover{background:var(--marca,#0FA968);color:#fff}#modo-comp .tpl-rap-sep{width:1px;align-self:stretch;background:var(--bd,#ddd);margin:0 4px}</style>');
 const _abrirChat2 = abrir;
 abrir = async function (...a) {
   const r = await _abrirChat2.apply(this, a);
@@ -2896,7 +2899,11 @@ abrir = async function (...a) {
   chk.closest('label').style.display = 'none';
   $('#txt').insertAdjacentHTML('beforebegin', '<div id="modo-comp"><button data-m="resp" class="on">💬 Responder al cliente</button><button data-m="nota">📝 Nota interna</button></div>');
   const ph = $('#txt').placeholder;
-  $('#modo-comp').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; const nota = b.dataset.m === 'nota'; chk.checked = nota; comp.classList.toggle('nota', nota);
+  // Plantillas rápidas de ventas (asesoras y supervisora): un clic abre la plantilla ya elegida, lista para enviar
+  if (yo && ['asesora', 'supervisora', 'admin', 'rescatista'].includes(yo.rol)) {
+    $('#modo-comp').insertAdjacentHTML('beforeend', '<span class="tpl-rap-sep"></span>' + TPL_RAPIDAS.map(([n, t]) => `<button data-tpl="${n}" class="tpl-rap" title="Plantilla de Meta: sirve aunque la ventana de 24 h esté cerrada">${t}</button>`).join(''));
+  }
+  $('#modo-comp').onclick = (e) => { const tb = e.target.closest('button[data-tpl]'); if (tb) { enviarPlantillaChat(tb.dataset.tpl); return; } const b = e.target.closest('button[data-m]'); if (!b) return; const nota = b.dataset.m === 'nota'; chk.checked = nota; comp.classList.toggle('nota', nota);
     $$('#modo-comp button').forEach((x) => x.classList.toggle('on', x === b)); $('#txt').placeholder = nota ? 'Nota para tu equipo: el cliente NO la ve…' : ph; $('#enviar').innerHTML = nota ? '📝 Guardar nota' : `${ic('enviar')}Enviar`; $('#txt').focus(); };
   return r;
 };
