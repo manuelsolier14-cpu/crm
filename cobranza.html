@@ -220,6 +220,7 @@ const NIVELES = {
   rescate: { t: '✖ Rechazado' }, automatico: { t: '🔵 Automático' }, cerrado: { t: '✅ Cerrado' },
 };
 const TABS = {
+  guias: { t: '🚚 Envío de guías', a: 'Clientes con guía: a quién ya se le envió y a quién falta. Envía el ticket desde el chat del CRM o por otro WhatsApp' },
   general: { t: '📊 Vista general', a: 'Resumen de tu cartera: por agencia (Shalom / Olva / otras) y por días en agencia' },
   lista: { t: '📋 Mi lista del día', a: 'Todos tus clientes por cobrar: a quién ya contactaste hoy y a quién te falta' },
   top: { t: '⭐ Los 10 de hoy', a: 'Los más urgentes que todavía no gestionaste hoy' },
@@ -235,7 +236,7 @@ const TABS = {
   automatico: { t: '🔵 Automático', a: 'Lo atiende el WhatsApp; no gastes llamadas aquí' },
   cerrado: { t: '💰 Cobrados y entregados hoy', a: 'Todo lo que se logró hoy' },
 };
-const GRUPOS_TABS = [['Mi lista', ['general', 'lista']], ['Prioridad', ['top', 'caliente', 'tibio', 'frio', 'sin_llamar']], ['Gestionados hoy', ['contesto', 'no_contesta', 'promete']], ['Otros', ['preparar', 'automatico', 'rescate', 'cerrado']]];
+const GRUPOS_TABS = [['Mi lista', ['general', 'lista', 'guias']], ['Prioridad', ['top', 'caliente', 'tibio', 'frio', 'sin_llamar']], ['Gestionados hoy', ['contesto', 'no_contesta', 'promete']], ['Otros', ['preparar', 'automatico', 'rescate', 'cerrado']]];
 const ESTADOS = { contesto: '✅ Contestó hoy', no_contesta: '📵 No contesta hoy', promete: '📅 Compromiso' };
 let llam = {}, seg = [], META_LL = 2, marca = {}, extra = {};
 let filtroLista = 'faltan';
@@ -301,7 +302,9 @@ async function iniciar() {
 }
 const esJefe = () => yo && (yo.rol === 'admin' || yo.rol === 'supervisora');
 
+let _guiasAt = 0;
 async function cargar() {
+  if (Date.now() - _guiasAt > 3 * 60e3) { _guiasAt = Date.now(); try { await cargarGuias(); } catch (e) {} }
   const [c, a, d, l, sg] = await Promise.all([
     sb.from('cobranza_prioridad').select('*').neq('nivel', 'cerrado').order('nivel_orden').order('puntaje', { ascending: false }).limit(1000),
     sb.from('cobranza_avance_hoy').select('*'),
@@ -337,6 +340,7 @@ function grupos(mios) {
   L.automatico = libres.filter((x) => x.nivel === 'automatico');
   const contactadoHoy = (x) => !!estadoHoy(x) || (llam[x.id]?.llamadas || 0) > 0;
   L.general = abiertos;
+  L.guias = GUIAS.filter((g) => !g.guia_enviada_at);
   L.lista = abiertos.filter((x) => x.nivel !== 'automatico').map((x) => x).sort((a, b) => contactadoHoy(a) - contactadoHoy(b) || a.nivel_orden - b.nivel_orden || b.puntaje - a.puntaje);
   L.lista.contactadoHoy = contactadoHoy;
   L.cerrado = mios.filter((x) => x.nivel === 'cerrado').sort((a, b) => String(b.cobrado_at || b.entregado_at).localeCompare(String(a.cobrado_at || a.entregado_at)));
@@ -386,10 +390,11 @@ function pintar() {
   <section class="contenido">
   ${TABS[tab].a ? `<div class="ayuda"><b>${TABS[tab].t}</b> · ${TABS[tab].a}</div>` : ''}
   ${tab === 'cerrado' && listas.cerrado.length ? `<div class="card resumen"><span>💰 ${listas.cerrado.filter((x) => x.cobrado_at && diaLima(x.cobrado_at) === hoy).length} cobrados</span><span>📦 ${listas.cerrado.filter((x) => x.entregado_at && diaLima(x.entregado_at) === hoy).length} entregados</span><span style="color:#067647">Total ${soles(S(listas.cerrado))}</span></div>` : ''}
-  ${tab === 'general' ? vistaGeneral(listas.general, mios) : tab === 'lista' ? vistaLista(listas.lista) : tab === 'rescate' ? vistaRescate(listas.rescate) : `<div class="lista ${tab === 'top' ? 'top10' : ''}">${listas[tab].map((x, i) => tarjeta(x, tab === 'top' ? i + 1 : 0)).join('') || `<div class="card vacio">${tab === 'top' ? '¡Nada urgente! Revisa "Preparar" para adelantarte.' : tab === 'sin_llamar' ? '🎉 ¡Todos los clientes urgentes tienen su seguimiento de hoy!' : 'No hay clientes aquí.'}</div>`}</div>`}</section></div>`;
+  ${tab === 'guias' ? vistaGuias() : tab === 'general' ? vistaGeneral(listas.general, mios) : tab === 'lista' ? vistaLista(listas.lista) : tab === 'rescate' ? vistaRescate(listas.rescate) : `<div class="lista ${tab === 'top' ? 'top10' : ''}">${listas[tab].map((x, i) => tarjeta(x, tab === 'top' ? i + 1 : 0)).join('') || `<div class="card vacio">${tab === 'top' ? '¡Nada urgente! Revisa "Preparar" para adelantarte.' : tab === 'sin_llamar' ? '🎉 ¡Todos los clientes urgentes tienen su seguimiento de hoy!' : 'No hay clientes aquí.'}</div>`}</div>`}</section></div>`;
   document.querySelectorAll('[data-tab]').forEach((b) => b.onclick = () => { tab = b.dataset.tab; pintar(); });
   document.querySelectorAll('[data-fl]').forEach((b) => b.onclick = () => { filtroLista = b.dataset.fl; pintar(); });
   pintarAlertas();
+  if (tab === 'guias') activarGuias($('#main'));
   document.querySelectorAll('[data-ir]').forEach((b) => b.onclick = () => { tab = b.dataset.ir; pintar(); document.querySelector('.cuerpo').scrollIntoView({ block: 'start', behavior: 'smooth' }); });
 }
 
@@ -797,6 +802,114 @@ async function registrar(caso_id, accion, nota, promesa_fecha) {
   const m = { ...marca }; await cargar(); Object.assign(marca, m); pintar();
 }
 
+
+/* ===== 🚚 ENVÍO DE GUÍAS (cobranza y logística): a quién ya se le envió la guía / ticket y a quién falta ===== */
+let GUIAS = [], guiaFiltro = 'faltan', guiaQ = '', guiaCourier = '', VENT = {}, HIT = {}, LOTE = null;
+const hitoFecha = (t) => t ? new Date(String(t).replace(' ', 'T') + '-05:00').toISOString() : null;
+const t9de = (g) => String(g.cliente_telefono || '').replace(/\D/g, '').slice(-9);
+// estado del chat: 'abierto' (escribió hace <24 h: va directo), 'cerrado' (va con plantilla), 'sin' (no tiene chat en el CRM)
+const ventGuia = (g) => { const v = VENT[t9de(g)]; if (!v || !v.tiene_chat || !v.ultimo_entrante) return 'sin'; return v.ultimo_entrante && Date.now() - Date.parse(v.ultimo_entrante) < 23.5 * 3600e3 ? 'abierto' : 'cerrado'; };
+async function cargarGuias() {
+  const desde = new Date(Date.now() - 15 * 864e5).toISOString(), out = [];
+  for (let i = 0; i < 5; i++) {
+    const { data } = await sb.from('erp_pedidos').select('id, numero, cliente_nombre, cliente_telefono, courier, forma_entrega, agencia, guia_numero, guia_codigo, guia_hito, estado, enviado_en, guia_enviada_at, guia_enviada_via, guia_envio_error')
+      .not('guia_numero', 'is', null).eq('estado', 'enviado').gte('enviado_en', desde).order('enviado_en', { ascending: false }).range(i * 1000, i * 1000 + 999);
+    out.push(...(data || [])); if (!data || data.length < 1000) break;
+  }
+  GUIAS = out;
+  const tels = [...new Set(out.filter((g) => !g.guia_enviada_at).map(t9de).filter((t) => t.length === 9))];
+  const nv = {};
+  for (let i = 0; i < tels.length; i += 300) { const { data } = await sb.rpc('guias_ventana', { p_tels: tels.slice(i, i + 300) }); (data || []).forEach((r) => nv[r.tel] = r); }
+  VENT = nv;
+  const nums = out.filter((g) => !g.guia_enviada_at && /shalom/i.test(g.courier || '')).map((g) => g.numero);
+  if (nums.length) { try { const { data } = await sb.functions.invoke('ticket-shalom', { body: { accion: 'hitos', numeros: nums } }); if (data?.ok) HIT = data.hitos || {}; } catch (e) { /* sin hitos */ } }
+}
+const viaGuia = (v) => ({ auto_texto: '🤖 Automático (chat)', auto_plantilla: '🤖 Automático (plantilla)', ticket_texto: '🎫 Ticket desde el CRM', ticket_plantilla: '🎫 Ticket (plantilla)', manual: '✋ Manual', otro_whatsapp: '📲 Otro WhatsApp' }[v] || (v ? v.replace(/_/g, ' ') : ''));
+function vistaGuias() {
+  const q = guiaQ.toLowerCase();
+  const base = GUIAS.filter((g) => (!guiaCourier || (guiaCourier === 'Otras' ? !/shalom|olva/i.test(g.courier || '') : new RegExp(guiaCourier, 'i').test(g.courier || ''))) && (!q || `${g.numero} ${g.cliente_nombre} ${g.cliente_telefono} ${g.guia_numero}`.toLowerCase().includes(q)));
+  const falt = base.filter((g) => !g.guia_enviada_at), env = base.filter((g) => g.guia_enviada_at);
+  const fAb = falt.filter((g) => ventGuia(g) === 'abierto'), fPl = falt.filter((g) => ventGuia(g) === 'cerrado'), fBz = falt.filter((g) => ventGuia(g) === 'sin');
+  const l = guiaFiltro === 'faltan' ? fAb : guiaFiltro === 'plantilla' ? fPl : guiaFiltro === 'business' ? fBz : guiaFiltro === 'enviadas' ? env : base;
+  const okMasivo = (g) => /shalom/i.test(g.courier || '') && t9de(g).length === 9 && ventGuia(g) !== 'sin';
+  const masivo = (guiaFiltro === 'faltan' || guiaFiltro === 'plantilla') ? l.filter(okMasivo) : [];
+  const todoFalta = falt.filter(okMasivo);
+  const td = 'padding:8px 10px;border-bottom:1px solid var(--bd);vertical-align:middle', th = 'padding:8px 10px;text-align:left;font-size:12px;color:var(--mu);border-bottom:1px solid var(--bd);white-space:nowrap';
+  const chip = (k, t, n) => `<button type="button" class="btn sm ${guiaFiltro === k ? 'pri' : ''}" data-gf="${k}">${t} <b>${n}</b></button>`;
+  const cour = (k, t) => `<button type="button" class="btn sm ${guiaCourier === k ? 'pri' : ''}" data-gc="${k}">${t}</button>`;
+  return `<div class="card" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+      <b style="font-size:15px">🚚 Envío de guías</b><span class="muted" style="font-size:12.5px">(pedidos despachados en los últimos 15 días)</span>
+      <span style="flex:1"></span>${!LOTE && todoFalta.length ? `<button type="button" class="btn sm b-ok" data-gtodo="1" style="font-weight:800">📤 Enviar todo lo que falta (${todoFalta.length})</button>` : ''}${chip('faltan', '⚠ Faltan · chat abierto', fAb.length)}${chip('plantilla', '📋 Faltan · con plantilla', fPl.length)}${chip('business', '📱 Enviar por WhatsApp Business', fBz.length)}${chip('enviadas', '✅ Ya enviadas', env.length)}${chip('todas', 'Todas', base.length)}</div>
+    <div class="card" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px">${cour('', 'Todos')}${cour('Shalom', 'Shalom')}${cour('Olva', 'Olva')}${cour('Otras', 'Otras')}
+      <input id="g-q" placeholder="Buscar cliente, celular, pedido o guía…" value="${esc(guiaQ)}" style="flex:1;min-width:200px"><button type="button" class="btn sm" id="g-rec">↻ Actualizar</button></div>
+    ${LOTE ? `<div class="card" style="margin-top:8px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;border-color:#12B76A"><b>📤 Enviando de a uno… ${LOTE.hechos} de ${LOTE.total}</b><span class="muted" style="font-size:12.5px">✅ ${LOTE.ok} enviados · ⚠ ${LOTE.fallos} con error<span id="g-sig">${LOTE.siguiente ? ` · siguiente en ${LOTE.siguiente} s` : ''}</span> · no cierres esta pestaña</span><div style="flex:1;min-width:120px;height:8px;background:var(--bd);border-radius:6px;overflow:hidden"><div style="height:100%;width:${Math.round(LOTE.hechos / LOTE.total * 100)}%;background:#12B76A"></div></div><button type="button" class="btn sm" id="g-stop">⏹ Detener</button></div>`
+      : guiaFiltro === 'business' && fBz.length ? `<div class="card" style="margin-top:8px;font-size:13px">📱 Estos clientes <b>no tienen chat con nosotros</b> o nunca respondieron: WhatsApp no deja escribirles desde el CRM. Envíales la guía desde el <b>WhatsApp Business</b> con el botón <b>📲 Otro WhatsApp</b> (abre el mensaje listo con el ticket) y luego márcala como enviada.</div>`
+      : masivo.length ? `<div class="card" style="margin-top:8px;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button type="button" class="btn sm b-ok" data-glista="1">📤 Enviar ticket a todos (${masivo.length})</button><span class="muted" style="font-size:12.5px">${guiaFiltro === 'plantilla' ? 'Chat cerrado: va con la plantilla aprobada del ticket.' : 'Chat abierto: va directo como imagen.'} Se envían de a uno, cada 20 a 40 segundos, para que WhatsApp no lo tome como spam. Solo Shalom.</span></div>` : ''}
+    <div class="card" style="padding:0;overflow:auto;margin-top:8px"><table style="width:100%;border-collapse:collapse;font-size:13.5px"><thead><tr><th style="${th}">Cliente</th><th style="${th}">Pedido</th><th style="${th}">Courier / guía</th><th style="${th}">Despachado</th><th style="${th}">Guía al cliente</th><th style="${th}">Acciones</th></tr></thead><tbody>
+    ${l.slice(0, 400).map((g) => { const t9 = String(g.cliente_telefono || '').replace(/\D/g, '').slice(-9); const sh = /shalom/i.test(g.courier || '');
+      return `<tr><td style="${td}"><b>${esc(g.cliente_nombre || 'Cliente')}</b><div class="muted" style="font-size:12px">${esc(t9 || 'sin celular')}</div></td>
+        <td style="${td}">#${esc(g.numero)}</td>
+        <td style="${td}">${esc(g.courier || '')} · <b>${esc(g.guia_numero)}</b>${g.guia_codigo ? ` · ${esc(g.guia_codigo)}` : ''}<div class="muted" style="font-size:12px">${esc(g.agencia || '')}</div></td>
+        <td style="${td};white-space:nowrap">${fechaCorta(g.enviado_en)}${(() => { const h = HIT[g.numero]; if (g.guia_enviada_at || !h) return g.guia_hito ? `<div class="muted" style="font-size:11.5px">${esc(g.guia_hito)}</div>` : ''; const o = hitoFecha(h.origen); const r = hitoFecha(h.registrado);
+          return o ? `<div style="font-size:11.5px;color:#067647;font-weight:700">🏬 Recibido en origen</div><div class="muted" style="font-size:11.5px">${fechaCorta(o)} · ${horaLima(o)}</div>` : `<div style="font-size:11.5px;color:#B54708;font-weight:700">📝 Solo registrado</div><div class="muted" style="font-size:11.5px">${r ? fechaCorta(r) + ' · ' + horaLima(r) + ' · ' : ''}Shalom aún no lo recibe</div>`; })()}</td>
+        <td style="${td}">${g.guia_enviada_at ? `<b style="color:#067647">✅ Enviada ${fechaCorta(g.guia_enviada_at)} · ${horaLima(g.guia_enviada_at)}</b><div class="muted" style="font-size:11.5px">${esc(viaGuia(g.guia_enviada_via))}</div>` : `<b style="color:#B42318">⚠ Falta enviar</b><div style="font-size:11.5px">${{ abierto: '💬 Chat abierto', cerrado: '📋 Va con plantilla', sin: '📱 Por WhatsApp Business' }[ventGuia(g)]}</div>${g.guia_envio_error ? `<div class="muted" style="font-size:11.5px">${esc(String(g.guia_envio_error).slice(0, 80))}</div>` : ''}`}</td>
+        <td style="${td};white-space:nowrap">${t9 ? `<a class="btn sm b-chat" href="./?tel=51${t9}&desde=cobranza" title="Abrir su chat en el CRM">🗨️ Chat</a> ` : ''}${sh && t9 ? `<button type="button" class="btn sm b-ok" data-gt="${esc(g.numero)}" title="Enviar el ticket de Shalom desde el WhatsApp del CRM">🎫 Enviar ticket</button> ` : ''}${t9 ? `<button type="button" class="btn sm b-wa" data-gw="${esc(g.id)}" title="Abrir otro WhatsApp con el mensaje listo">📲 Otro WhatsApp</button> ` : ''}${g.guia_enviada_at ? '' : `<button type="button" class="btn sm" data-gm="${esc(g.id)}" title="Ya se la envié por otro medio">✔ Marcar enviada</button>`}</td></tr>`; }).join('') || `<tr><td colspan="6" style="${td};text-align:center;padding:24px" class="muted">${(guiaFiltro === 'faltan' || guiaFiltro === 'plantilla') ? '🎉 No falta enviar ninguna guía aquí.' : 'No hay guías aquí.'}</td></tr>`}
+    </tbody></table></div>${l.length > 400 ? `<div class="muted" style="font-size:12px;margin-top:6px">Mostrando 400 de ${l.length}: usa el buscador.</div>` : ''}`;
+}
+function activarGuias(cont, repintar) {
+  const re = repintar || (() => pintar());
+  cont.querySelectorAll('[data-gf]').forEach((b) => b.onclick = () => { guiaFiltro = b.dataset.gf; re(); });
+  cont.querySelectorAll('[data-gc]').forEach((b) => b.onclick = () => { guiaCourier = b.dataset.gc; re(); });
+  const qi = cont.querySelector('#g-q'); if (qi) qi.oninput = () => { clearTimeout(qi._t); qi._t = setTimeout(() => { guiaQ = qi.value; re(); const n = cont.querySelector('#g-q'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 350); };
+  const rec = cont.querySelector('#g-rec'); if (rec) rec.onclick = async () => { rec.disabled = true; await cargarGuias(); re(); };
+  const st = cont.querySelector('#g-stop'); if (st) st.onclick = () => { if (LOTE) LOTE.parar = true; st.disabled = true; st.textContent = 'Deteniendo…'; };
+  const lote = async (todo) => {
+    const q = guiaQ.toLowerCase(), modo = guiaFiltro;
+    const lista = GUIAS.filter((g) => !g.guia_enviada_at && /shalom/i.test(g.courier || '') && t9de(g).length === 9 && (todo ? ventGuia(g) !== 'sin' : (modo === 'faltan' ? ventGuia(g) === 'abierto' : ventGuia(g) === 'cerrado') && (!q || `${g.numero} ${g.cliente_nombre} ${g.cliente_telefono} ${g.guia_numero}`.toLowerCase().includes(q))))
+      .sort((a, b) => (ventGuia(a) === 'abierto' ? 0 : 1) - (ventGuia(b) === 'abierto' ? 0 : 1));
+    if (!lista.length) return;
+    if (!confirm(`Se enviará el ticket a ${lista.length} clientes, de a uno cada 20 a 40 segundos (unos ${Math.ceil(lista.length * 30 / 60)} min). Deja esta pestaña abierta. ¿Empezamos?`)) return;
+    LOTE = { total: lista.length, hechos: 0, ok: 0, fallos: 0, siguiente: 0, parar: false }; re();
+    for (let i = 0; i < lista.length && !LOTE.parar; i++) {
+      const g = lista[i];
+      const { data: ya } = await sb.from('erp_pedidos').select('guia_enviada_at').eq('id', g.id).maybeSingle();
+      if (!ya?.guia_enviada_at) {
+        const { data } = await sb.functions.invoke('ticket-shalom', { body: { accion: 'enviar', numero: g.numero } });
+        if (data?.ok) { LOTE.ok++; g.guia_enviada_at = new Date().toISOString(); g.guia_enviada_via = 'ticket_' + (data.via || 'texto'); } else { LOTE.fallos++; g.guia_envio_error = data?.error || 'No se pudo enviar'; }
+      } else { g.guia_enviada_at = ya.guia_enviada_at; }
+      LOTE.hechos++;
+      if (i < lista.length - 1 && !LOTE.parar && !ya?.guia_enviada_at) { let s = 20 + Math.floor(Math.random() * 21); while (s > 0 && !LOTE.parar) { LOTE.siguiente = s; document.querySelectorAll('#g-sig').forEach((e) => e.textContent = ` · siguiente en ${s} s`); await new Promise((r) => setTimeout(r, 1000)); s--; } }
+      LOTE.siguiente = 0; re();
+    }
+    const fin = LOTE; LOTE = null; toast(`📤 Listo: ${fin.ok} enviados${fin.fallos ? `, ${fin.fallos} con error` : ''}${fin.parar ? ' (detenido)' : ''}`); await cargarGuias(); re();
+  };
+  cont.querySelectorAll('[data-glista]').forEach((b) => b.onclick = () => lote(false));
+  cont.querySelectorAll('[data-gtodo]').forEach((b) => b.onclick = () => lote(true));
+  cont.querySelectorAll('[data-gt]').forEach((b) => b.onclick = async () => {
+    b.disabled = true; b.textContent = 'Enviando…';
+    const { data, error } = await sb.functions.invoke('ticket-shalom', { body: { accion: 'enviar', numero: b.dataset.gt } });
+    const r = data || {}; let m = r.error;
+    if (error && !m) { try { m = (await error.context.json()).error; } catch (e) { m = error.message; } }
+    if (!r.ok) { toast(r.status === 409 ? 'Shalom aún no emitió el ticket, intenta en unos minutos' : r.status === 401 ? 'La clave del ERP no es válida: avisa a administración' : (m || 'No se pudo enviar')); b.disabled = false; b.textContent = '🎫 Enviar ticket'; return; }
+    toast('✅ Ticket enviado al cliente'); await cargarGuias(); re();
+  });
+  cont.querySelectorAll('[data-gw]').forEach((b) => b.onclick = async () => {
+    const g = GUIAS.find((x) => String(x.id) === b.dataset.gw); if (!g) return;
+    const t9 = String(g.cliente_telefono || '').replace(/\D/g, '').slice(-9), n1 = String(g.cliente_nombre || '').trim().split(/\s+/)[0] || '';
+    let link = '';
+    if (/shalom/i.test(g.courier || '')) { const { data } = await sb.functions.invoke('ticket-shalom', { body: { accion: 'ver', numero: g.numero } }); if (data?.ok && data.url) link = `\n\n🎫 Tu ticket: ${data.url}`; }
+    let cuerpo = '';
+    try { const { data } = await sb.functions.invoke('ticket-shalom', { body: { accion: 'texto', orden: g.guia_numero, codigo: g.guia_codigo || '' } }); if (data?.ok) cuerpo = data.texto; } catch (e) { /* */ }
+    if (!cuerpo) cuerpo = `📦 *¡Su pedido ya está en camino!* ✨\n\n🔢 N.º de orden: *${g.guia_numero}*${g.guia_codigo ? `\n🔑 Código: *${g.guia_codigo}*` : ''}`;
+    const txt = `Hola ${n1.charAt(0) + n1.slice(1).toLowerCase()} 👋\n\n${cuerpo}\n📍 Agencia de destino: ${g.agencia || '-'}${link}`;
+    window.open(`https://wa.me/51${t9}?text=${encodeURIComponent(txt)}`, '_blank');
+    if (!g.guia_enviada_at && confirm('¿Ya se la enviaste por ese WhatsApp? La marco como enviada.')) { await sb.rpc('marcar_guia_enviada', { p_id: g.id, p_via: 'otro_whatsapp' }); await cargarGuias(); re(); }
+  });
+  cont.querySelectorAll('[data-gm]').forEach((b) => b.onclick = async () => {
+    b.disabled = true; const { error } = await sb.rpc('marcar_guia_enviada', { p_id: b.dataset.gm, p_via: 'manual' });
+    if (error) { toast(error.message); b.disabled = false; return; } toast('✔ Marcada como enviada'); await cargarGuias(); re();
+  });
+}
 /* ===== César (despacho): cargar guías de Shalom ===== */
 function pintarDespacho() {
   $('#main').innerHTML = `<form class="card" id="f-guia" style="max-width:480px;display:flex;flex-direction:column;gap:10px">
@@ -806,7 +919,8 @@ function pintarDespacho() {
     <input name="guia" placeholder="N° de guía / orden de Shalom" required>
     <input name="clave" placeholder="Clave de recojo (si tiene)">
     <select name="courier"><option>Shalom</option><option>Olva</option><option>OTRAS AGENCIAS</option></select>
-    <button class="btn pri">Guardar guía</button><div id="g-ok" class="muted"></div></form>`;
+    <button class="btn pri">Guardar guía</button><div id="g-ok" class="muted"></div></form><div id="desp-guias" style="margin-top:14px"><div class="muted">Cargando envío de guías…</div></div>`;
+  cargarGuias().then(() => { $('#desp-guias').innerHTML = vistaGuias(); activarGuias($('#desp-guias'), () => { $('#desp-guias').innerHTML = vistaGuias(); activarGuias($('#desp-guias')); }); });
   $('#f-guia').onsubmit = async (e) => {
     e.preventDefault(); const f = new FormData(e.target);
     const { error } = await sb.rpc('cobranza_cargar_guia', { p_numero: f.get('numero').trim().replace('#', ''), p_guia: f.get('guia').trim(), p_courier: f.get('courier'), p_clave: f.get('clave').trim() || null });
