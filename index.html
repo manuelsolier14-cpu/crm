@@ -2112,7 +2112,7 @@ function pintarErp() {
       <td>${esc(p.cliente_nombre || '')}<div class="muted" style="font-size:12px">${p.cliente_telefono ? '+' + esc(p.cliente_telefono) : ''}</div></td><td style="font-size:12.5px">${esc(p.productos_resumen || '')}</td>
       <td style="font-size:12.5px">${esc([p.departamento, p.provincia, p.distrito].filter(Boolean).join(' / '))}${p.courier ? `<div class="muted">${esc(p.courier)}${p.agencia ? ' · ' + esc(p.agencia) : ''}</div>` : ''}</td>
       <td class="mo">${din(p.total)}</td><td><span class="chip" style="color:${e[1]};border-color:${e[1]}55;background:${e[1]}14">${e[0]}</span>${p.estado_courier ? `<div class="muted" style="font-size:11.5px">${esc(p.estado_courier)}</div>` : ''}${logi(p) ? `<div style="font-size:11.5px;font-weight:600;color:${LOGI.find(([k]) => k === logi(p))[2]}">${LOGI.find(([k]) => k === logi(p))[1]}</div>` : ''}</td>
-      ${veTodosLosChats() ? `<td>${esc(nomErp(p.vendedora_id))}</td>` : ''}<td>${ch ? `<button class="btn ico sm" data-chat="${ch}" title="Abrir chat">${ic('chat')}</button>` : ''}</td></tr>`; }).join('') || `<tr><td colspan="9" class="muted" style="text-align:center;padding:18px">No hay pedidos en esta etapa</td></tr>`}</tbody></table></div>
+      ${veTodosLosChats() ? `<td>${esc(nomErp(p.vendedora_id))}</td>` : ''}<td style="white-space:nowrap">${ch ? `<button class="btn ico sm" data-chat="${ch}" title="Abrir chat">${ic('chat')}</button>` : ''}${/shalom/i.test(p.courier || '') && p.guia_numero ? ` <button class="btn sm" data-ticket="${esc(p.numero)}" title="Ver y enviar el ticket de Shalom">🎫 Ticket</button>` : ''}</td></tr>`; }).join('') || `<tr><td colspan="9" class="muted" style="text-align:center;padding:18px">No hay pedidos en esta etapa</td></tr>`}</tbody></table></div>
     <p class="muted" style="font-size:12px">El estado de estos pedidos se cambia en Unbox System; aquí se ven al instante.</p>`;
   activarFuente();
   $('#pe-q').oninput = debounce(() => { const pos = $('#pe-q').selectionStart; erpQ = $('#pe-q').value; pintarErp(); const i = $('#pe-q'); i.focus(); i.setSelectionRange(pos, pos); }, 250);
@@ -2122,6 +2122,7 @@ function pintarErp() {
   $('#pe-fe').onchange = (e) => { pf.rango = e.target.value; vistaPedidosErp(); };
   $('#pe-rec').onclick = vistaPedidosErp;
   $$('[data-chat]', cont).forEach((b) => b.onclick = () => { ir('chats'); abrir(b.dataset.chat); });
+  $$('[data-ticket]', cont).forEach((b) => b.onclick = () => verTicket(b.dataset.ticket));
 }
 async function vistaPedidos() {
   if (pedFuente === 'erp') return vistaPedidosErp();
@@ -2258,6 +2259,23 @@ async function enviarGuias(ids) {
   const malos = (r.resultados || []).filter((x) => !x.ok);
   return { r, malos };
 }
+/* ---------- 🎫 Ticket Shalom OFICIAL (Unbox System, vía la función ticket-shalom: la clave del ERP nunca llega al navegador) ---------- */
+const msgTicket = (r) => r.status === 409 ? 'Shalom aún no emitió el ticket, intenta en unos minutos' : r.status === 401 ? '⚠ La clave del ERP (Unbox System) no es válida: avisa a administración' : r.status === 404 ? 'Este pedido no existe en Unbox System o no tiene guía de Shalom' : (r.error || 'No se pudo obtener el ticket');
+async function verTicket(numero) {
+  abrirModal(`<div class="entre"><b>🎫 Ticket Shalom · pedido ${esc(numero)}</b><button class="btn sm" data-cerrar>✕</button></div><div class="muted" style="padding:30px;text-align:center">Pidiendo el ticket a Unbox System… (la primera vez puede tardar unos segundos)</div>`);
+  let r; try { r = await llamar('ticket-shalom', { accion: 'ver', numero }); } catch (e) { r = { ok: false, error: e.message }; }
+  if (!r.ok) { abrirModal(`<div class="entre"><b>🎫 Ticket Shalom · pedido ${esc(numero)}</b><button class="btn sm" data-cerrar>✕</button></div><div style="padding:20px;text-align:center;font-weight:600;color:${r.status === 409 ? 'var(--am)' : 'var(--rd)'}">${esc(msgTicket(r))}</div><div class="fila" style="justify-content:flex-end"><button class="btn" data-cerrar>Cerrar</button></div>`); return; }
+  abrirModal(`<div class="entre"><b>🎫 Ticket Shalom · pedido ${esc(numero)}${r.guia ? ' · orden ' + esc(r.guia) : ''}</b><button class="btn sm" data-cerrar>✕</button></div>
+    <div style="max-height:62vh;overflow:auto;text-align:center;background:#fff;border-radius:10px;margin:8px 0"><img src="${esc(r.url)}" alt="Ticket Shalom" style="max-width:100%;display:block;margin:0 auto"></div>
+    <div class="fila" style="justify-content:flex-end;flex-wrap:wrap"><a class="btn" href="${esc(r.url)}" target="_blank" rel="noopener">Abrir imagen</a>${r.url_pdf ? `<a class="btn" href="${esc(r.url_pdf)}" target="_blank" rel="noopener">PDF</a>` : ''}<button class="btn ok" id="tk-env">${ic('enviar')}Enviar al cliente por WhatsApp</button></div>`);
+  $('#tk-env').onclick = async () => {
+    const b = $('#tk-env'); b.disabled = true; b.textContent = 'Enviando…';
+    let x; try { x = await llamar('ticket-shalom', { accion: 'enviar', numero }); } catch (e) { x = { ok: false, error: e.message }; }
+    if (!x.ok) { toast(msgTicket(x)); b.disabled = false; b.textContent = 'Enviar al cliente por WhatsApp'; return; }
+    cerrarModal(); toast(x.via === 'plantilla' ? '✓ Ticket enviado con plantilla (el chat estaba cerrado)' : '✓ Ticket enviado al cliente');
+    if (sel?.id === x.conversacion_id && typeof recargar === 'function') recargar();
+  };
+}
 async function cargarGuiaFicha(telefono) {
   const box = $('#ficha-guia'); if (!box || !telefono) return;
   box.innerHTML = '<div class="card" style="padding:12px"><div class="k muted" style="font-size:12px;font-weight:600">GUÍA DE ENVÍO</div><div class="muted" style="font-size:12px">Buscando…</div></div>';
@@ -2279,7 +2297,9 @@ async function cargarGuiaFicha(telefono) {
       <div>${etiquetaGuia(g)}</div>
       ${g.error ? `<div style="color:var(--rd);font-size:12px">Último error: ${esc(g.error)}</div>` : ''}
       <button class="btn sm ok" data-env-guia="${esc(g.id)}">${ic('enviar')}${g.enviada_at ? 'Reenviar guía' : 'Enviar guía al cliente'}</button>
+      ${/shalom/i.test(g.courier || '') && g.guia && g.numero ? `<button class="btn sm" data-ticket="${esc(g.numero)}">🎫 Ticket Shalom</button>` : ''}
     </div>`).join('')}</div>`;
+  $$('[data-ticket]', box).forEach((b) => b.onclick = () => verTicket(b.dataset.ticket));
   $$('[data-env-guia]', box).forEach((b) => b.onclick = async () => {
     b.disabled = true; b.textContent = 'Enviando…';
     try {
