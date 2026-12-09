@@ -3795,7 +3795,7 @@ body.redim iframe{pointer-events:none}
     if (nuevas.length && !primero) {
       sonar(); minim = false;
       const a = nuevas[0];
-      if (window.Notification && Notification.permission === 'granted') { try { const n = new Notification(a.completo ? '💰 PAGÓ EL SALDO: envíale su clave' : '🧾 Cliente envió comprobante', { body: `${a.cliente || ''} · #${a.numero || ''}${a.monto ? ' · ' + sol(a.monto) : ''}`, tag: 'ap-' + a.id, requireInteraction: true }); n.onclick = () => { window.focus(); abrirChat(a); n.close(); }; } catch (x) {} }
+      if (window.Notification && Notification.permission === 'granted') { try { const n = new Notification(a.tipo === 'cita' ? '📅 Cliente dijo cuándo recoge' : a.completo ? '💰 PAGÓ EL SALDO: envíale su clave' : '🧾 Cliente envió comprobante', { body: `${a.cliente || ''} · #${a.numero || ''}${a.monto ? ' · ' + sol(a.monto) : ''}`, tag: 'ap-' + a.id, requireInteraction: true }); n.onclick = () => { window.focus(); abrirChat(a); n.close(); }; } catch (x) {} }
       document.title = '💰 ¡PAGO DE SALDO! · ' + (document.title.replace(/^💰 ¡PAGO DE SALDO! · /, ''));
     }
     if (primero && nuevas.length) { sonar(); }
@@ -3803,8 +3803,8 @@ body.redim iframe{pointer-events:none}
     nuevas.forEach((a) => vistos.add(a.id)); sessionStorage.setItem('ap_vistos', JSON.stringify([...vistos].slice(-200)));
     if (!box) { box = document.createElement('div'); box.id = 'ap-box'; document.body.appendChild(box); }
     box.className = 'parp' + (minim ? ' min' : '');
-    box.innerHTML = `<div class="ap-hd">🔔 Clientes esperando su clave <span class="n">${l.length}</span><button type="button" data-x="min" title="Minimizar">${minim ? '▴' : '▾'}</button></div><div class="ap-l">${l.map((a) => `
-      <div class="ap-i ${a.completo ? 'ok' : 'rv'}"><b class="t">${a.completo ? `💰 PAGÓ EL SALDO COMPLETO ${sol(a.monto)}` : a.monto ? `💵 Pagó ${sol(a.monto)} (saldo ${sol(a.saldo)}): revisa` : `🧾 Envió comprobante: revisa si pagó el saldo (${sol(a.saldo)})`}</b>
+    box.innerHTML = `<div class="ap-hd">🔔 Cobranza: atiende ya <span class="n">${l.length}</span><button type="button" data-x="min" title="Minimizar">${minim ? '▴' : '▾'}</button></div><div class="ap-l">${l.map((a) => `
+      <div class="ap-i ${a.completo ? 'ok' : 'rv'}"><b class="t">${a.tipo === 'cita' ? `${e(a.texto || '📅 Dijo cuándo recoge')} · el bot le recuerda 30 y 5 min antes` : a.completo ? `💰 PAGÓ EL SALDO COMPLETO ${sol(a.monto)}` : a.monto ? `💵 Pagó ${sol(a.monto)} (saldo ${sol(a.saldo)}): revisa` : `🧾 Envió comprobante: revisa si pagó el saldo (${sol(a.saldo)})`}</b>
       <div class="m">${e(a.cliente || '')} · #${e(a.numero || '')} · ${hace(a.created_at)}</div>
       <div class="f"><button type="button" class="ch" data-c="${a.id}">💬 Abrir chat</button><button type="button" class="li" data-ok="${a.id}">✓ Ya lo atendí</button></div></div>`).join('')}</div>`;
     box.onclick = async (ev) => {
