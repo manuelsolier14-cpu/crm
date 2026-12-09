@@ -733,7 +733,8 @@ const sinResponder = (c) => c.no_leidos > 0 && c.ultimo_entrante && new Date(c.u
 const CARPETAS = [
   { id: 'todo', t: 'Todo', i: 'todo', f: () => true },
   { id: 'mios', t: 'Mi bandeja', i: 'bandeja', f: (c) => c.asignada_a === yo.id },
-  { id: 'cobro', t: '💰 Mis clientes de cobranza', i: 'bandeja', f: (c) => COBRO_IDS.has(c.id), solo: () => veCobranza() },
+  { id: 'cobro', t: '💰 Mis clientes de cobranza', i: 'bandeja', f: (c) => COBRO_MIOS.has(c.id), solo: () => veCobranza() },
+  { id: 'cobro_eq', t: '👥 Cobranza del equipo', i: 'bandeja', f: (c) => COBRO_IDS.has(c.id), solo: () => veCobranza() },
   { id: 'redes', t: 'Messenger / Instagram', i: 'todo', f: (c) => ['messenger', 'instagram'].includes(c.canal) },
   { id: 'redes_mios', t: 'Mis Messenger / Instagram', i: 'bandeja', f: (c) => ['messenger', 'instagram'].includes(c.canal) && c.asignada_a === yo.id },
   { id: 'libres', t: 'Sin asignar', i: 'sinasig', f: (c) => !c.asignada_a },
@@ -758,7 +759,7 @@ function contarNoLeidos() {
 document.addEventListener('visibilitychange', () => { if (!document.hidden && sel && sel.no_leidos && vistaActual === 'chats') { sel.no_leidos = 0; sb.rpc('marcar_leido', { p_conv: sel.id }); pintarLista(); contarNoLeidos(); } });
 function visibles() { return veTodosLosChats() ? convs : convs.filter((c) => !c.asignada_a || c.asignada_a === yo.id || COBRO_IDS.has(c.id)); }
 // Cobranza: los chats de los clientes que cada cobrador tiene por cobrar (aunque el chat sea de una asesora o sea antiguo)
-let COBRO_IDS = new Set(), _cobroExtra = [], _cobroAt = 0;
+let COBRO_IDS = new Set(), COBRO_MIOS = new Set(), _cobroExtra = [], _cobroAt = 0;
 const veCobranza = () => yo && (yo.rol === 'cobranza' || esJefa());
 async function mezclarCobro() {
   if (!veCobranza()) return;
@@ -766,7 +767,8 @@ async function mezclarCobro() {
     if (Date.now() - _cobroAt > 60000) {
       _cobroAt = Date.now();
       const { data } = await sb.rpc('mis_chats_cobranza');
-      COBRO_IDS = new Set((data || []).map((x) => x.conversacion_id));
+      COBRO_IDS = new Set((data || []).map((x) => x.conversacion_id)); // todo el equipo de cobranza (Jhony y Yulid trabajan juntos)
+      COBRO_MIOS = new Set((data || []).filter((x) => x.mio).map((x) => x.conversacion_id));
       const faltan = [...COBRO_IDS].filter((id) => !convs.some((c) => c.id === id));
       _cobroExtra = [];
       for (let i = 0; i < faltan.length; i += 100) {
@@ -851,7 +853,12 @@ function pintarLista() {
 $('#chats').addEventListener('click', (e) => { const b = e.target.closest('.it'); if (b) abrir(b.dataset.id); });
 
 async function abrir(id) {
-  sel = convs.find((c) => c.id === id); if (!sel) return;
+  sel = convs.find((c) => c.id === id);
+  if (!sel) { // chat que no está en la lista (ej. cliente de cobranza de la compañera): se trae y se abre igual
+    const { data } = await sb.from('conversaciones').select('*, contactos(id,nombre,telefono,dni,riesgo,notas,created_at), conversacion_etiquetas(etiqueta_id)').eq('id', id).maybeSingle();
+    if (!data) { toast('No se pudo abrir este chat'); return; }
+    convs.unshift(data); sel = data;
+  }
   const teniaNL = sel.no_leidos; sel.no_leidos = 0;
   pintarLista(); contarNoLeidos();
   $('#chat').classList.remove('vacio-m');
