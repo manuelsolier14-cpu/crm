@@ -998,7 +998,7 @@ function tickHtml(m) {
   if (e === 'read') return '<span class="tk leido" title="El cliente ya lo leyó">✓✓ Leído</span>';
   if (e === 'delivered') return '<span class="tk" title="Llegó al celular del cliente (aún no lo abre)">✓✓ Entregado</span>';
   if (e === 'sent') return '<span class="tk" title="Salió de nuestro WhatsApp; aún no llega a su celular (puede tener el celular apagado o sin internet)">✓ Enviado</span>';
-  if (e === 'failed') return '<span class="tk falla" title="WhatsApp no lo pudo entregar">⚠ No se envió</span>';
+  if (e === 'failed') { const mot = esc(m.error_envio || 'WhatsApp no lo pudo entregar'); return `<span class="tk falla" title="${mot}">⚠ No se envió</span>${m.error_envio ? `<div class="tk falla" style="display:block;white-space:normal;font-size:11px;margin-top:2px">${mot}</div>` : ''}`; }
   return '<span class="tk" title="Enviando…">🕓</span>';
 }
 const horaMsg = (m) => new Date(m.created_at).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' });
