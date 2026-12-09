@@ -1930,7 +1930,15 @@ async function repartoHoy() {
   const fLima = new Date(Date.now() - 5 * 3600e3).toISOString().slice(0, 10);
   const desde = `${fLima}T05:00:00.000Z`; // 00:00 de hoy en Lima, en UTC
   const desdeMs = Date.parse(desde);
-  const { data } = await sb.from('erp_pedidos').select('numero, estado, vendedora_id, asignado_en, creado, canal, confirmado_en').or(`asignado_en.gte.${desde},creado.gte.${desde},confirmado_en.gte.${desde}`).limit(3000);
+  // Se lee por páginas (Supabase devuelve máx. 1000 filas) y los carritos aparte: si se reasignan carritos viejos en bloque no tapan los pedidos reales
+  const COLS = 'numero, estado, vendedora_id, asignado_en, creado, canal, confirmado_en';
+  const leerTodo = async (q) => { const out = []; for (let i = 0; i < 20; i++) { const { data: d } = await q().range(i * 1000, i * 1000 + 999); out.push(...(d || [])); if (!d || d.length < 1000) break; } return out; };
+  const hace3 = new Date(desdeMs - 3 * 864e5).toISOString();
+  const [reales, carr] = await Promise.all([
+    leerTodo(() => sb.from('erp_pedidos').select(COLS).neq('canal', 'carrito').or(`asignado_en.gte.${desde},creado.gte.${desde},confirmado_en.gte.${desde}`).order('numero')),
+    leerTodo(() => sb.from('erp_pedidos').select(COLS).eq('canal', 'carrito').gte('creado', hace3).or(`asignado_en.gte.${desde},creado.gte.${desde}`).order('numero')),
+  ]);
+  const data = [...reales, ...carr];
   const filas = {};
   for (const p of data || []) {
     const k = p.vendedora_id || 'sin';
