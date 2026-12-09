@@ -677,17 +677,18 @@ async function entrar() {
   const { data: { user } } = await sb.auth.getUser();
   const { data: p } = await sb.from('perfiles').select('*').eq('id', user?.id).single();
   if (!p || !p.activo) { await sb.auth.signOut(); mostrar('vista-login'); $('#e-login').textContent = 'Tu usuario no tiene acceso. Habla con el administrador.'; return; }
-  yo = p; mostrar('app');
+  yo = p; mostrar('app'); window.__paso = 'perfil';
   $('#yo-nombre').textContent = p.nombre; $('#yo-rol').textContent = CONFIG.roles[p.rol]; $('#yo-av').textContent = iniciales(p.nombre);
   const [{ data: eq }, { data: pr }] = await Promise.all([sb.from('perfiles').select('id,nombre,usuario,rol,activo,erp_perfil_id'), sb.from('productos').select('id,nombre,precio,imagen_url,vende_ia,activo').order('nombre')]);
   equipo = eq || []; productos = pr || [];
   const [{ data: pm }, { data: et }] = await Promise.all([sb.rpc('leer_permisos'), sb.from('etiquetas').select('*').order('orden').order('nombre')]); permisos = pm || {}; etiquetas = (et || []).filter((t) => esJefa() || (!t.solo_supervisora && (!t.asesora_id || t.asesora_id === yo.id)));
   if (leerLocal('crm_ficha') === 'no' || innerWidth < 1250) $('#ficha').classList.add('cerrada');
-  await Promise.all([cargarRapidas(), cargarPaginasMeta()]);
-  revisarRegresoMeta();
-  pintarMenu();
+  window.__paso = 'rapidas'; await Promise.all([cargarRapidas(), cargarPaginasMeta()]);
+  window.__paso = 'meta'; revisarRegresoMeta();
+  window.__paso = 'menu'; pintarMenu();
+  window.__paso = 'convs'; setTimeout(() => { if (window.__paso !== 'listo') window.__reportar && window.__reportar('entrar() sigue en paso ' + window.__paso + ' tras 20 s', ''); }, 20000);
   if (yo.rol === 'cobranza') carpeta = 'cobro'; // cobranza abre directo en sus clientes
-  await cargarConvs();
+  await cargarConvs(); window.__paso = 'listo';
   canal = sb.channel('crm')
     .on('postgres_changes', { event: '*', schema: 'public', table: 'conversaciones' }, () => recargar())
     .on('postgres_changes', { event: '*', schema: 'public', table: 'conversacion_etiquetas' }, () => recargar())
@@ -3536,6 +3537,14 @@ pintarEmbudo = function (...a) {
   $$('[data-tk-tag]').forEach((b) => b.onclick = (e) => { e.stopPropagation(); const c = convs.find((x) => x.id === b.dataset.tkTag); if (c) elegirEtiqueta(c); });
 
 };
+</script>
+<script>
+// Reporte de errores del navegador (para diagnosticar desde el servidor)
+(() => { const enviar = (m, st) => { try { const c = (typeof CONFIG !== "undefined" ? CONFIG : {}); const k = c.supabaseKey; if (!k) return; let tok = k; try { const ls = Object.keys(localStorage).find((x) => /^sb-.*-auth-token$/.test(x)); if (ls) tok = JSON.parse(localStorage[ls]).access_token || k; } catch {} fetch(c.supabaseUrl + '/rest/v1/errores_web', { method: 'POST', headers: { apikey: k, Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json', Prefer: 'return=minimal' }, body: JSON.stringify({ pagina: location.pathname + ' · paso=' + (window.__paso || '') , mensaje: String(m).slice(0, 500), pila: String(st || '').slice(0, 1500) }) }).catch(() => {}); } catch {} };
+  window.__reportar = enviar;
+  addEventListener('error', (e) => enviar(e.message, (e.error && e.error.stack) || (e.filename + ':' + e.lineno)));
+  addEventListener('unhandledrejection', (e) => enviar('promesa: ' + (e.reason && e.reason.message || e.reason), e.reason && e.reason.stack));
+})();
 </script>
 <script>iniciar();</script>
 <style>
