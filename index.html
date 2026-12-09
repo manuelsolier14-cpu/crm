@@ -3567,6 +3567,53 @@ pintarEmbudo = function (...a) {
 })();
 </script>
 <script>
+/* ======================= SUPERVISIÓN: «Ver como» una asesora ======================= */
+// La supervisora (o admin) elige una asesora y ve la lista de chats tal cual la ve ella: sus chats, los libres y sin los de postventa.
+let VER_COMO = null;
+{
+  const _vb = visiblesBase, _cpv = cargarPostventa, _cnl = contarNoLeidos;
+  visiblesBase = function () { return VER_COMO ? convs.filter((c) => !c.asignada_a || c.asignada_a === VER_COMO.id) : _vb(); };
+  visibles = function () {
+    const b = visiblesBase(), oculta = VER_COMO ? VER_COMO.rol === 'asesora' : ocultaPostventa();
+    if (!oculta || carpeta === 'postventa' || !POSTVENTA.size) return b;
+    return b.filter((c) => !POSTVENTA.has(c.id) || (sel && sel.id === c.id));
+  };
+  cargarPostventa = async function () {
+    if (!VER_COMO) return _cpv();
+    if (Date.now() - _pvAt < 60000) return; _pvAt = Date.now();
+    try { const { data, error } = await sb.rpc('chats_postventa'); if (!error) POSTVENTA = new Set((data || []).map((x) => typeof x === 'string' ? x : x.chats_postventa)); } catch (e) { /* */ }
+  };
+  contarNoLeidos = function () { if (!VER_COMO) return _cnl(); const nl = visibles().filter((c) => c.no_leidos > 0).length; const n = $('#n-chats'); if (n) { n.textContent = nl; n.classList.toggle('hidden', !nl); } };
+  const quien = () => VER_COMO || yo;
+  for (const k of CARPETAS) {
+    if (k.id === 'mios') k.f = (c) => c.asignada_a === quien().id;
+    if (k.id === 'redes_mios') k.f = (c) => ['messenger', 'instagram'].includes(c.canal) && c.asignada_a === quien().id;
+    if (k.id === 'postventa') k.solo = () => ocultaPostventa() || (VER_COMO && VER_COMO.rol === 'asesora');
+    if (k.id === 'cobro' || k.id === 'cobro_eq') { const s0 = k.solo; k.solo = () => !VER_COMO && (!s0 || s0()); }
+  }
+  async function verComo(id) {
+    VER_COMO = id ? (equipo.find((e) => e.id === id) || null) : null;
+    _pvAt = 0; carpeta = 'todo';
+    $('#vercomo-banda')?.remove();
+    if (VER_COMO) document.body.insertAdjacentHTML('afterbegin', `<div id="vercomo-banda" style="position:fixed;top:0;left:50%;transform:translateX(-50%);z-index:9998;background:#7C3AED;color:#fff;padding:6px 14px;border-radius:0 0 12px 12px;font-size:13px;font-weight:700;box-shadow:0 4px 14px #0003;display:flex;gap:10px;align-items:center">👁 Estás viendo el CRM como <u>${esc(VER_COMO.nombre)}</u> · solo para revisar <button type="button" id="vercomo-salir" style="background:#fff;color:#7C3AED;border:0;border-radius:8px;padding:3px 10px;font-weight:800;cursor:pointer">Salir</button></div>`);
+    const b = $('#vercomo-salir'); if (b) b.onclick = () => { $('#vercomo').value = ''; verComo(''); };
+    if (typeof ir === 'function') ir('chats');
+    await cargarPostventa(); pintarCarpetas(); pintarLista(); contarNoLeidos();
+    if (VER_COMO) toast('Viendo la lista de ' + VER_COMO.nombre.split(' ')[0] + ' tal como ella la ve');
+  }
+  const poner = () => {
+    if (!yo || !esJefa() || !equipo?.length) return false;
+    if ($('#vercomo')) return true;
+    const ancla = $('#yo-av')?.closest('.fila'); if (!ancla) return false;
+    const ases = equipo.filter((e) => e.activo && ['asesora', 'rescatista'].includes(e.rol)).sort((a, b) => a.nombre.localeCompare(b.nombre));
+    ancla.insertAdjacentHTML('beforebegin', `<select id="vercomo" title="Ver la pantalla de chats como la ve cada asesora" style="margin-right:8px;border:1px solid #7C3AED;color:#7C3AED;font-weight:700;border-radius:8px;padding:4px 8px;background:transparent;max-width:210px"><option value="">👁 Ver como asesora…</option>${ases.map((e) => `<option value="${e.id}">${esc(e.nombre)}</option>`).join('')}</select>`);
+    $('#vercomo').onchange = (e) => verComo(e.target.value);
+    return true;
+  };
+  const t = setInterval(() => { if (poner()) clearInterval(t); }, 1000);
+}
+</script>
+<script>
 // Sugerencias de cobranza al abrir un chat (va aquí, cuando abrir() ya existe)
 { const _abrirCobranza = abrir; abrir = async function (id) { await _abrirCobranza(id); sugerenciasCobranza(); }; }
 iniciar();</script>
