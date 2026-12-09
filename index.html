@@ -3639,6 +3639,26 @@ setTimeout(() => { avisoSaldo().catch(() => null); setInterval(() => avisoSaldo(
 // El reparto del día va arriba del Dashboard
 { const _vd = vistaDashboard; vistaDashboard = async function (...a) { const r = await _vd.apply(this, a); await repartoHoy().catch(() => null); return r; }; }
 </script>
+<script>
+/* No repetir la misma respuesta con imagen (ej. Métodos de pago) al mismo cliente: bloquea doble clic y reenvíos en 15 min */
+const _enviarRapidaUnica = enviarRapida;
+const enviandoRR = new Set();
+enviarRapida = async function (r, ...a) {
+  if (!sel || !r) return _enviarRapidaUnica.call(this, r, ...a);
+  const k = sel.id + '|' + r.id;
+  if (enviandoRR.has(k)) return toast('Ya se está enviando, espera un momento…');
+  enviandoRR.add(k);
+  try {
+    const imgs = pasosDe(r).filter((p) => p.url).map((p) => p.url);
+    if (imgs.length) {
+      const desde = new Date(Date.now() - 15 * 60e3).toISOString();
+      const { data } = await sb.from('mensajes').select('created_at').eq('conversacion_id', sel.id).eq('direccion', 'saliente').in('media_url', imgs).gte('created_at', desde).order('created_at', { ascending: false }).limit(1);
+      if (data?.length) { const min = Math.max(1, Math.round((Date.now() - new Date(data[0].created_at).getTime()) / 60000)); return toast(`"${r.nombre || r.atajo}" ya se envió a este cliente hace ${min} min. No se repite.`); }
+    }
+    return await _enviarRapidaUnica.call(this, r, ...a);
+  } finally { setTimeout(() => enviandoRR.delete(k), 2000); }
+};
+</script>
 </body>
 </html>
 
