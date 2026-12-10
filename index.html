@@ -450,7 +450,18 @@ const ICON = {
 };
 const ic = (n, s = '') => `<svg class="i" viewBox="0 0 24 24" ${s}>${ICON[n] || ''}</svg>`;
 
-let fichaTab = 'c', etiquetas = [];
+let fichaTab = 'c', etiquetas = [], ETIQ_TODAS = [];
+// Cobranza trabaja solo con sus etiquetas
+let ETIQ_COB = ['COBRANZA', 'REPROGRAMADO', 'Seguimiento', 'POR RETORNAR', 'ENTREGADO', 'PENDIENTE DE ENTREGA', 'PAGO REGISTRADO'];
+// Rol y usuario de la pantalla: el propio, o el de la persona elegida en «Ver como»
+const quienVista = () => (typeof VER_COMO !== 'undefined' && VER_COMO) ? VER_COMO : yo;
+const rolVista = () => quienVista()?.rol;
+function filtrarEtiquetas() {
+  const q = quienVista();
+  if (rolVista() === 'cobranza') { etiquetas = ETIQ_TODAS.filter((t) => ETIQ_COB.includes(t.nombre)).sort((a, b) => ETIQ_COB.indexOf(a.nombre) - ETIQ_COB.indexOf(b.nombre)); return; }
+  const jefa = q === yo ? esJefa() : ['admin', 'supervisora'].includes(q.rol);
+  etiquetas = ETIQ_TODAS.filter((t) => jefa || (!t.solo_supervisora && (!t.asesora_id || t.asesora_id === q.id)));
+}
 let yo = null, equipo = [], convs = [], sel = null, rapidas = [], canal = null, productos = [];
 let carpeta = 'todo', tabModo = 'todos', vistaActual = 'chats';
 const esJefa = () => yo && (yo.rol === 'admin' || yo.rol === 'supervisora');
@@ -680,9 +691,9 @@ async function entrar() {
   $('#yo-nombre').textContent = p.nombre; $('#yo-rol').textContent = CONFIG.roles[p.rol]; $('#yo-av').textContent = iniciales(p.nombre);
   const [{ data: eq }, { data: pr }] = await Promise.all([sb.from('perfiles').select('id,nombre,usuario,rol,activo,erp_perfil_id'), sb.from('productos').select('id,nombre,precio,imagen_url,vende_ia,activo').order('nombre')]);
   equipo = eq || []; productos = pr || [];
-  const [{ data: pm }, { data: et }] = await Promise.all([sb.rpc('leer_permisos'), sb.from('etiquetas').select('*').order('orden').order('nombre')]); permisos = pm || {}; etiquetas = (et || []).filter((t) => esJefa() || (!t.solo_supervisora && (!t.asesora_id || t.asesora_id === yo.id)));
-  // Cobranza trabaja solo con sus etiquetas (COBRANZA, REPROGRAMADO, Seguimiento, POR RETORNAR, ENTREGADO, PENDIENTE DE ENTREGA, PAGO REGISTRADO)
-  if (yo?.rol === 'cobranza') { let ok = ['COBRANZA', 'REPROGRAMADO', 'Seguimiento', 'POR RETORNAR', 'ENTREGADO', 'PENDIENTE DE ENTREGA', 'PAGO REGISTRADO']; try { const { data: aj } = await sb.from('ajustes').select('valor').eq('clave', 'etiquetas_cobranza').maybeSingle(); if (aj?.valor) ok = JSON.parse(aj.valor); } catch (e) { /* */ } etiquetas = etiquetas.filter((t) => ok.includes(t.nombre)).sort((a, b) => ok.indexOf(a.nombre) - ok.indexOf(b.nombre)); }
+  const [{ data: pm }, { data: et }] = await Promise.all([sb.rpc('leer_permisos'), sb.from('etiquetas').select('*').order('orden').order('nombre')]); permisos = pm || {}; ETIQ_TODAS = et || [];
+  try { const { data: aj } = await sb.from('ajustes').select('valor').eq('clave', 'etiquetas_cobranza').maybeSingle(); if (aj?.valor) ETIQ_COB = JSON.parse(aj.valor); } catch (e) { /* */ }
+  filtrarEtiquetas();
   if (leerLocal('crm_ficha') === 'no' || innerWidth < 1250) $('#ficha').classList.add('cerrada');
   window.__paso = 'rapidas'; await Promise.all([cargarRapidas(), cargarPaginasMeta()]);
   window.__paso = 'meta'; revisarRegresoMeta();
@@ -728,7 +739,7 @@ const recargar = debounce(async () => { await cargarConvs(); if (vistaActual ===
 // Cobranza ve solo las respuestas que usa (agencia, recojo, clave, pagos, envío) y las suyas propias
 const RR_COBRANZA = /agencia|recoj|recog|clave|pago|medio|yape|plin|bcp|transfer|shalom|olva|saldo|gu[ií]a|seguimiento|ubicaci|horario|dni|confianza|devoluci|retorno|destino|tr[aá]nsito|env[ií]o|cobr/i;
 async function cargarRapidas() { const { data } = await sb.from('respuestas_rapidas').select('*').order('orden').order('atajo'); rapidas = data || [];
-  if (yo?.rol === 'cobranza') rapidas = rapidas.filter((r) => r.propietario === yo.id || RR_COBRANZA.test(`${r.nombre || ''} ${r.atajo || ''}`)); }
+  if (rolVista() === 'cobranza') { const id = quienVista().id; rapidas = rapidas.filter((r) => r.propietario === id || RR_COBRANZA.test(`${r.nombre || ''} ${r.atajo || ''}`)); } }
 </script>
 <script>
 /* ======================= CHATS ======================= */
@@ -3337,7 +3348,7 @@ async function cargarPlantillas(forzar) {
   await datosTpl(true);
   PLANTILLAS_TODAS = (r.plantillas || []).map((t) => ({ ...t, uso: usoDe(t) }));
   // Cobranza ve SIEMPRE sus plantillas (agencia, tránsito, destino, guía, pagos…) aunque estén ocultas para ventas, menos las rechazadas por Meta
-  PLANTILLAS = (yo?.rol === 'cobranza' ? PLANTILLAS_TODAS.filter((t) => TPL_COBRANZA.test(t.nombre) && t.estado !== 'REJECTED') : PLANTILLAS_TODAS.filter((t) => !TPL_OCULTAS.includes(t.nombre))).sort((a, b) => b.uso - a.uso);
+  PLANTILLAS = (rolVista() === 'cobranza' ? PLANTILLAS_TODAS.filter((t) => TPL_COBRANZA.test(t.nombre) && t.estado !== 'REJECTED') : PLANTILLAS_TODAS.filter((t) => !TPL_OCULTAS.includes(t.nombre))).sort((a, b) => b.uso - a.uso);
   return PLANTILLAS;
 }
 const ESTADO_TPL = { APPROVED: ['✅ Aprobada', 'var(--ok)'], PENDING: ['⏳ En revisión', 'var(--am)'], REJECTED: ['❌ Rechazada', 'var(--rd)'], PAUSED: ['⏸ Pausada', 'var(--am)'], DISABLED: ['⛔ Desactivada', 'var(--rd)'] };
@@ -3610,7 +3621,7 @@ pintarEmbudo = function (...a) {
 let VER_COMO = null;
 {
   const _vb = visiblesBase, _cpv = cargarPostventa, _cnl = contarNoLeidos;
-  visiblesBase = function () { return VER_COMO ? convs.filter((c) => !c.asignada_a || c.asignada_a === VER_COMO.id) : _vb(); };
+  visiblesBase = function () { return VER_COMO ? convs.filter((c) => c.asignada_a === VER_COMO.id || (VER_COMO.rol === 'cobranza' ? COBRO_IDS.has(c.id) : !c.asignada_a)) : _vb(); };
   visibles = function () {
     const b = visiblesBase(), oculta = VER_COMO ? VER_COMO.rol === 'asesora' : ocultaPostventa();
     if (!oculta || carpeta === 'postventa' || !POSTVENTA.size) return b;
@@ -3627,11 +3638,13 @@ let VER_COMO = null;
     if (k.id === 'mios') k.f = (c) => c.asignada_a === quien().id;
     if (k.id === 'redes_mios') k.f = (c) => ['messenger', 'instagram'].includes(c.canal) && c.asignada_a === quien().id;
     if (k.id === 'postventa') k.solo = () => ocultaPostventa() || (VER_COMO && VER_COMO.rol === 'asesora');
-    if (k.id === 'cobro' || k.id === 'cobro_eq') { const s0 = k.solo; k.solo = () => !VER_COMO && (!s0 || s0()); }
+    if (k.id === 'cobro') { const s0 = k.solo; k.solo = () => !VER_COMO && (!s0 || s0()); }
+    if (k.id === 'cobro_eq') { const s0 = k.solo; k.solo = () => (VER_COMO ? VER_COMO.rol === 'cobranza' : (!s0 || s0())); }
   }
   async function verComo(id) {
     VER_COMO = id ? (equipo.find((e) => e.id === id) || null) : null;
-    _pvAt = 0; carpeta = 'todo';
+    _pvAt = 0; carpeta = VER_COMO?.rol === 'cobranza' ? 'cobro_eq' : 'todo';
+    try { filtrarEtiquetas(); await cargarRapidas(); if (typeof cargarPlantillas === 'function') await cargarPlantillas(true); } catch (e) { /* */ }
     $('#vercomo-banda')?.remove();
     if (VER_COMO) document.body.insertAdjacentHTML('afterbegin', `<div id="vercomo-banda" style="position:fixed;top:0;left:50%;transform:translateX(-50%);z-index:9998;background:#7C3AED;color:#fff;padding:6px 14px;border-radius:0 0 12px 12px;font-size:13px;font-weight:700;box-shadow:0 4px 14px #0003;display:flex;gap:10px;align-items:center">👁 Estás viendo el CRM como <u>${esc(VER_COMO.nombre)}</u> · solo para revisar <button type="button" id="vercomo-salir" style="background:#fff;color:#7C3AED;border:0;border-radius:8px;padding:3px 10px;font-weight:800;cursor:pointer">Salir</button></div>`);
     const b = $('#vercomo-salir'); if (b) b.onclick = () => { $('#vercomo').value = ''; verComo(''); };
@@ -3643,8 +3656,8 @@ let VER_COMO = null;
     if (!yo || !esJefa() || !equipo?.length) return false;
     if ($('#vercomo')) return true;
     const ancla = $('#yo-av')?.closest('.fila'); if (!ancla) return false;
-    const ases = equipo.filter((e) => e.activo && ['asesora', 'rescatista'].includes(e.rol)).sort((a, b) => a.nombre.localeCompare(b.nombre));
-    ancla.insertAdjacentHTML('beforebegin', `<select id="vercomo" title="Ver la pantalla de chats como la ve cada asesora" style="margin-right:8px;border:1px solid #7C3AED;color:#7C3AED;font-weight:700;border-radius:8px;padding:4px 8px;background:transparent;max-width:210px"><option value="">👁 Ver como asesora…</option>${ases.map((e) => `<option value="${e.id}">${esc(e.nombre)}</option>`).join('')}</select>`);
+    const ases = equipo.filter((e) => e.activo && ['asesora', 'rescatista', 'cobranza', 'despacho'].includes(e.rol)).sort((a, b) => a.nombre.localeCompare(b.nombre));
+    ancla.insertAdjacentHTML('beforebegin', `<select id="vercomo" title="Ver la pantalla de chats como la ve cada asesora" style="margin-right:8px;border:1px solid #7C3AED;color:#7C3AED;font-weight:700;border-radius:8px;padding:4px 8px;background:transparent;max-width:210px"><option value="">👁 Ver como asesora…</option>${ases.map((e) => `<option value="${e.id}">${esc(e.nombre)}${e.rol === 'cobranza' ? ' · cobranza' : e.rol === 'despacho' ? ' · logística' : ''}</option>`).join('')}</select>`);
     $('#vercomo').onchange = (e) => verComo(e.target.value);
     return true;
   };
