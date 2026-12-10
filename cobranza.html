@@ -298,12 +298,32 @@ async function iniciar() {
   await cargar();
   enfocar(punto);
   canal = sb.channel('cobranza').on('postgres_changes', { event: '*', schema: 'public', table: 'cobranza_casos' }, () => { clearTimeout(cargar.t); cargar.t = setTimeout(cargar, 800); }).subscribe();
-  setInterval(cargar, 5 * 60 * 1000);
 }
 const esJefe = () => yo && (yo.rol === 'admin' || yo.rol === 'supervisora');
 
 let _guiasAt = 0;
-async function cargar() {
+// Un solo refresco a la vez: si llega otro pedido mientras corre, se hace UNA vuelta más al terminar.
+// Si una consulta falla, se conserva el último dato correcto y se avisa que está desactualizado.
+let _cargando = null, _otraVez = false, _okAt = 0;
+function cargar() {
+  if (_cargando) { _otraVez = true; return _cargando; }
+  _cargando = (async () => {
+    try {
+      do { _otraVez = false; await cargarUnaVez(); _okAt = Date.now(); avisoDesactualizado(null); }
+      while (_otraVez);
+    } catch (e) { avisoDesactualizado(e); }
+    finally { _cargando = null; }
+  })();
+  return _cargando;
+}
+function avisoDesactualizado(e) {
+  let el = $('#aviso-desact');
+  if (!e) { el?.remove(); return; }
+  if (!el) { document.body.insertAdjacentHTML('afterbegin', '<div id="aviso-desact" style="position:sticky;top:0;z-index:50;background:#FEF3F2;color:#B42318;border-bottom:1px solid #FDA29B;padding:8px 12px;font-size:13px;font-weight:600;text-align:center"></div>'); el = $('#aviso-desact'); }
+  const h = _okAt ? new Date(_okAt).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Lima' }) : '—';
+  el.innerHTML = `⚠️ No se pudo actualizar (${esc(e.message || 'error de conexión')}). Estás viendo los datos de las ${h}. <button class="btn" style="padding:2px 10px;margin-left:6px" onclick="cargar()">Reintentar</button>`;
+}
+async function cargarUnaVez() {
   if (Date.now() - _guiasAt > 3 * 60e3) { _guiasAt = Date.now(); try { await cargarGuias(); } catch (e) {} }
   const [c, a, d, l, sg] = await Promise.all([
     sb.from('cobranza_prioridad').select('*').neq('nivel', 'cerrado').order('nivel_orden').order('puntaje', { ascending: false }).limit(1000),
@@ -312,12 +332,15 @@ async function cargar() {
     sb.from('cobranza_llamadas_hoy').select('*'),
     sb.rpc('cobranza_seguimiento_hoy'),
   ]);
-  llam = Object.fromEntries((l.data || []).map((x) => [x.caso_id, x])); seg = sg.data || [];
+  const falla = c.error || a.error; // bandeja y avance son obligatorios: si fallan, no se pisa lo que ya se ve
+  if (falla) throw new Error(falla.message || 'HTTP ' + (falla.code || ''));
+  llam = l.error ? llam : Object.fromEntries((l.data || []).map((x) => [x.caso_id, x])); seg = sg.error ? seg : (sg.data || []);
   await cargarExtras((c.data || []).map((x) => x.id));
   const desde = hoyLima() + 'T05:00:00Z';
-  const { data: cerr } = await sb.from('cobranza_prioridad').select('*').eq('nivel', 'cerrado').or(`cobrado_at.gte.${desde},entregado_at.gte.${desde}`).limit(300);
+  const { data: cerr, error: eCerr } = await sb.from('cobranza_prioridad').select('*').eq('nivel', 'cerrado').or(`cobrado_at.gte.${desde},entregado_at.gte.${desde}`).limit(300);
   const vistos = new Set();
-  casos = [...(c.data || []), ...(cerr || [])].filter((x) => !vistos.has(x.id) && vistos.add(x.id)); avance = a.data || []; duelo = d.data || [];
+  if (eCerr) throw new Error(eCerr.message);
+  casos = [...(c.data || []), ...(cerr || [])].filter((x) => !vistos.has(x.id) && vistos.add(x.id)); avance = a.data || []; duelo = d.error ? duelo : (d.data || []);
   marca = {};
   pintar();
   if ($('#q').value.trim()) buscar();
@@ -594,7 +617,8 @@ document.head.insertAdjacentHTML('beforeend', `<style>
 #alertas-cob .al.nueva{font-weight:800;background:#fff;border-left:4px solid #D92D20}
 .btn.b-pago{background:#EEF4FF;color:#3538CD;border-color:#C7D7FE}
 </style>`);
-setInterval(async () => { try { await cargar(); } catch (e) {} }, 60 * 1000);
+setInterval(() => { if (!document.hidden) cargar(); }, 60 * 1000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - _okAt > 60e3) cargar(); });
 
 const DIAS_C = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
 // Fecha en que el cliente prometió recoger: "HOY (mié 9/12)", "mañana jue 10/12", "el vie 11/12", "lun 7/12 · VENCIDO hace 2 días"
@@ -765,7 +789,11 @@ function verMensajes(id) {
 async function irAlChat(id, b) {
   b.disabled = true; b.textContent = 'Abriendo…';
   const { data, error } = await sb.rpc('cobranza_conversacion', { p_caso: id });
-  if (error) { toast(error.message); b.disabled = false; b.textContent = '🗨️ Ver conversación'; return; }
+  if (error) {
+    const msg = { caso_inexistente: 'No encontré ese cliente de cobranza (puede haberse cerrado). Actualiza la lista.', acceso_denegado: 'Este cliente no es de tu cartera.', celular_invalido: 'Este cliente no tiene un celular válido: corrígelo en Unbox System.' }[error.message]
+      || (error.details || ('No se pudo abrir el chat: ' + error.message));
+    toast(msg); b.disabled = false; b.textContent = '🗨️ Ver conversación'; return;
+  }
   guardarPunto(id);
   location.href = `./?chat=${data}&desde=cobranza`;
 }

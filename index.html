@@ -869,10 +869,16 @@ function pintarLista() {
 }
 $('#chats').addEventListener('click', (e) => { const b = e.target.closest('.it'); if (b) abrir(b.dataset.id); });
 
+// Estado por conversación: cada apertura lleva un número; las respuestas de un chat anterior se descartan.
+let chatSeq = 0, oldestMid = null;
+const BORRADORES = {}, PAG_MSG = 100;
 async function abrir(id) {
+  if (sel && $('#txt')) BORRADORES[sel.id] = $('#txt').value;
+  const tok = ++chatSeq; clearInterval(ecomTimer);
   sel = convs.find((c) => c.id === id);
   if (!sel) { // chat que no está en la lista (ej. cliente de cobranza de la compañera): se trae y se abre igual
     const { data } = await sb.from('conversaciones').select('*, contactos(id,nombre,telefono,dni,riesgo,notas,created_at), conversacion_etiquetas(etiqueta_id)').eq('id', id).maybeSingle();
+    if (tok !== chatSeq) return;
     if (!data) { toast('No se pudo abrir este chat'); return; }
     convs.unshift(data); sel = data;
   }
@@ -892,8 +898,13 @@ async function abrir(id) {
       </div><button class="btn pri" id="enviar">${ic('enviar')}Enviar</button></div>
     </div>`;
   pintarCabecera(); pintarBanner(); pintarSugerencia();
-  const { data } = await sb.from('mensajes').select('*').eq('conversacion_id', id).order('created_at').limit(600);
-  $('#msgs').innerHTML = ''; ultimoDia = null; (data || []).forEach((m) => pintarMensaje(m, false)); bajar();
+  $('#txt').value = BORRADORES[id] || '';
+  $('#txt').addEventListener('input', () => { BORRADORES[id] = $('#txt').value; });
+  // Primero los mensajes más recientes; los anteriores se cargan por páginas hacia atrás
+  const { data, error: eM } = await sb.from('mensajes').select('*').eq('conversacion_id', id).order('id', { ascending: false }).limit(PAG_MSG);
+  if (tok !== chatSeq || !sel || sel.id !== id) return; // el usuario ya abrió otro chat: esta respuesta llegó tarde
+  if (eM) { $('#msgs').innerHTML = `<div class="err">No se pudieron cargar los mensajes: ${esc(eM.message)}</div>`; }
+  else { const l = (data || []).slice().reverse(); oldestMid = l[0]?.id ?? null; $('#msgs').innerHTML = ''; ultimoDia = null; if ((data || []).length === PAG_MSG) botonAnteriores(); l.forEach((m) => pintarMensaje(m, false)); bajar(); }
   if (teniaNL) sb.rpc('marcar_leido', { p_conv: id });
   $('#enviar').onclick = enviar;
   $('#txt').onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if ($('#pop')) { const b = $('#pop button[data-id]'); if (b) b.click(); return; } enviar(); } if (e.key === 'Escape') cerrarPop(); };
@@ -911,7 +922,50 @@ async function abrir(id) {
   $('#msgs').addEventListener('drop', (e) => { e.preventDefault(); const f = e.dataTransfer?.files?.[0]; if (f) prepararArchivo(f); });
   pintarFicha();
 }
+// Etiquetas: una sola vía (RPC poner_etiqueta, idempotente). La pantalla se actualiza solo con la lista confirmada por la base.
+async function ponerEtiqueta(c, etId, poner) {
+  const { data, error } = await sb.rpc('poner_etiqueta', { p_conv: c.id, p_etiqueta: etId, p_poner: !!poner });
+  if (error) { toast('No se guardó la etiqueta: ' + error.message); return false; }
+  c.conversacion_etiquetas = (data || []).map((x) => ({ etiqueta_id: x }));
+  if (sel && sel.id === c.id) pintarCabecera(); pintarLista(); return true;
+}
+// Reintento del envío a Unbox System (no duplica: la base solo reenvía si aún no tiene N.º de Unbox System)
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-reerp]'); if (!b) return; b.disabled = true; b.textContent = 'Reenviando…';
+  const { data, error } = await sb.rpc('reintentar_envio_erp', { p_pedido: b.dataset.reerp });
+  if (error) { b.disabled = false; b.textContent = '↻ Reintentar envío'; return toast('No se pudo reenviar: ' + error.message); }
+  toast(data === 'ya_esta' ? '✓ Ya está en Unbox System' : '↻ Reenviado a Unbox System'); setTimeout(pintarFicha, 5000);
+});
+// Comprobantes privados: se abren con un enlace temporal (1 h) firmado para quien tiene permiso
+document.addEventListener('click', async (e) => {
+  const a = e.target.closest('[data-comp-ruta]'); if (!a) return; e.preventDefault();
+  const w = window.open('', '_blank');
+  const { data, error } = await sb.storage.from('comprobantes').createSignedUrl(a.dataset.compRuta, 3600);
+  if (error || !data?.signedUrl) { w?.close(); return toast('No tienes permiso para ver este comprobante'); }
+  if (w) w.location = data.signedUrl; else location.href = data.signedUrl;
+});
 function bajar() { const m = $('#msgs'); if (m) m.scrollTop = m.scrollHeight; }
+function botonAnteriores() {
+  const box = $('#msgs'); if (!box || box.querySelector('#ant-msgs')) return;
+  box.insertAdjacentHTML('afterbegin', '<div style="text-align:center;margin:6px 0"><button class="btn sm" id="ant-msgs">⬆ Cargar mensajes anteriores</button></div>');
+  $('#ant-msgs').onclick = cargarAnteriores;
+}
+async function cargarAnteriores() {
+  if (!sel || oldestMid == null) return;
+  const id = sel.id, tok = chatSeq, b = $('#ant-msgs'); if (b) { b.disabled = true; b.textContent = 'Cargando…'; }
+  const { data, error } = await sb.from('mensajes').select('*').eq('conversacion_id', id).lt('id', oldestMid).order('id', { ascending: false }).limit(PAG_MSG);
+  if (tok !== chatSeq || !sel || sel.id !== id) return;
+  const box = $('#msgs'); if (!box) return;
+  if (error) { if (b) { b.disabled = false; b.textContent = '⬆ Reintentar'; } return toast(error.message); }
+  const alto = box.scrollHeight, top = box.scrollTop;
+  const actuales = [...box.childNodes].filter((n) => !(n.querySelector && n.querySelector('#ant-msgs')));
+  box.innerHTML = ''; ultimoDia = null;
+  const l = (data || []).slice().reverse(); if (l.length) oldestMid = l[0].id;
+  if ((data || []).length === PAG_MSG) botonAnteriores();
+  l.forEach((m) => pintarMensaje(m, false));
+  actuales.forEach((n) => box.appendChild(n));
+  box.scrollTop = box.scrollHeight - alto + top;
+}
 function pintarCabecera() {
   if (!sel || !$('#chat-head')) return;
   const c = sel, a = equipo.find((e) => e.id === c.asignada_a);
@@ -927,7 +981,7 @@ function pintarCabecera() {
     <label class="fila" style="flex-direction:row;gap:8px;font-size:13px;color:var(--tx);font-weight:600" title="Prende para que el bot responda solo">${ic('bot')}Bot <span class="sw"><input type="checkbox" id="bot-on" ${bot ? 'checked' : ''}><span></span></span></label>
     <button class="btn ico" id="ver-ficha" title="Mostrar u ocultar el panel del cliente">${ic('ficha')}</button>
     <div class="fila" style="width:100%;gap:5px">${tagsDe(c).map((t) => `<span class="chip" style="color:#fff;background:${esc(t.color)};border-color:${esc(t.color)};cursor:pointer" data-quitar-tag="${t.id}" title="Quitar etiqueta">${esc(t.nombre)} ✕</span>`).join('')}<button class="chip" id="add-tag" style="cursor:pointer">+ Etiqueta</button></div>`;
-  $$('[data-quitar-tag]').forEach((b) => b.onclick = async () => { await sb.from('conversacion_etiquetas').delete().eq('conversacion_id', c.id).eq('etiqueta_id', b.dataset.quitarTag); c.conversacion_etiquetas = (c.conversacion_etiquetas || []).filter((x) => x.etiqueta_id !== b.dataset.quitarTag); pintarCabecera(); pintarLista(); });
+  $$('[data-quitar-tag]').forEach((b) => b.onclick = async () => { if (!(await ponerEtiqueta(c, b.dataset.quitarTag, false))) return; pintarCabecera(); pintarLista(); });
   $('#add-tag').onclick = () => elegirEtiqueta(c);
   $('#bot-on').onchange = (e) => actualizarConv({ modo_ia: e.target.checked ? 'piloto' : 'copiloto' });
   if ($('#asig')) $('#asig').onchange = (e) => actualizarConv({ asignada_a: e.target.value || null });
@@ -1037,19 +1091,23 @@ function actualizarMensaje(m) {
 }
 async function enviar(extra) {
   const t = $('#txt').value.trim(); if ((!t && !extra) || !sel) return;
+  const conv = sel, convId = sel.id, tok = chatSeq, nota = $('#interna').checked && !extra; // todo el envío queda atado al chat que lo inició
   const btn = $('#enviar'); btn.disabled = true;
+  const sigue = () => tok === chatSeq && sel && sel.id === convId;
   try {
-    if ($('#interna').checked && !extra) {
-      const { data: nota, error } = await sb.from('mensajes').insert({ conversacion_id: sel.id, direccion: 'interno', autor_tipo: 'asesora', autor_id: yo.id, texto: t }).select().single();
+    if (nota) {
+      const { data: n, error } = await sb.from('mensajes').insert({ conversacion_id: convId, direccion: 'interno', autor_tipo: 'asesora', autor_id: yo.id, texto: t }).select().single();
       if (error) throw new Error('No se guardó la nota: ' + error.message);
-      if (nota) pintarMensaje(nota, true); bajar(); toast('📝 Nota interna guardada (el cliente no la ve)');
+      if (n && sigue()) { pintarMensaje(n, true); bajar(); }
+      toast('📝 Nota interna guardada (el cliente no la ve)');
     } else {
-      await llamar('whatsapp-enviar', { conversacion_id: sel.id, texto: t, ...(extra || {}) });
-      sel.ultima_actividad = new Date().toISOString(); sel.modo_ia = 'copiloto'; pintarLista(); pintarCabecera?.();
+      await llamar('whatsapp-enviar', { conversacion_id: convId, texto: t, ...(extra || {}) });
+      conv.ultima_actividad = new Date().toISOString(); conv.modo_ia = 'copiloto'; pintarLista(); if (sigue()) pintarCabecera?.();
     }
-    $('#txt').value = ''; cerrarPop();
+    if ((BORRADORES[convId] || '').trim() === t) delete BORRADORES[convId];
+    if (sigue()) { $('#txt').value = ''; cerrarPop(); }
   } catch (e) { toast(e.message); }
-  btn.disabled = false;
+  if (sigue() && $('#enviar')) $('#enviar').disabled = false;
 }
 const EMOJIS = '😊 😁 😂 🤣 😍 🥰 😘 😉 😎 🤗 🤩 🙏 👍 👌 👏 🙌 💪 👋 🤝 ✌️ ❤️ 💚 💙 💛 🧡 💜 🔥 ✨ 🎉 🎁 ✅ ☑️ ❌ ⚠️ ❗ ❓ 💯 ⭐ 🌟 📦 🚚 🛵 🏪 🏠 📍 🗺️ 📞 📲 💬 📝 📸 🧾 💰 💵 💳 🏦 ⏰ 📅 ⏳ 🕐 👉 👇 ☝️ 😢 😔 😅 🤔 😮 🥳 😴 🌿 🍃 💊 🩺 🫶 💐 🙋‍♀️ 🙋‍♂️ 👩 👨'.split(' ');
 function abrirEmojis() {
@@ -1219,8 +1277,7 @@ function elegirEtiqueta(c) {
     <div class="fila" style="justify-content:flex-end"><button class="btn pri" data-cerrar>Listo</button></div>`);
   $$('[data-tag]', m).forEach((b) => b.onclick = async () => {
     const id = b.dataset.tag, tiene = (c.conversacion_etiquetas || []).some((x) => x.etiqueta_id === id);
-    if (tiene) { await sb.from('conversacion_etiquetas').delete().eq('conversacion_id', c.id).eq('etiqueta_id', id); c.conversacion_etiquetas = c.conversacion_etiquetas.filter((x) => x.etiqueta_id !== id); }
-    else { await sb.from('conversacion_etiquetas').insert({ conversacion_id: c.id, etiqueta_id: id }); c.conversacion_etiquetas = [...(c.conversacion_etiquetas || []), { etiqueta_id: id }]; }
+    if (!(await ponerEtiqueta(c, id, !tiene))) return;
     cerrarModal(); pintarCabecera(); pintarLista(); elegirEtiqueta(c);
   });
   $('#nt-ok', m).onclick = async () => { const n = $('#nt-n').value.trim(); if (!n) return; const { data, error } = await sb.from('etiquetas').insert({ nombre: n, color: $('#nt-c').value }).select().single(); if (error) return toast(error.message); etiquetas.push(data); cerrarModal(); elegirEtiqueta(c); };
@@ -1261,8 +1318,8 @@ async function pintarFicha() {
         <div class="entre"><b>${esc(p.numero || 'Pedido')}${p.origen === 'shopify' ? ' <span class="chip">Web</span>' : ''}</b><b style="color:var(--ok)">${din(p.total)}</b></div>
         <div class="muted" style="font-size:12px">${esc((p.productos || []).map((x) => `${x.cantidad}× ${x.nombre}`).join(', '))}</div>
         <div class="muted" style="font-size:12px">${esc([p.departamento, p.provincia, p.distrito].filter(Boolean).join(' › '))}${p.direccion ? ' · ' + esc(p.direccion) : ''}${p.courier ? ' · ' + esc(p.courier) : ''}</div>
-        ${p.erp_sync_error ? `<div style="color:var(--rd);font-size:12px">⚠ No pasó a Unbox System: ${esc(p.erp_sync_error)}</div>` : p.erp_pedido_id ? '<div style="color:var(--ok);font-size:12px">✓ En Unbox System</div>' : ''}
-        ${pp.map((x) => `<div class="entre" style="font-size:12px;background:var(--p3);border-radius:8px;padding:6px 8px"><span>Pago ${din(x.monto)} · ${esc(x.metodo || '')}${x.operacion ? ' · op. ' + esc(x.operacion) : ''}${x.verificacion === 'ok' ? ' <b style="color:var(--ok)" title="Nombre, monto, fecha y operación correctos">· ✅ IA verificó</b>' : x.verificacion === 'revisar' ? ` <b style="color:var(--rd)" title="${esc(x.motivo || '')}">· ⚠️ Revisar</b>` : ''}${x.comprobante_url ? ` · <a href="${esc(x.comprobante_url)}" target="_blank">ver comprobante</a>` : ''}${x.motivo ? `<div style="color:var(--rd);font-size:11.5px">${esc(x.motivo)}</div>` : ''}</span>${x.validado ? '<span class="chip" style="color:var(--ok)">Validado</span>' : esJefa() ? `<button class="btn sm ok" data-validar="${x.id}">Validar</button>` : '<span class="chip">Por validar</span>'}</div>`).join('')}
+        ${p.erp_sync_error ? `<div style="color:var(--rd);font-size:12px">⚠ No pasó a Unbox System: ${esc(p.erp_sync_error)} <button class="btn sm" data-reerp="${p.id}">↻ Reintentar envío</button></div>` : p.erp_pedido_id ? '<div style="color:var(--ok);font-size:12px">✓ En Unbox System</div>' : ''}
+        ${pp.map((x) => `<div class="entre" style="font-size:12px;background:var(--p3);border-radius:8px;padding:6px 8px"><span>Pago ${din(x.monto)} · ${esc(x.metodo || '')}${x.operacion ? ' · op. ' + esc(x.operacion) : ''}${x.verificacion === 'ok' ? ' <b style="color:var(--ok)" title="Nombre, monto, fecha y operación correctos">· ✅ IA verificó</b>' : x.verificacion === 'revisar' ? ` <b style="color:var(--rd)" title="${esc(x.motivo || '')}">· ⚠️ Revisar</b>` : ''}${x.comprobante_ruta ? ` · <a href="#" data-comp-ruta="${esc(x.comprobante_ruta)}">ver comprobante</a>` : x.comprobante_url ? ` · <a href="${esc(x.comprobante_url)}" target="_blank">ver comprobante</a>` : ''}${x.motivo ? `<div style="color:var(--rd);font-size:11.5px">${esc(x.motivo)}</div>` : ''}</span>${x.validado ? '<span class="chip" style="color:var(--ok)">Validado</span>' : esJefa() ? `<button class="btn sm ok" data-validar="${x.id}">Validar</button>` : '<span class="chip">Por validar</span>'}</div>`).join('')}
         <div class="fila"><select data-ped="${p.id}" style="flex:1">${Object.entries(CONFIG.estadosPedido).map(([kk, v]) => `<option value="${kk}" ${kk === p.estado ? 'selected' : ''}>${v}</option>`).join('')}</select><button class="btn sm" data-editp="${p.id}">✏️ Completar / confirmar</button><button class="btn sm" data-pago="${p.id}">+ Pago</button></div></div>`;
       }).join('') : '<div class="muted" style="font-size:13px">Sin pedidos todavía.</div>'}
     </div>`;
@@ -1314,7 +1371,8 @@ async function modalPedido(ped = null) {
   const { data: imgs } = await sb.from('mensajes').select('id, media_url, created_at').eq('conversacion_id', sel.id).eq('direccion', 'entrante').eq('tipo', 'imagen').not('media_url', 'is', null).order('id', { ascending: false }).limit(6);
   const { data: pagosPrev } = P.id ? await sb.from('pagos').select('*').eq('pedido_id', P.id).order('created_at', { ascending: false }).limit(1) : { data: [] };
   const pg0 = (pagosPrev || [])[0] || {};
-  const st = { agencia: P.agencia_id ? { id: P.agencia_id, nombre: P.agencia_nombre, direccion: P.agencia_direccion } : null, comp: pg0.comprobante_url || null };
+  const claveGuardado = crypto.randomUUID(), convPedido = sel.id; let guardando = false; // misma clave para todos los reintentos de este formulario
+  const st = { agencia: P.agencia_id ? { id: P.agencia_id, nombre: P.agencia_nombre, direccion: P.agencia_direccion } : null, comp: pg0.comprobante_url || null, compRuta: pg0.comprobante_ruta || null };
   const c = abrirModal(`<div class="entre"><h3>${P.id ? 'Editar pedido ' + v(P.numero) : 'Nuevo pedido'}</h3><button class="btn ico sm" data-cerrar>✕</button></div>
     <div class="np-sec">1 · Producto</div>
     <label>Producto<select id="np-prod">${productos.filter((x) => x.activo).map((x) => `<option value="${v(x.nombre)}" data-precio="${x.precio}" ${x.nombre === prod0.nombre ? 'selected' : ''}>${v(x.nombre)} · ${din(x.precio)}</option>`).join('')}</select></label>
@@ -1359,10 +1417,12 @@ async function modalPedido(ped = null) {
   $('#np-fotos').onclick = (e) => { const im = e.target.closest('[data-foto]'); if (!im) return; st.comp = im.dataset.foto; $$('#np-fotos img').forEach((x) => x.classList.toggle('on', x === im)); };
   $('#np-file').onchange = async (e) => {
     const f = e.target.files?.[0]; if (!f) return; $('#np-err').textContent = 'Subiendo comprobante…';
-    const ruta = `comprobantes/${new Date().toISOString().slice(0, 10)}/${crypto.randomUUID()}.${(f.name.split('.').pop() || 'jpg').toLowerCase()}`;
-    const { error } = await sb.storage.from('media').upload(ruta, f, { contentType: f.type || 'image/jpeg' });
+    // Comprobante a almacenamiento PRIVADO (bucket «comprobantes», carpeta del chat); se ve con un enlace temporal
+    const ruta = `${convPedido}/${new Date().toISOString().slice(0, 10)}-${crypto.randomUUID()}.${(f.name.split('.').pop() || 'jpg').toLowerCase()}`;
+    const { error } = await sb.storage.from('comprobantes').upload(ruta, f, { contentType: f.type || 'image/jpeg' });
     if (error) { $('#np-err').textContent = 'No se pudo subir: ' + error.message; return; }
-    st.comp = sb.storage.from('media').getPublicUrl(ruta).data.publicUrl; $('#np-err').textContent = '';
+    const { data: firm } = await sb.storage.from('comprobantes').createSignedUrl(ruta, 3600);
+    st.compRuta = ruta; st.comp = firm?.signedUrl || ''; $('#np-err').textContent = '';
     $('#np-fotos').insertAdjacentHTML('afterbegin', `<img src="${v(st.comp)}" data-foto="${v(st.comp)}" class="on" alt="">`); $$('#np-fotos img').forEach((x) => x.classList.toggle('on', x.dataset.foto === st.comp));
   };
   pintarEnt(); if (ent === 'agencia' && !st.agencia) buscarAg();
@@ -1380,6 +1440,7 @@ async function modalPedido(ped = null) {
       if (ent === 'agencia' && !st.agencia) return err('Elige la agencia donde recoge');
       if (ent !== 'lima' && !(adm > 0 && (op || st.comp))) return err('Falta el adelanto: monto y el N.º de operación o la foto del comprobante');
     }
+    if (guardando) return;
     $('#np-err').textContent = 'Guardando…';
     const datos = {
       contacto_id: k.id, conversacion_id: sel.id, productos: [{ nombre: $('#np-prod').value, cantidad: Number($('#np-cant').value || 1), precio_total: total }], total,
@@ -1389,22 +1450,21 @@ async function modalPedido(ped = null) {
       recibe: val('#np-recibe') || null, celular: val('#np-cel') || null, departamento: val('#np-dep'), provincia: val('#np-prov') || null, distrito: val('#np-dist') || null,
       direccion: val('#np-dir') || (ent === 'agencia' ? st.agencia?.direccion : null) || null, referencia: val('#np-ref') || null,
     };
-    let pid = P.id;
-    if (pid) { const { error } = await sb.from('pedidos').update(datos).eq('id', pid); if (error) return err(error.message); }
-    else { const { data, error } = await sb.from('pedidos').insert({ ...datos, estado: ent === 'lima' ? 'pendiente' : 'por_adelantar', asesora_id: yo.id }).select('id').single(); if (error) return err(error.message); pid = data.id; }
-    if (dni || val('#np-recibe')) await sb.from('contactos').update({ ...(dni ? { dni } : {}), ...(k.nombre ? {} : { nombre: val('#np-recibe') }) }).eq('id', k.id);
-    // adelanto
-    if (ent !== 'lima' && adm > 0 && (op || st.comp)) {
-      const ya = pg0.id && (pg0.operacion || '') === op;
-      if (ya) await sb.from('pagos').update({ monto: adm, metodo: $('#np-admet').value, comprobante_url: st.comp, ...(confirmar ? { validado: true } : {}) }).eq('id', pg0.id);
-      else { const { error } = await sb.from('pagos').insert({ pedido_id: pid, conversacion_id: sel.id, monto: adm, metodo: $('#np-admet').value, operacion: op || null, comprobante_url: st.comp, registrado_por: yo.id, validado: !!confirmar, verificacion: 'asesora' });
-        if (error) return err(/operacion/.test(error.message) ? '⚠ Ese N.º de operación ya se usó en otro pedido: posible comprobante repetido' : error.message); }
+    // Una sola operación en la base (pedido + adelanto + estado del chat) con clave de idempotencia:
+    // doble clic, reintento o conexión caída devuelven el mismo pedido y el mismo adelanto.
+    if (guardando) return; guardando = true; $$('#np-guardar,#np-conf').forEach((b) => b.disabled = true);
+    const conPago = ent !== 'lima' && adm > 0 && (op || st.comp);
+    const { data: r, error: eG } = await sb.rpc('guardar_pedido_chat', {
+      p_clave: claveGuardado, p_conv: convPedido, p_pedido_id: P.id || null, p_datos: datos,
+      p_pago: conPago ? { monto: adm, metodo: $('#np-admet').value, operacion: op || null, comprobante_ruta: st.compRuta || null, comprobante_url: st.compRuta ? null : (st.comp || null) } : null,
+      p_confirmar: !!confirmar, p_dni: dni || null, p_recibe: val('#np-recibe') || null });
+    guardando = false; $$('#np-guardar,#np-conf').forEach((b) => b.disabled = false);
+    if (eG) {
+      if (/operacion_unica|pagos_operacion/.test(eG.message)) return err('⚠ Ese N.º de operación ya se usó en otro pedido: posible comprobante repetido');
+      if (/fetch|network|Failed/i.test(eG.message)) return err('Sin conexión: no se guardó. Vuelve a apretar el botón (no se duplicará).');
+      return err(eG.message);
     }
-    if (confirmar) {
-      const { error } = await sb.from('pedidos').update({ estado: 'confirmado', confirmado_at: new Date().toISOString(), asesora_id: yo.id, confirmado_por_tipo: 'asesora' }).eq('id', pid);
-      if (error) return err(error.message);
-      await sb.from('conversaciones').update({ estado: 'confirmado', etapa: 'venta', etapa_actualizada: new Date().toISOString(), monto_en_juego: total }).eq('id', sel.id);
-    } else await sb.from('conversaciones').update({ monto_en_juego: total, etapa: 'calificado' }).eq('id', sel.id);
+    const pid = r.pedido_id;
     cerrarModal(); toast(confirmar ? '✅ Confirmado: se está enviando a Unbox System' : 'Pedido guardado'); pintarFicha(); recargar();
     if (confirmar) setTimeout(pintarFicha, 6000);
     return true;
@@ -2885,8 +2945,9 @@ async function montarEcom() {
   // se actualiza solo mientras el bot va anotando
   clearInterval(ecomTimer);
   let ultimo = JSON.stringify(conv?.borrador || {});
-  ecomTimer = setInterval(async () => { if (!sel || sel.id !== c.id || !$('#ecom')) return clearInterval(ecomTimer); if ($('#ecom').contains(document.activeElement)) return;
-    const { data } = await sb.from('conversaciones').select('borrador').eq('id', c.id).single(); if (!sel || sel.id !== c.id) return clearInterval(ecomTimer); const s = JSON.stringify(data?.borrador || {}); if (s !== ultimo) { ultimo = s; montarEcom(); } }, 6000);
+  const tokE = chatSeq;
+  ecomTimer = setInterval(async () => { if (tokE !== chatSeq || !sel || sel.id !== c.id || !$('#ecom') || vistaActual !== 'chats') return clearInterval(ecomTimer); if (document.hidden || $('#ecom').contains(document.activeElement)) return;
+    const { data, error } = await sb.from('conversaciones').select('borrador').eq('id', c.id).maybeSingle(); if (tokE !== chatSeq || !sel || sel.id !== c.id) return clearInterval(ecomTimer); if (error) return; if (!data) return clearInterval(ecomTimer); const s = JSON.stringify(data?.borrador || {}); if (s !== ultimo) { ultimo = s; montarEcom(); } }, 6000);
 }
 </script>
 <style>
@@ -3219,8 +3280,7 @@ cargarRapidas = async function (...a) { await cargarEtapasCustom(); revisarRemar
 /* ---------- etiquetas arriba en la ficha (varias a la vez) ---------- */
 async function alternarEtiqueta(c, id) {
   const tiene = (c.conversacion_etiquetas || []).some((x) => x.etiqueta_id === id);
-  if (tiene) { await sb.from('conversacion_etiquetas').delete().eq('conversacion_id', c.id).eq('etiqueta_id', id); c.conversacion_etiquetas = c.conversacion_etiquetas.filter((x) => x.etiqueta_id !== id); }
-  else { const { error } = await sb.from('conversacion_etiquetas').insert({ conversacion_id: c.id, etiqueta_id: id }); if (error) return toast(error.message); c.conversacion_etiquetas = [...(c.conversacion_etiquetas || []), { etiqueta_id: id }]; }
+  if (!(await ponerEtiqueta(c, id, !tiene))) return;
   pintarCabecera(); pintarLista(); pintarTagsFicha();
 }
 function pintarTagsFicha() {
