@@ -270,7 +270,8 @@ tr:last-child td{border-bottom:0}
 #rec-bar.pausa{border-color:var(--mu,#888);background:transparent}#rec-bar.pausa .rec-dot{animation:none;opacity:.4}
 #rec-bar audio{height:34px;max-width:260px}#rec-bar .btn{padding:4px 10px;font-size:12px;min-height:30px}
 .rec-dot{width:10px;height:10px;border-radius:50%;background:var(--rd);animation:recp 1s infinite}@keyframes recp{50%{opacity:.25}}
-.tk{margin-left:4px;opacity:.8}.tk.leido{color:#34b7f1;opacity:1;font-weight:600}.tk.falla{color:var(--rd);opacity:1;font-weight:600}
+.tk{margin-left:4px;opacity:.8}
+.m .t .tk{display:inline;background:none;border:0;border-radius:0;padding:0;box-shadow:none;cursor:default;gap:0;min-width:0;max-width:none;overflow:visible;margin-left:6px;white-space:nowrap}.tk.leido{color:#34b7f1;opacity:1;font-weight:600}.tk.falla{color:var(--rd);opacity:1;font-weight:600}
 .m .fh{font-size:11px;margin-top:4px;padding-top:4px;border-top:1px dashed var(--bd2);opacity:.85;text-transform:none}
 .lnk{color:#2f80ed;text-decoration:underline;word-break:break-all}.m.out .lnk{color:#1a73e8}
 .listo-msg{margin-top:6px;padding:8px;border-radius:8px;background:var(--p1);border:1px dashed var(--bd2);font-weight:400}
@@ -680,6 +681,8 @@ async function entrar() {
   const [{ data: eq }, { data: pr }] = await Promise.all([sb.from('perfiles').select('id,nombre,usuario,rol,activo,erp_perfil_id'), sb.from('productos').select('id,nombre,precio,imagen_url,vende_ia,activo').order('nombre')]);
   equipo = eq || []; productos = pr || [];
   const [{ data: pm }, { data: et }] = await Promise.all([sb.rpc('leer_permisos'), sb.from('etiquetas').select('*').order('orden').order('nombre')]); permisos = pm || {}; etiquetas = (et || []).filter((t) => esJefa() || (!t.solo_supervisora && (!t.asesora_id || t.asesora_id === yo.id)));
+  // Cobranza trabaja solo con sus etiquetas (COBRANZA, REPROGRAMADO, Seguimiento, POR RETORNAR, ENTREGADO, PENDIENTE DE ENTREGA, PAGO REGISTRADO)
+  if (yo?.rol === 'cobranza') { let ok = ['COBRANZA', 'REPROGRAMADO', 'Seguimiento', 'POR RETORNAR', 'ENTREGADO', 'PENDIENTE DE ENTREGA', 'PAGO REGISTRADO']; try { const { data: aj } = await sb.from('ajustes').select('valor').eq('clave', 'etiquetas_cobranza').maybeSingle(); if (aj?.valor) ok = JSON.parse(aj.valor); } catch (e) { /* */ } etiquetas = etiquetas.filter((t) => ok.includes(t.nombre)).sort((a, b) => ok.indexOf(a.nombre) - ok.indexOf(b.nombre)); }
   if (leerLocal('crm_ficha') === 'no' || innerWidth < 1250) $('#ficha').classList.add('cerrada');
   window.__paso = 'rapidas'; await Promise.all([cargarRapidas(), cargarPaginasMeta()]);
   window.__paso = 'meta'; revisarRegresoMeta();
@@ -1356,7 +1359,20 @@ async function modalPedido(ped = null) {
   };
   $('#np-agq').oninput = () => { clearTimeout(tBus); tBus = setTimeout(buscarAg, 300); }; $('#np-cour').onchange = buscarAg;
   $('#np-aglist').onclick = (e) => { const x = e.target.closest('[data-ag]'); if (!x) return; st.agencia = { id: x.dataset.ag, nombre: x.dataset.n, direccion: x.dataset.d }; $('#np-aglist').innerHTML = ''; pintarEnt(); };
-  $('#np-fotos').onclick = (e) => { const im = e.target.closest('[data-foto]'); if (!im) return; st.comp = im.dataset.foto; $$('#np-fotos img').forEach((x) => x.classList.toggle('on', x === im)); };
+  // Lee el comprobante (Yape, Plin, transferencia) y llena solo el N.º de operación (y monto/método si están vacíos)
+  const leerComp = async (url) => {
+    const op = $('#np-adop'); if (!op || !url) return; const ant = op.placeholder; op.placeholder = '📷 Leyendo el comprobante…';
+    try {
+      const { data } = await sb.functions.invoke('leer-comprobante', { body: { url } }); op.placeholder = ant;
+      if (!data?.ok) return; if (data.es_comprobante === false) { $('#np-err').textContent = '⚠ Esa foto no parece un comprobante de pago'; return; }
+      if (data.operacion) { op.value = data.operacion; op.style.background = '#ECFDF3'; }
+      if (data.monto && !Number($('#np-adm').value)) $('#np-adm').value = data.monto;
+      const mt = String(data.metodo || '').toLowerCase(), sl = $('#np-admet'); const o = [...sl.options].find((x) => x.value.toLowerCase() === mt); if (o) sl.value = o.value;
+      if (data.monto && Number($('#np-adm').value) && Math.abs(Number($('#np-adm').value) - data.monto) > 0.5) $('#np-err').textContent = `⚠ El comprobante dice S/ ${data.monto} y pusiste S/ ${$('#np-adm').value}: revisa`;
+      else if (data.operacion) toast(`📷 N.º de operación leído: ${data.operacion}${data.monto ? ' · S/ ' + data.monto : ''}`);
+    } catch (e) { op.placeholder = ant; }
+  };
+  $('#np-fotos').onclick = (e) => { const im = e.target.closest('[data-foto]'); if (!im) return; st.comp = im.dataset.foto; $$('#np-fotos img').forEach((x) => x.classList.toggle('on', x === im)); leerComp(st.comp); };
   $('#np-file').onchange = async (e) => {
     const f = e.target.files?.[0]; if (!f) return; $('#np-err').textContent = 'Subiendo comprobante…';
     const ruta = `comprobantes/${new Date().toISOString().slice(0, 10)}/${crypto.randomUUID()}.${(f.name.split('.').pop() || 'jpg').toLowerCase()}`;
@@ -1364,6 +1380,7 @@ async function modalPedido(ped = null) {
     if (error) { $('#np-err').textContent = 'No se pudo subir: ' + error.message; return; }
     st.comp = sb.storage.from('media').getPublicUrl(ruta).data.publicUrl; $('#np-err').textContent = '';
     $('#np-fotos').insertAdjacentHTML('afterbegin', `<img src="${v(st.comp)}" data-foto="${v(st.comp)}" class="on" alt="">`); $$('#np-fotos img').forEach((x) => x.classList.toggle('on', x.dataset.foto === st.comp));
+    leerComp(st.comp);
   };
   pintarEnt(); if (ent === 'agencia' && !st.agencia) buscarAg();
   const guardar = async (confirmar) => {
@@ -3871,7 +3888,7 @@ body.redim iframe{pointer-events:none}
 #ap-box .ap-i .m{color:#667085;font-size:12px;margin:2px 0 6px}
 #ap-box .ap-i .f{display:flex;gap:6px}#ap-box .ap-i button{border:0;border-radius:8px;padding:6px 10px;font-weight:700;font-size:12px;cursor:pointer}
 #ap-box .ap-i .ch{background:#16A34A;color:#fff}#ap-box .ap-i .li{background:#F2F4F7;color:#344054}
-#ap-box.min .ap-l{display:none}`;
+#ap-box.min .ap-l{display:none}#ap-box .ap-hd button[data-x="todo"]{margin-left:4px}#ap-box .ap-i{position:relative}#ap-box .ap-i .ap-x{position:absolute;top:6px;right:6px;background:transparent!important;color:#98A2B3!important;padding:2px 6px!important;font-size:14px!important}#ap-box .ap-i .ap-x:hover{color:#B42318!important}#ap-box .ap-i b.t{padding-right:22px}`;
   let st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
   const vistos = new Set(JSON.parse(sessionStorage.getItem('ap_vistos') || '[]'));
   let minim = false, primero = true;
@@ -3906,13 +3923,14 @@ body.redim iframe{pointer-events:none}
     nuevas.forEach((a) => vistos.add(a.id)); sessionStorage.setItem('ap_vistos', JSON.stringify([...vistos].slice(-200)));
     if (!box) { box = document.createElement('div'); box.id = 'ap-box'; document.body.appendChild(box); }
     box.className = 'parp' + (minim ? ' min' : '');
-    box.innerHTML = `<div class="ap-hd">🔔 Cobranza: atiende ya <span class="n">${l.length}</span><button type="button" data-x="min" title="Minimizar">${minim ? '▴' : '▾'}</button></div><div class="ap-l">${l.map((a) => `
-      <div class="ap-i ${a.completo ? 'ok' : 'rv'}"><b class="t">${a.tipo === 'cita' ? `${e(a.texto || '📅 Dijo cuándo recoge')} · el bot le recuerda 30 y 5 min antes` : a.completo ? `💰 PAGÓ EL SALDO COMPLETO ${sol(a.monto)}` : a.monto ? `💵 Pagó ${sol(a.monto)} (saldo ${sol(a.saldo)}): revisa` : `🧾 Envió comprobante: revisa si pagó el saldo (${sol(a.saldo)})`}</b>
+    box.innerHTML = `<div class="ap-hd">🔔 Cobranza: atiende ya <span class="n">${l.length}</span><button type="button" data-x="min" title="Minimizar">${minim ? '▴' : '▾'}</button><button type="button" data-x="todo" title="Cerrar: marcar todas como atendidas">✕</button></div><div class="ap-l">${l.map((a) => `
+      <div class="ap-i ${a.completo ? 'ok' : 'rv'}"><button type="button" class="ap-x" data-ok="${a.id}" title="Cerrar (ya lo atendí)">✕</button><b class="t">${a.tipo === 'cita' ? `${e(a.texto || '📅 Dijo cuándo recoge')} · el bot le recuerda 30 y 5 min antes` : a.completo ? `💰 PAGÓ EL SALDO COMPLETO ${sol(a.monto)}` : a.monto ? `💵 Pagó ${sol(a.monto)} (saldo ${sol(a.saldo)}): revisa` : `🧾 Envió comprobante: revisa si pagó el saldo (${sol(a.saldo)})`}</b>
       <div class="m">${e(a.cliente || '')} · #${e(a.numero || '')} · ${hace(a.created_at)}</div>
       <div class="f"><button type="button" class="ch" data-c="${a.id}">💬 Abrir chat</button><button type="button" class="li" data-ok="${a.id}">✓ Ya lo atendí</button></div></div>`).join('')}</div>`;
     box.onclick = async (ev) => {
       const b = ev.target.closest('button'); if (!b) return;
       if (b.dataset.x === 'min') { minim = !minim; revisar(); return; }
+      if (b.dataset.x === 'todo') { b.disabled = true; await sb.from('cobranza_alertas_pago').update({ atendida_at: new Date().toISOString(), atendida_por: usuario()?.id }).in('id', l.map((x) => x.id)); revisar(); return; }
       const a = l.find((x) => String(x.id) === (b.dataset.c || b.dataset.ok)); if (!a) return;
       if (b.dataset.c) abrirChat(a);
       if (b.dataset.ok) { b.disabled = true; await sb.from('cobranza_alertas_pago').update({ atendida_at: new Date().toISOString(), atendida_por: usuario()?.id }).eq('id', a.id); revisar(); }

@@ -537,10 +537,24 @@ function registrarPago(id) {
     <div class="muted" style="font-size:13px">Saldo: <b>${soles(saldoReal(x))}</b>${desc ? ` · descuento por días en agencia: <b>-${soles(desc)}</b> → paga <b>${soles(falta)}</b>` : ''}. Se guarda directo en Unbox System (no necesitas entrar allá).</div>
     <label>Monto pagado (S/)<input name="monto" type="number" step="0.01" min="0.1" value="${falta || ''}" required></label>
     <label>Método<select name="metodo"><option>YAPE</option><option>PLIN</option><option>BCP</option><option>INTERBANK</option><option>BBVA</option><option>SCOTIABANK</option><option>EFECTIVO</option></select></label>
+    <label>Foto del comprobante<input name="foto" type="file" accept="image/*"><span class="muted" style="font-size:12px">Al subirla se lee sola el N.º de operación</span></label>
     <label>N.º de operación<input name="op" placeholder="Ej.: 12345678"></label>
-    <label>Foto del comprobante<input name="foto" type="file" accept="image/*"></label>
     <div id="p-err" class="muted" style="color:#B42318"></div>
     <div class="fila" style="justify-content:flex-end"><button type="button" class="btn" data-cerrar>Cancelar</button><button class="btn pri" id="p-ok">💾 Guardar pago</button></div></form>`);
+  const fp = $('#f-pago');
+  fp.foto.onchange = async () => {
+    const fl = fp.foto.files[0]; if (!fl) return; const er = $('#p-err'); er.style.color = '#667085'; er.textContent = '📷 Leyendo el comprobante…';
+    try {
+      const b64 = await achicarFoto(fl); const { data } = await sb.functions.invoke('leer-comprobante', { body: { base64: b64 } });
+      if (!data?.ok) { er.textContent = 'No se pudo leer la foto: escribe el N.º de operación a mano'; return; }
+      if (data.es_comprobante === false) { er.style.color = '#B42318'; er.textContent = '⚠ Esa foto no parece un comprobante de pago'; return; }
+      if (data.operacion) { fp.op.value = data.operacion; fp.op.style.background = '#ECFDF3'; }
+      const o = [...fp.metodo.options].find((x) => x.value === String(data.metodo || '').toUpperCase()); if (o) fp.metodo.value = o.value;
+      const dif = data.monto && Math.abs(Number(fp.monto.value || 0) - data.monto) > 0.5;
+      er.style.color = dif ? '#B42318' : '#067647';
+      er.textContent = (data.operacion ? `✅ N.º de operación: ${data.operacion}` : '⚠ No se ve el N.º de operación: escríbelo a mano') + (data.monto ? ` · el comprobante dice S/ ${data.monto}` : '') + (dif ? ' (distinto al monto puesto: revisa)' : '');
+    } catch (e) { er.textContent = ''; }
+  };
   $('#f-pago').onsubmit = async (e) => {
     e.preventDefault(); const f = e.target, b = $('#p-ok'); b.disabled = true; b.textContent = 'Guardando…';
     try {
@@ -549,7 +563,7 @@ function registrarPago(id) {
       if (error || data?.error) { let m = data?.error; if (!m && error?.context) { try { m = (await error.context.json()).error; } catch (er) {} } throw new Error(m || error.message); }
       cerrarModal(); toast(data.completo ? '💰 Pago guardado en Unbox System: ¡saldo completo! La clave se envía sola al cliente' : `💳 Pago guardado en Unbox System. Falta ${soles(Math.max(0, Number(data.saldo) - Number(data.pagado)))}`);
       await cargar();
-    } catch (er) { $('#p-err').textContent = er.message; b.disabled = false; b.textContent = '💾 Guardar pago'; }
+    } catch (er) { $('#p-err').style.color = '#B42318'; $('#p-err').textContent = er.message; b.disabled = false; b.textContent = '💾 Guardar pago'; }
   };
 }
 
@@ -947,7 +961,7 @@ iniciar();
 #ap-box .ap-i .m{color:#667085;font-size:12px;margin:2px 0 6px}
 #ap-box .ap-i .f{display:flex;gap:6px}#ap-box .ap-i button{border:0;border-radius:8px;padding:6px 10px;font-weight:700;font-size:12px;cursor:pointer}
 #ap-box .ap-i .ch{background:#16A34A;color:#fff}#ap-box .ap-i .li{background:#F2F4F7;color:#344054}
-#ap-box.min .ap-l{display:none}`;
+#ap-box.min .ap-l{display:none}#ap-box .ap-hd button[data-x="todo"]{margin-left:4px}#ap-box .ap-i{position:relative}#ap-box .ap-i .ap-x{position:absolute;top:6px;right:6px;background:transparent!important;color:#98A2B3!important;padding:2px 6px!important;font-size:14px!important}#ap-box .ap-i .ap-x:hover{color:#B42318!important}#ap-box .ap-i b.t{padding-right:22px}`;
   let st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
   const vistos = new Set(JSON.parse(sessionStorage.getItem('ap_vistos') || '[]'));
   let minim = false, primero = true;
@@ -982,13 +996,14 @@ iniciar();
     nuevas.forEach((a) => vistos.add(a.id)); sessionStorage.setItem('ap_vistos', JSON.stringify([...vistos].slice(-200)));
     if (!box) { box = document.createElement('div'); box.id = 'ap-box'; document.body.appendChild(box); }
     box.className = 'parp' + (minim ? ' min' : '');
-    box.innerHTML = `<div class="ap-hd">🔔 Cobranza: atiende ya <span class="n">${l.length}</span><button type="button" data-x="min" title="Minimizar">${minim ? '▴' : '▾'}</button></div><div class="ap-l">${l.map((a) => `
-      <div class="ap-i ${a.completo ? 'ok' : 'rv'}"><b class="t">${a.tipo === 'cita' ? `${e(a.texto || '📅 Dijo cuándo recoge')} · el bot le recuerda 30 y 5 min antes` : a.completo ? `💰 PAGÓ EL SALDO COMPLETO ${sol(a.monto)}` : a.monto ? `💵 Pagó ${sol(a.monto)} (saldo ${sol(a.saldo)}): revisa` : `🧾 Envió comprobante: revisa si pagó el saldo (${sol(a.saldo)})`}</b>
+    box.innerHTML = `<div class="ap-hd">🔔 Cobranza: atiende ya <span class="n">${l.length}</span><button type="button" data-x="min" title="Minimizar">${minim ? '▴' : '▾'}</button><button type="button" data-x="todo" title="Cerrar: marcar todas como atendidas">✕</button></div><div class="ap-l">${l.map((a) => `
+      <div class="ap-i ${a.completo ? 'ok' : 'rv'}"><button type="button" class="ap-x" data-ok="${a.id}" title="Cerrar (ya lo atendí)">✕</button><b class="t">${a.tipo === 'cita' ? `${e(a.texto || '📅 Dijo cuándo recoge')} · el bot le recuerda 30 y 5 min antes` : a.completo ? `💰 PAGÓ EL SALDO COMPLETO ${sol(a.monto)}` : a.monto ? `💵 Pagó ${sol(a.monto)} (saldo ${sol(a.saldo)}): revisa` : `🧾 Envió comprobante: revisa si pagó el saldo (${sol(a.saldo)})`}</b>
       <div class="m">${e(a.cliente || '')} · #${e(a.numero || '')} · ${hace(a.created_at)}</div>
       <div class="f"><button type="button" class="ch" data-c="${a.id}">💬 Abrir chat</button><button type="button" class="li" data-ok="${a.id}">✓ Ya lo atendí</button></div></div>`).join('')}</div>`;
     box.onclick = async (ev) => {
       const b = ev.target.closest('button'); if (!b) return;
       if (b.dataset.x === 'min') { minim = !minim; revisar(); return; }
+      if (b.dataset.x === 'todo') { b.disabled = true; await sb.from('cobranza_alertas_pago').update({ atendida_at: new Date().toISOString(), atendida_por: usuario()?.id }).in('id', l.map((x) => x.id)); revisar(); return; }
       const a = l.find((x) => String(x.id) === (b.dataset.c || b.dataset.ok)); if (!a) return;
       if (b.dataset.c) abrirChat(a);
       if (b.dataset.ok) { b.disabled = true; await sb.from('cobranza_alertas_pago').update({ atendida_at: new Date().toISOString(), atendida_por: usuario()?.id }).eq('id', a.id); revisar(); }
