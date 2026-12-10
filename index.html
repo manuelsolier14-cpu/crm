@@ -595,7 +595,7 @@ $('#salir2').innerHTML = ic('salir'); $('#salir2').onclick = () => $('#salir').c
 const MENU = [
   { sec: 'Principal' },
   { v: 'dashboard', t: 'Dashboard', i: 'metricas' },
-  { v: 'chats', t: 'Super Chat', i: 'chat' },
+  { v: 'chats', t: 'BOXY CHAT', i: 'chat' },
   { sec: 'Ventas' },
   { v: 'pedidos', t: 'Pedidos', i: 'pedido' },
   { v: 'cobranza', t: 'Cobranza', i: 'check' },
@@ -2629,9 +2629,9 @@ const VISTA_TOUR = {
     ['#pd-exp', 'Pedidos', 'Exportar', 'Descarga lo que estás viendo en un Excel (CSV).'],
   ],
   chats: [
-    ['#carpeta', 'Super Chat', 'Bandejas y filtros', 'Todo, mis chats, sin asignar, sin responder, por etapa del embudo, por etiqueta o por asesora.'],
-    ['#tab-modo', 'Super Chat', 'Humano o bot', 'Separa los chats que atiende el bot de los que atiende una persona.'],
-    ['#atajos', 'Super Chat', 'Ir al CRM', 'Desde aquí saltas al Dashboard, Pedidos y demás secciones que tu rol puede ver.'],
+    ['#carpeta', 'BOXY CHAT', 'Bandejas y filtros', 'Todo, mis chats, sin asignar, sin responder, por etapa del embudo, por etiqueta o por asesora.'],
+    ['#tab-modo', 'BOXY CHAT', 'Humano o bot', 'Separa los chats que atiende el bot de los que atiende una persona.'],
+    ['#atajos', 'BOXY CHAT', 'Ir al CRM', 'Desde aquí saltas al Dashboard, Pedidos y demás secciones que tu rol puede ver.'],
   ],
 };
 let tourPasos = [], tourI = 0;
@@ -2712,7 +2712,7 @@ async function vistaIA() {
   // ---------- pestañas ----------
   const T = {};
   T.resumen = () => `
-    ${sec('🤖', 'Chats nuevos', 'Qué pasa cuando escribe un cliente por primera vez. Puedes cambiar cada chat a mano desde el Super Chat.', `<div class="opcs" id="ia-modo">${[['piloto', '🤖', 'El bot responde solo', 'Vende, toma datos y crea el pedido. Tus asesoras ven todo y pueden entrar cuando quieran.', 'Recomendado cuando ya no haya otro bot en el número'], ['copiloto', '👩', 'Solo sugiere', 'El bot escribe la respuesta y la asesora la envía con un toque. Nada sale solo.', 'Ideal mientras haces pruebas']].map(([v, e, t, d, r]) => `<button class="opc ${(aj?.agente_modo_global || 'copiloto') === v ? 'on' : ''}" data-v="${v}"><div class="e">${e}</div><b>${t}</b><span>${d}</span><i>${r}</i></button>`).join('')}</div>`)}
+    ${sec('🤖', 'Chats nuevos', 'Qué pasa cuando escribe un cliente por primera vez. Puedes cambiar cada chat a mano desde el BOXY CHAT.', `<div class="opcs" id="ia-modo">${[['piloto', '🤖', 'El bot responde solo', 'Vende, toma datos y crea el pedido. Tus asesoras ven todo y pueden entrar cuando quieran.', 'Recomendado cuando ya no haya otro bot en el número'], ['copiloto', '👩', 'Solo sugiere', 'El bot escribe la respuesta y la asesora la envía con un toque. Nada sale solo.', 'Ideal mientras haces pruebas']].map(([v, e, t, d, r]) => `<button class="opc ${(aj?.agente_modo_global || 'copiloto') === v ? 'on' : ''}" data-v="${v}"><div class="e">${e}</div><b>${t}</b><span>${d}</span><i>${r}</i></button>`).join('')}</div>`)}
     <div class="grid2">
       <div class="card col" style="cursor:pointer" data-tab="ventas"><div class="entre"><h3>⚡ Agente de Ventas</h3><span class="chip" style="color:${E.ventas_activo !== false ? 'var(--ok)' : 'var(--mu)'}">${E.ventas_activo !== false ? '● Encendido' : 'Apagado'}</span></div><p class="muted" style="font-size:13px;line-height:1.5">Atiende a quien todavía no compró: presenta el producto, cotiza, pide los datos y crea el pedido.</p><b style="color:var(--marca);font-size:13px">Configurar →</b></div>
       <div class="card col" style="cursor:pointer" data-tab="consultas"><div class="entre"><h3>🎧 Agente de Consultas</h3><span class="chip" style="color:${E.consultas_activo !== false ? 'var(--ok)' : 'var(--mu)'}">${E.consultas_activo !== false ? '● Encendido' : 'Apagado'}</span></div><p class="muted" style="font-size:13px;line-height:1.5">Atiende a quien ya compró: cuándo llega, cuánto paga, cómo se usa. Cuida la venta, no vende de nuevo.</p><b style="color:var(--marca);font-size:13px">Configurar →</b></div></div>
