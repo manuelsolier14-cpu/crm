@@ -1050,20 +1050,24 @@ function actualizarMensaje(m) {
   const cb = el.querySelector('[data-corr]'); if (cb) cb.onclick = () => corregirBot(m);
 }
 async function enviar(extra) {
-  const t = $('#txt').value.trim(); if ((!t && !extra) || !sel) return;
-  const btn = $('#enviar'); btn.disabled = true;
+  const cajaEl = $('#txt'); const t = cajaEl.value.trim(); if ((!t && !extra) || !sel) return;
+  const conv = sel, esInterna = $('#interna').checked && !extra;
+  // Se vacía y se deja enfocada la caja ANTES de esperar la red: así se puede seguir escribiendo al instante
+  cajaEl.value = ''; cerrarPop(); cajaEl.focus();
   try {
-    if ($('#interna').checked && !extra) {
-      const { data: nota, error } = await sb.from('mensajes').insert({ conversacion_id: sel.id, direccion: 'interno', autor_tipo: 'asesora', autor_id: yo.id, texto: t }).select().single();
+    if (esInterna) {
+      const { data: nota, error } = await sb.from('mensajes').insert({ conversacion_id: conv.id, direccion: 'interno', autor_tipo: 'asesora', autor_id: yo.id, texto: t }).select().single();
       if (error) throw new Error('No se guardó la nota: ' + error.message);
-      if (nota) pintarMensaje(nota, true); bajar(); toast('📝 Nota interna guardada (el cliente no la ve)');
+      if (nota && sel?.id === conv.id) pintarMensaje(nota, true); bajar(); toast('📝 Nota interna guardada (el cliente no la ve)');
     } else {
-      await llamar('whatsapp-enviar', { conversacion_id: sel.id, texto: t, ...(extra || {}) });
-      sel.ultima_actividad = new Date().toISOString(); sel.modo_ia = 'copiloto'; pintarLista(); pintarCabecera?.();
+      await llamar('whatsapp-enviar', { conversacion_id: conv.id, texto: t, ...(extra || {}) });
+      conv.ultima_actividad = new Date().toISOString(); conv.modo_ia = 'copiloto'; pintarLista(); if (sel?.id === conv.id) pintarCabecera?.();
     }
-    $('#txt').value = ''; cerrarPop();
-  } catch (e) { toast(e.message); }
-  btn.disabled = false;
+  } catch (e) {
+    // Si falla, se devuelve el texto solo si la caja sigue vacía (no se pisa lo que la persona escribió después)
+    if (!cajaEl.value) cajaEl.value = t;
+    toast(e.message);
+  }
 }
 const EMOJIS = '😊 😁 😂 🤣 😍 🥰 😘 😉 😎 🤗 🤩 🙏 👍 👌 👏 🙌 💪 👋 🤝 ✌️ ❤️ 💚 💙 💛 🧡 💜 🔥 ✨ 🎉 🎁 ✅ ☑️ ❌ ⚠️ ❗ ❓ 💯 ⭐ 🌟 📦 🚚 🛵 🏪 🏠 📍 🗺️ 📞 📲 💬 📝 📸 🧾 💰 💵 💳 🏦 ⏰ 📅 ⏳ 🕐 👉 👇 ☝️ 😢 😔 😅 🤔 😮 🥳 😴 🌿 🍃 💊 🩺 🫶 💐 🙋‍♀️ 🙋‍♂️ 👩 👨'.split(' ');
 function abrirEmojis() {
