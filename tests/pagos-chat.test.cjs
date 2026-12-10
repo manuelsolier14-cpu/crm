@@ -5,7 +5,7 @@ const vm = require('node:vm');
 const { test } = require('node:test');
 
 const html = readFileSync(join(__dirname, '..', 'index.html'), 'utf8');
-const modales = html.slice(html.indexOf('function modalPago(pedidoId)'), html.indexOf('async function modalPedido('));
+const modales = html.slice(html.indexOf('function normalizarOperacionPago('), html.indexOf('async function modalPedido('));
 
 function entorno() {
   const operaciones = [];
@@ -34,7 +34,7 @@ function entorno() {
       from: (tabla) => ({
         insert: (fila) => {
           operaciones.push({ tabla, fila });
-          return new Promise((resolve) => { resolver = resolve; });
+          return { select: () => ({ maybeSingle: () => new Promise((resolve) => { resolver = resolve; }) }) };
         },
       }),
     },
@@ -74,7 +74,7 @@ test('doble clic del pago CRM escribe una sola vez y conserva su pedido y conver
   assert.equal(operaciones[0].fila.conversacion_id, 'chat-1');
   assert.equal(operaciones[0].fila.operacion, 'ABC-12');
   ctx.sel = { id: 'chat-2' };
-  recibir({ error: null });
+  recibir({ data: { id: 'pago-1' }, error: null });
   await pendiente;
   assert.equal(cuadro.isConnected, false);
   assert.equal(operaciones[1].aviso, 'Pago guardado en el CRM');
@@ -132,4 +132,31 @@ test('el selector rechaza SVG y fotos demasiado pesadas sin leerlas', () => {
     assert.match(get('#uc-pago-estado').textContent, /hasta 6 MB/);
   }
   assert.equal(lectores.length, 0);
+});
+
+test('un Yape sin referencia queda en el formulario sin registrar', async () => {
+  const { ctx, get, operaciones } = entorno();
+  ctx.modalPago('pedido-1');
+  get('#pg-monto').value = '10';
+  get('#pg-met').value = 'Yape';
+  get('#pg-op').value = ' \u200b ';
+  await get('#pg-ok').onclick();
+  assert.deepEqual(operaciones, []);
+  assert.match(get('#pg-err').textContent, /operación/);
+});
+
+test('un alta sin fila no anuncia pago y evita un reenvío inmediato', async () => {
+  const { ctx, get, recibir, operaciones, cuadro } = entorno();
+  ctx.modalPago('pedido-1');
+  get('#pg-monto').value = '10';
+  get('#pg-met').value = 'Plin';
+  get('#pg-op').value = ' 123 45 ';
+  const pendiente = get('#pg-ok').onclick();
+  recibir({ data: null, error: null });
+  await pendiente;
+  await get('#pg-ok').onclick();
+  assert.equal(operaciones.length, 1);
+  assert.equal(operaciones[0].fila.operacion, '12345');
+  assert.equal(cuadro.isConnected, true);
+  assert.match(get('#pg-err').textContent, /Posible pago repetido/);
 });

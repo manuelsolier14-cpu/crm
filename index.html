@@ -1321,7 +1321,7 @@ async function pintarFicha() {
     toast(error ? 'No se pudo guardar: ' + error.message : 'Cliente guardado'); if (!error) recargar();
   };
   $$('#ficha [data-ped]').forEach((s) => s.onchange = async () => {
-    const cambios = { estado: s.value }; if (s.value === 'confirmado') cambios.asesora_id = yo.id;
+    const cambios = { estado: s.value };
     const { error } = await sb.from('pedidos').update(cambios).eq('id', s.dataset.ped);
     toast(error ? error.message : 'Pedido: ' + CONFIG.estadosPedido[s.value]); pintarFicha();
   });
@@ -1340,6 +1340,12 @@ async function pintarFicha() {
   };
   pintarR(); window._pintarR = () => $('#ficha-r') && pintarR($('#fr-q')?.value || '');
 }
+function normalizarOperacionPago(valor) {
+  return String(valor || '').replace(/[\s\u200B-\u200D\u2060\uFEFF]/g, '') || null;
+}
+function requiereOperacionPago(metodo) {
+  return !/^(efectivo(?: motorizado)?|agencia)$/i.test(String(metodo || '').trim());
+}
 function modalPago(pedidoId) {
   const conversa = sel?.id, registrador = yo?.id;
   if (!pedidoId || !conversa || !registrador) return;
@@ -1354,18 +1360,20 @@ function modalPago(pedidoId) {
     if (sel?.id !== conversa || yo?.id !== registrador) { aviso.textContent = 'Cambiaste de conversación. Abre el pago desde el pedido correcto.'; return; }
     const monto = Number($('#pg-monto', c).value);
     if (!Number.isFinite(monto) || monto <= 0) { aviso.textContent = 'Ingresa un monto mayor a cero.'; return; }
-    const op = $('#pg-op', c).value.trim() || null;
+    const metodo = $('#pg-met', c).value;
+    const op = normalizarOperacionPago($('#pg-op', c).value);
+    if (requiereOperacionPago(metodo) && !op) { aviso.textContent = 'Ingresa el N.º de operación del movimiento recibido.'; return; }
     guardar.disabled = true; aviso.textContent = ''; guardar.textContent = 'Guardando…';
     try {
-      const { error } = await sb.from('pagos').insert({ pedido_id: pedidoId, conversacion_id: conversa, monto, metodo: $('#pg-met', c).value, operacion: op, registrado_por: registrador });
-      if (error) { aviso.textContent = error.code === '23505' ? '⚠ Esa operación ya fue registrada: revisa los pagos del pedido.' : 'No se confirmó el registro. Revisa el historial antes de intentar de nuevo.'; return; }
+      const { data, error } = await sb.from('pagos').insert({ pedido_id: pedidoId, conversacion_id: conversa, monto, metodo, operacion: op, registrado_por: registrador }).select('id').maybeSingle();
+      if (error || !data?.id) { aviso.textContent = !error || error.code === '23505' ? 'Posible pago repetido. Revisa el historial antes de volver a registrar.' : 'Por verificar. Revisa el historial antes de volver a registrar.'; return; }
       if (c.isConnected) cerrarModal();
       toast('Pago guardado en el CRM');
       if (sel?.id === conversa) pintarFicha();
     } catch {
-      aviso.textContent = 'No se confirmó el registro. Revisa el historial antes de intentar de nuevo.';
+      aviso.textContent = 'Por verificar. Revisa el historial antes de volver a registrar.';
     } finally {
-      guardar.disabled = false; guardar.textContent = 'Guardar pago';
+      if (c.isConnected) guardar.textContent = 'Revisar registro';
     }
   };
 }
@@ -1411,13 +1419,15 @@ function modalPagoCobranza({ casoId, erpId, numero, conversacionId, saldo } = {}
 }
 async function modalPedido(ped = null) {
   // Formulario completo de pedido: lo que pide Unbox System para despachar (entrega, agencia, DNI y adelanto con comprobante)
-  const k = sel.contactos || {}, b = sel.borrador || {}, P = ped || {};
+  const k = sel.contactos || {}, b = sel.borrador || {}, P = ped || {}, conversacionId = sel.id, registrador = yo.id;
   const v = (x) => esc(x ?? '');
   const prod0 = (P.productos || [])[0] || (b.productos || [])[0] || {};
   const lima0 = /lima|callao/i.test(`${P.departamento || b.departamento || ''} ${P.provincia || b.provincia || ''}`);
   const ent0 = P.tipo_entrega === 'agencia' ? 'agencia' : P.tipo_entrega === 'domicilio' && !lima0 ? 'domicilio' : (P.id || b.departamento) ? (lima0 ? 'lima' : (b.tipo_entrega === 'domicilio' ? 'domicilio' : 'agencia')) : 'lima';
-  const { data: imgs } = await sb.from('mensajes').select('id, media_url, created_at').eq('conversacion_id', sel.id).eq('direccion', 'entrante').eq('tipo', 'imagen').not('media_url', 'is', null).order('id', { ascending: false }).limit(6);
-  const { data: pagosPrev } = P.id ? await sb.from('pagos').select('*').eq('pedido_id', P.id).order('created_at', { ascending: false }).limit(1) : { data: [] };
+  const { data: imgs } = await sb.from('mensajes').select('id, media_url, created_at').eq('conversacion_id', conversacionId).eq('direccion', 'entrante').eq('tipo', 'imagen').not('media_url', 'is', null).order('id', { ascending: false }).limit(6);
+  const { data: pagosPrev, error: errorPagosPrev } = P.id ? await sb.from('pagos').select('*').eq('pedido_id', P.id).order('created_at', { ascending: false }).limit(1) : { data: [] };
+  if (sel?.id !== conversacionId || yo?.id !== registrador) return;
+  if (errorPagosPrev) { toast('No se pudo verificar el historial de pagos. Vuelve a abrir el pedido.'); return; }
   const pg0 = (pagosPrev || [])[0] || {};
   const st = { agencia: P.agencia_id ? { id: P.agencia_id, nombre: P.agencia_nombre, direccion: P.agencia_direccion } : null, comp: pg0.comprobante_url || null };
   const c = abrirModal(`<div class="entre"><h3>${P.id ? 'Editar pedido ' + v(P.numero) : 'Nuevo pedido'}</h3><button class="btn ico sm" data-cerrar>✕</button></div>
@@ -1485,10 +1495,13 @@ async function modalPedido(ped = null) {
     leerComp(st.comp);
   };
   pintarEnt(); if (ent === 'agencia' && !st.agencia) buscarAg();
+  let guardandoPedido = false, pagoPorVerificar = false, pedidoIdActual = P.id;
   const guardar = async (confirmar) => {
-    const err = (t) => { $('#np-err').textContent = t; return false; };
+    const err = (t) => { $('#np-err', c).textContent = t; return false; };
+    if (sel?.id !== conversacionId || yo?.id !== registrador) return err('Abre el pedido desde la conversación correcta.');
+    const alertaPago = () => { pagoPorVerificar = true; return err('Adelanto por verificar. Revisa el historial del pedido antes de volver a registrar.'); };
     const val = (id) => $(id).value.trim();
-    const dni = val('#np-dni').replace(/\D/g, ''), op = val('#np-adop'), adm = Number($('#np-adm').value || 0), total = Number($('#np-total').value || 0);
+    const dni = val('#np-dni').replace(/\D/g, ''), op = normalizarOperacionPago(val('#np-adop')), adm = Number($('#np-adm').value || 0), total = Number($('#np-total').value || 0);
     if (!val('#np-dep')) return err('Falta el departamento');
     if (!total) return err('Falta el total');
     if (confirmar) {
@@ -1497,38 +1510,55 @@ async function modalPedido(ped = null) {
       if (ent !== 'agencia' && !val('#np-dir')) return err('Falta la dirección exacta');
       if (ent === 'agencia' && dni.length !== 8) return err('Para agencia el DNI es obligatorio (8 números)');
       if (ent === 'agencia' && !st.agencia) return err('Elige la agencia donde recoge');
-      if (ent !== 'lima' && !(adm > 0 && (op || st.comp))) return err('Falta el adelanto: monto y el N.º de operación o la foto del comprobante');
+      if (ent !== 'lima' && !(adm > 0 && (op || pg0.validado))) return err('Falta el adelanto: monto y N.º de operación del movimiento recibido.');
     }
-    $('#np-err').textContent = 'Guardando…';
+    const metodo = val('#np-admet');
+    const tieneAdelanto = ent !== 'lima' && adm > 0;
+    if (tieneAdelanto && !op && !pg0.validado) return err('Para guardar el adelanto, ingresa el N.º de operación. La foto sola no basta.');
+    const mismoAdelanto = pg0.id && normalizarOperacionPago(pg0.operacion) === op && Number(pg0.monto) === adm && String(pg0.metodo).toLowerCase() === metodo.toLowerCase();
+    if (tieneAdelanto && pg0.id && !mismoAdelanto) return err('Ya hay un abono en este pedido. Revisa el historial antes de modificarlo o agregar otro.');
+    $('#np-err', c).textContent = 'Guardando…';
     const datos = {
-      contacto_id: k.id, conversacion_id: sel.id, productos: [{ nombre: $('#np-prod').value, cantidad: Number($('#np-cant').value || 1), precio_total: total }], total,
+      contacto_id: k.id, conversacion_id: conversacionId, productos: [{ nombre: $('#np-prod').value, cantidad: Number($('#np-cant').value || 1), precio_total: total }], total,
       tipo_entrega: ent === 'agencia' ? 'agencia' : 'domicilio', adelanto: ent === 'lima' ? 0 : adm, metodo_pago: ent === 'lima' ? 'contraentrega' : 'adelanto',
       courier: ent === 'agencia' ? $('#np-cour').value : ent === 'domicilio' ? 'aliclik' : (P.courier && !/shalom|olva/i.test(P.courier) ? P.courier : 'motorizado'),
       agencia_id: ent === 'agencia' ? st.agencia?.id ?? null : null, agencia_nombre: ent === 'agencia' ? st.agencia?.nombre ?? null : null, agencia_direccion: ent === 'agencia' ? st.agencia?.direccion ?? null : null,
       recibe: val('#np-recibe') || null, celular: val('#np-cel') || null, departamento: val('#np-dep'), provincia: val('#np-prov') || null, distrito: val('#np-dist') || null,
       direccion: val('#np-dir') || (ent === 'agencia' ? st.agencia?.direccion : null) || null, referencia: val('#np-ref') || null,
     };
-    let pid = P.id;
+    let pid = pedidoIdActual;
     if (pid) { const { error } = await sb.from('pedidos').update(datos).eq('id', pid); if (error) return err(error.message); }
-    else { const { data, error } = await sb.from('pedidos').insert({ ...datos, estado: ent === 'lima' ? 'pendiente' : 'por_adelantar', asesora_id: yo.id }).select('id').single(); if (error) return err(error.message); pid = data.id; }
+    else { const { data, error } = await sb.from('pedidos').insert({ ...datos, estado: ent === 'lima' ? 'pendiente' : 'por_adelantar', asesora_id: registrador }).select('id').single(); if (error || !data?.id) { pagoPorVerificar = true; return err('Pedido por verificar. Revisa si se creó antes de volver a guardar.'); } pid = pedidoIdActual = data.id; }
     if (dni || val('#np-recibe')) await sb.from('contactos').update({ ...(dni ? { dni } : {}), ...(k.nombre ? {} : { nombre: val('#np-recibe') }) }).eq('id', k.id);
-    // adelanto
-    if (ent !== 'lima' && adm > 0 && (op || st.comp)) {
-      const ya = pg0.id && (pg0.operacion || '') === op;
-      if (ya) await sb.from('pagos').update({ monto: adm, metodo: $('#np-admet').value, comprobante_url: st.comp, ...(confirmar ? { validado: true } : {}) }).eq('id', pg0.id);
-      else { const { error } = await sb.from('pagos').insert({ pedido_id: pid, conversacion_id: sel.id, monto: adm, metodo: $('#np-admet').value, operacion: op || null, comprobante_url: st.comp, registrado_por: yo.id, validado: !!confirmar, verificacion: 'asesora' });
-        if (error) return err(/operacion/.test(error.message) ? '⚠ Ese N.º de operación ya se usó en otro pedido: posible comprobante repetido' : error.message); }
+    if (tieneAdelanto) {
+      if (mismoAdelanto && confirmar && !pg0.validado) {
+        const { data, error } = await sb.from('pagos').update({ validado: true }).eq('id', pg0.id).eq('pedido_id', pid).select('id').maybeSingle();
+        if (error || !data?.id) return alertaPago();
+      } else if (!pg0.id) {
+        const { data, error } = await sb.from('pagos').insert({ pedido_id: pid, conversacion_id: conversacionId, monto: adm, metodo, operacion: op, comprobante_url: st.comp, registrado_por: registrador, validado: !!confirmar, verificacion: 'asesora' }).select('id').maybeSingle();
+        if (error || !data?.id) return alertaPago();
+        Object.assign(pg0, { id: data.id, monto: adm, metodo, operacion: op, validado: !!confirmar });
+      }
     }
     if (confirmar) {
-      const { error } = await sb.from('pedidos').update({ estado: 'confirmado', confirmado_at: new Date().toISOString(), asesora_id: yo.id, confirmado_por_tipo: 'asesora' }).eq('id', pid);
+      const { error } = await sb.from('pedidos').update({ estado: 'confirmado' }).eq('id', pid);
       if (error) return err(error.message);
-      await sb.from('conversaciones').update({ estado: 'confirmado', etapa: 'venta', etapa_actualizada: new Date().toISOString(), monto_en_juego: total }).eq('id', sel.id);
-    } else await sb.from('conversaciones').update({ monto_en_juego: total, etapa: 'calificado' }).eq('id', sel.id);
+      await sb.from('conversaciones').update({ estado: 'confirmado', etapa: 'venta', etapa_actualizada: new Date().toISOString(), monto_en_juego: total }).eq('id', conversacionId);
+    } else await sb.from('conversaciones').update({ monto_en_juego: total, etapa: 'calificado' }).eq('id', conversacionId);
     cerrarModal(); toast(confirmar ? '✅ Confirmado: se está enviando a Unbox System' : 'Pedido guardado'); pintarFicha(); recargar();
     if (confirmar) setTimeout(pintarFicha, 6000);
     return true;
   };
-  $('#np-guardar').onclick = () => guardar(false); $('#np-conf').onclick = () => guardar(true);
+  const botonesPedido = ['#np-guardar', '#np-conf'].map((id) => $(id, c));
+  const guardarUnaVez = async (confirmar) => {
+    if (guardandoPedido || pagoPorVerificar || !c.isConnected) return;
+    guardandoPedido = true; botonesPedido.forEach((btn) => btn.disabled = true);
+    try { await guardar(confirmar); }
+    catch { pagoPorVerificar = true; $('#np-err', c).textContent = 'Por verificar. Revisa el pedido y sus pagos antes de volver a guardar.'; }
+    finally { guardandoPedido = false; if (!pagoPorVerificar) botonesPedido.forEach((btn) => btn.disabled = false); }
+  };
+  botonesPedido[0].onclick = () => guardarUnaVez(false);
+  botonesPedido[1].onclick = () => guardarUnaVez(true);
 }
 </script>
 <script>
@@ -2315,7 +2345,7 @@ function pintarPedidos() {
   $$('[data-est]', cuerpo).forEach((s) => s.onchange = () => cambiarEstado(pedidosCache.find((x) => x.id === s.dataset.est), s.value));
 }
 async function cambiarEstado(p, estado) {
-  const cambios = { estado }; if (estado === 'confirmado' && !p.asesora_id) cambios.asesora_id = yo.id;
+  const cambios = { estado };
   const { error } = await sb.from('pedidos').update(cambios).eq('id', p.id);
   if (error) return toast(error.message); Object.assign(p, cambios); toast(`${p.numero || 'Pedido'} → ${CONFIG.estadosPedido[estado]}`); pintarCabPedidos();
 }

@@ -32,7 +32,7 @@ test('Cobranza: compromisos, avisos, cambio de día en Lima y cierre (sin servic
         ...Array.from({ length: 11 }, (_, i) => fila(String(100 + i), 'Extra ' + i, { promesa_fecha: '2026-12-10' })),
       ];
       const inserts = [];
-      window.__prueba = { casos, inserts, buscarFalla: false, paginas: [] };
+      window.__prueba = { casos, inserts, buscarFalla: false, paginas: [], pagos: [] };
       const ok = (data) => ({ data, error: null });
       function from(tabla) {
         const filtros = {}, w = { select: (cols) => { filtros.campos = cols; return w; }, order: () => w, limit: () => w, or: () => w, in: (campo, set) => { filtros.in = [campo, set]; return w; }, gte: () => w,
@@ -74,7 +74,11 @@ test('Cobranza: compromisos, avisos, cambio de día en Lima y cierre (sin servic
         auth: { getSession: async () => ok({ session: { user: { id: 'gestora1' } } }) },
         from, rpc: async (nombre, args) => ok(nombre === 'cobranza_buscar' && !window.__prueba.buscarFalla ? structuredClone(casos.filter((x) => x.numero === String(args.q))) : []),
         channel: () => ({ on: () => ({ subscribe() {} }) }),
-        functions: { invoke: async () => ok({ ok: true }) },
+        functions: { invoke: async (nombre, { body }) => {
+          if (nombre !== 'cobranza-pago') return ok({ ok: true });
+          window.__prueba.pagos.push(body);
+          return { data: null, error: new Error('respuesta perdida simulada') };
+        } },
       }) };
     });
     const html = fs.readFileSync(path.join(__dirname, '..', 'cobranza.html'), 'utf8');
@@ -92,6 +96,17 @@ test('Cobranza: compromisos, avisos, cambio de día en Lima y cierre (sin servic
     assert.equal(await card('3').count(), 0);
     assert.equal(await alertas.locator('[data-al="c:2:2026-12-11"]').count(), 0);
     assert.equal(await alertas.locator('[data-al="a27"]').count(), 0);
+
+    await card('1').locator('[data-a="pago"]').click();
+    await page.getByRole('button', { name: /Guardar pago/ }).click();
+    await page.locator('#p-err').getByText(/N.º de operación/).waitFor();
+    assert.equal(await page.evaluate(() => window.__prueba.pagos.length), 0);
+    await page.locator('#f-pago input[name="op"]').fill(' 123 45 ');
+    await page.getByRole('button', { name: /Guardar pago/ }).click();
+    await page.locator('#p-err').getByText(/Por verificar/).waitFor();
+    assert.equal(await page.locator('#p-ok').isDisabled(), true);
+    assert.deepEqual(await page.evaluate(() => window.__prueba.pagos.map((p) => p.operacion)), ['12345']);
+    await page.getByRole('button', { name: 'Cancelar', exact: true }).click();
 
     // Un clic exitoso revisa una sola alerta, no las demás ni el caso.
     await page.evaluate(() => { window.__prueba.buscarFalla = true; });

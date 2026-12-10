@@ -609,7 +609,7 @@ function registrarPago(id) {
     <label>Monto pagado (S/)<input name="monto" type="number" step="0.01" min="0.1" value="${falta || ''}" required></label>
     <label>Método<select name="metodo"><option>YAPE</option><option>PLIN</option><option>BCP</option><option>INTERBANK</option><option>BBVA</option><option>SCOTIABANK</option><option>EFECTIVO</option></select></label>
     <label>Foto del comprobante<input name="foto" type="file" accept="image/*"><span class="muted" style="font-size:12px">Al subirla se lee sola el N.º de operación</span></label>
-    <label>N.º de operación<input name="op" placeholder="Ej.: 12345678"></label>
+    <label>N.º de operación<input name="op" placeholder="Obligatorio para pagos digitales"></label>
     <div id="p-err" class="muted" style="color:#B42318"></div>
     <div class="fila" style="justify-content:flex-end"><button type="button" class="btn" data-cerrar>Cancelar</button><button class="btn pri" id="p-ok">💾 Guardar pago</button></div></form>`);
   const fp = $('#f-pago');
@@ -626,15 +626,46 @@ function registrarPago(id) {
       er.textContent = (data.operacion ? `✅ N.º de operación: ${data.operacion}` : '⚠ No se ve el N.º de operación: escríbelo a mano') + (data.monto ? ` · el comprobante dice S/ ${data.monto}` : '') + (dif ? ' (distinto al monto puesto: revisa)' : '');
     } catch (e) { er.textContent = ''; }
   };
-  $('#f-pago').onsubmit = async (e) => {
-    e.preventDefault(); const f = e.target, b = $('#p-ok'); b.disabled = true; b.textContent = 'Guardando…';
+  const boton = $('#p-ok'), aviso = $('#p-err');
+  let fase = 'listo';
+  fp.onsubmit = async (e) => {
+    e.preventDefault();
+    if (fase !== 'listo') return;
+    const f = e.target;
+    const monto = Number(f.monto.value), metodo = f.metodo.value;
+    const operacion = f.op.value.replace(/[\s\u200B-\u200D\u2060\uFEFF]/g, '');
+    const informar = (texto) => { aviso.style.color = '#B42318'; aviso.textContent = texto; };
+    if (!Number.isFinite(monto) || monto <= 0) return informar('Ingresa un monto mayor a cero.');
+    if (metodo !== 'EFECTIVO' && !operacion) return informar('Ingresa el N.º de operación del movimiento recibido. La foto sola no basta.');
+    fase = 'guardando'; boton.disabled = true; boton.textContent = 'Guardando…';
+    let foto;
     try {
-      const foto = f.foto.files[0] ? await achicarFoto(f.foto.files[0]) : null;
-      const { data, error } = await sb.functions.invoke('cobranza-pago', { body: { caso_id: id, monto: Number(f.monto.value), metodo: f.metodo.value, operacion: f.op.value.trim(), foto_base64: foto } });
-      if (error || data?.error) { let m = data?.error; if (!m && error?.context) { try { m = (await error.context.json()).error; } catch (er) {} } throw new Error(m || error.message); }
-      cerrarModal(); toast(data.completo ? '💰 Pago guardado en Unbox System: ¡saldo completo! La clave se envía sola al cliente' : `💳 Pago guardado en Unbox System. Falta ${soles(Math.max(0, Number(data.saldo) - Number(data.pagado)))}`);
-      await cargar();
-    } catch (er) { $('#p-err').style.color = '#B42318'; $('#p-err').textContent = er.message; b.disabled = false; b.textContent = '💾 Guardar pago'; }
+      foto = f.foto.files[0] ? await achicarFoto(f.foto.files[0]) : null;
+    } catch {
+      fase = 'listo'; boton.disabled = false; boton.textContent = '💾 Guardar pago';
+      return informar('No se pudo preparar la foto. No se envió el pago.');
+    }
+    if (!fp.isConnected) return;
+    let data;
+    try {
+      const respuesta = await sb.functions.invoke('cobranza-pago', { body: { caso_id: id, monto, metodo, operacion, foto_base64: foto } });
+      data = respuesta.data;
+      if (respuesta.error || !data?.ok || data.error) {
+        let detalle = data?.error;
+        if (!detalle && respuesta.error?.context) { try { detalle = (await respuesta.error.context.json()).error; } catch {} }
+        throw new Error(typeof detalle === 'string' ? detalle : '');
+      }
+    } catch (error) {
+      fase = 'verificar'; boton.textContent = 'Por verificar';
+      const detalle = error.message ? ` Detalle: ${error.message}` : '';
+      informar('Por verificar: busca el movimiento en Unbox System antes de volver a registrar.' + detalle);
+      if (!fp.isConnected) toast('Pago por verificar: consulta Unbox System antes de volver a registrar.');
+      return;
+    }
+    if (fp.isConnected) cerrarModal();
+    const queda = data.saldo != null && data.pagado != null ? Number(data.saldo) - Number(data.pagado) : NaN;
+    toast(data.completo ? '💰 Pago guardado en Unbox System: saldo completo' : Number.isFinite(queda) ? `💳 Pago guardado en Unbox System. Falta ${soles(Math.max(0, queda))}` : '💳 Pago guardado en Unbox System. Actualiza para ver el saldo.');
+    await cargar();
   };
 }
 
