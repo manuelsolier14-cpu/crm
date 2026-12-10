@@ -1,0 +1,141 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { test } = require('node:test');
+const { chromium } = require('playwright');
+
+test('Cobranza: compromisos, avisos, cambio de día en Lima y cierre (sin servicios externos)', async () => {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: ['--no-sandbox'] });
+  try {
+    const page = await browser.newPage();
+    const errores = [], externos = [];
+    page.on('pageerror', (e) => errores.push(e.message));
+    await page.clock.install({ time: new Date('2026-12-11T04:59:00.000Z') });
+    await page.addInitScript(() => {
+      Object.defineProperty(window, 'Notification', { configurable: true, value: class { static permission = 'denied'; } });
+      // El aviso de sonido no es necesario para ejercitar sus acciones.
+      window.AudioContext = undefined;
+      const fila = (id, nombre, valores = {}) => ({
+        id, cliente: nombre, numero: id.padStart(3, '0'), nivel: 'cobrar_hoy',
+        nivel_orden: 2, puntaje: 65, saldo: 75, cobrador_id: 'gestora1',
+        cobrador: 'Gestora de prueba', dias_en_agencia: 0,
+        estado_envio: 'en_agencia', celular: '900000000', ...valores,
+      });
+      const casos = [
+        fila('1', 'Prueba ordinario'),
+        fila('2', 'Prueba futuro', { promesa_fecha: '2026-12-11', nivel: 'se_pierde', ultima_nota: 'Compromiso de recojo: Viernes' }),
+        fila('3', 'Prueba hoy', { promesa_fecha: '2026-12-10', ultima_nota: 'Compromiso de pago: Transferencia' }),
+        fila('4', 'Prueba vencido', { promesa_fecha: '2026-12-08', nivel: 'preparar', dias_en_agencia: 4 }),
+        fila('5', 'Prueba cerrado', { promesa_fecha: '2026-12-10', nivel: 'cerrado', cobrado_at: '2026-12-10T12:00:00Z' }),
+        fila('6', 'Prueba otra cartera', { promesa_fecha: '2026-12-10', cobrador_id: 'gestora2' }),
+        fila('7', 'Prueba rechazo', { promesa_fecha: '2026-12-10', nivel: 'rescate', dias_en_agencia: 2 }),
+        ...Array.from({ length: 11 }, (_, i) => fila(String(100 + i), 'Extra ' + i, { promesa_fecha: '2026-12-10' })),
+      ];
+      const inserts = [];
+      window.__prueba = { casos, inserts, buscarFalla: false, paginas: [] };
+      const ok = (data) => ({ data, error: null });
+      function from(tabla) {
+        const filtros = {}, w = { select: (cols) => { filtros.campos = cols; return w; }, order: () => w, limit: () => w, or: () => w, in: (campo, set) => { filtros.in = [campo, set]; return w; }, gte: () => w,
+          neq: (campo, valor) => { (filtros.neq ||= []).push([campo, valor]); return w; },
+          eq: (campo, valor) => { (filtros.eq ||= []).push([campo, valor]); return w; },
+          is: () => w,
+          not: (campo, op, valor) => { (filtros.not ||= []).push([campo, op, valor]); return w; },
+          range: (a, b) => { filtros.rango = [a, b]; return w; },
+          single: () => Promise.resolve(ok({ id: 'gestora1', rol: 'cobranza', nombre: 'Gestora de prueba', activo: true })),
+          insert: (f) => {
+            inserts.push(f);
+            const x = casos.find((c) => c.id === f.caso_id);
+            if (x && f.accion === 'promete') { x.promesa_fecha = f.promesa_fecha; x.etapa = 'promete'; x.ultima_nota = f.nota; }
+            if (x && f.accion === 'recogio') { x.nivel = 'cerrado'; x.entregado_at = new Date().toISOString(); }
+            return Promise.resolve(ok(null));
+          },
+          then: (resolve) => {
+            if (tabla === 'cobranza_casos' && filtros.campos === 'id,promesa_fecha') {
+              const filas = casos.filter((x) => x.promesa_fecha && (filtros.eq || []).every(([k, v]) => x[k] === v));
+              window.__prueba.paginas.push(filtros.rango[0]);
+              return resolve(ok(filas.slice(filtros.rango[0], filtros.rango[1] + 1).map(({ id, promesa_fecha }) => ({ id, promesa_fecha }))));
+            }
+            if (tabla === 'cobranza_prioridad') {
+              let rows = casos.filter((x) => (filtros.neq || []).every(([k, v]) => x[k] !== v) && (filtros.eq || []).every(([k, v]) => x[k] === v));
+              if (filtros.in) {
+                const [campo, set] = filtros.in;
+                if (filtros.campos === '*' || /dni|clave_recojo/.test(filtros.campos)) throw new Error('La consulta adicional no puede pedir datos privados innecesarios');
+                rows = rows.filter((x) => set.includes(x[campo]));
+              } else rows = rows.filter((x) => x.id !== '4'); // el vencido solo llega de la consulta de compromisos
+              return resolve(ok(structuredClone(rows)));
+            }
+            if (tabla === 'cobranza_avisos') return resolve(ok([{ caso_id: '2', hito: 7, via: 'mensaje' }]));
+            return resolve(ok([]));
+          },
+        };
+        return w;
+      }
+      window.supabase = { createClient: () => ({
+        auth: { getSession: async () => ok({ session: { user: { id: 'gestora1' } } }) },
+        from, rpc: async (nombre, args) => ok(nombre === 'cobranza_buscar' && !window.__prueba.buscarFalla ? structuredClone(casos.filter((x) => x.numero === String(args.q))) : []),
+        channel: () => ({ on: () => ({ subscribe() {} }) }),
+        functions: { invoke: async () => ok({ ok: true }) },
+      }) };
+    });
+    const html = fs.readFileSync(path.join(__dirname, '..', 'cobranza.html'), 'utf8');
+    await page.route('**/*', async (route) => {
+      const url = route.request().url();
+      if (url === 'http://crm.test/cobranza.html') await route.fulfill({ contentType: 'text/html', body: html });
+      else if (url.startsWith('https://cdn.jsdelivr.net/') || url.startsWith('https://fonts.googleapis.com/') || url === 'http://crm.test/icono-unbox.jpg') await route.fulfill({ status: 204, body: '' });
+      else { externos.push(url); await route.abort(); }
+    });
+    await page.goto('http://crm.test/cobranza.html');
+    const contenido = page.locator('.contenido'), alertas = page.locator('#alertas-cob');
+    const card = (id) => contenido.locator('[data-id="' + id + '"]');
+    await card('1').waitFor();
+    assert.equal(await card('2').count(), 0);
+    assert.equal(await card('3').count(), 0);
+    assert.equal(await alertas.locator('[data-al="c:2:2026-12-11"]').count(), 0);
+    assert.equal(await alertas.locator('[data-al="a27"]').count(), 0);
+
+    // Un clic exitoso revisa una sola alerta, no las demás ni el caso.
+    await page.evaluate(() => { window.__prueba.buscarFalla = true; });
+    await alertas.locator('[data-al="l1"]').click();
+    assert.equal(await alertas.locator('[data-al="l1"]').count(), 1);
+    await page.evaluate(() => { window.__prueba.buscarFalla = false; });
+    await alertas.locator('[data-al="l1"]').click();
+    await alertas.locator('[data-al="l1"]').waitFor({ state: 'detached' });
+    await alertas.locator('[data-al="c:3:2026-12-10"]').click();
+    await card('3').waitFor();
+    await alertas.locator('[data-al="c:3:2026-12-10"]').waitFor({ state: 'detached' });
+    assert.equal(await alertas.locator('[data-al="c:4:2026-12-08"]').count(), 1);
+    assert.equal(await contenido.getByRole('heading', { name: 'Acordados para hoy · 12', exact: true }).count(), 1);
+    assert.equal(await contenido.getByRole('heading', { name: 'Vencidos que siguen abiertos · 1', exact: true }).count(), 1);
+    assert.equal(await card('5').count(), 0);
+    assert.equal(await card('6').count(), 0);
+    assert.equal(await card('7').count(), 0);
+
+    // Reprogramar desde la interfaz guarda el tipo y la fecha, y quita el aviso de hoy.
+    await card('3').locator('[data-a="promete"]').click();
+    await page.locator('#f-modal select[name="tipo"]').selectOption('pago');
+    await page.locator('#f-modal input[name="fecha"]').fill('2026-12-13');
+    await page.locator('#f-modal button.pri').click();
+    await card('3').waitFor({ state: 'detached' });
+    const guardado = await page.evaluate(() => window.__prueba.inserts.at(-1));
+    assert.equal(guardado.promesa_fecha, '2026-12-13');
+    assert.equal(guardado.nota, 'Compromiso de pago: fecha acordada');
+
+    await page.locator('button[data-tab="promete"]').click();
+    await card('2').waitFor();
+    assert.equal(await card('2').locator('[data-a="llamar"],[data-a="wa"]').count(), 0);
+    assert.equal(await card('3').count(), 1);
+    await page.locator('#al-ok').click();
+    await alertas.waitFor({ state: 'detached' });
+    await page.clock.fastForward('02:00'); // 00:01 en Lima
+    await alertas.locator('[data-al="c:2:2026-12-11"]').waitFor();
+    assert.equal(await card('2').count(), 0);
+    await alertas.locator('[data-al="c:2:2026-12-11"]').click();
+    await card('2').locator('[data-a="llamar"]').waitFor();
+    assert.equal(await card('4').count(), 1);
+    await card('2').locator('[data-a="recogio"]').click();
+    await card('2').waitFor({ state: 'detached' });
+    assert.equal(await card('4').count(), 1);
+    assert.deepEqual(errores, []);
+    assert.deepEqual(externos, []);
+  } finally { await browser.close(); }
+});

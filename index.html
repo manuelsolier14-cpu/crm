@@ -1196,23 +1196,51 @@ function abrirRapidas(q) {
 function cerrarPop() { const p = $('#pop'); if (p) p.remove(); }
 
 // ---------- Sugerencias y correcciones de la IA ----------
+const sugerenciasOcultas = new Map();
+async function consumirSugerencia(id, texto) {
+  if (sel?.id !== id || sel.sugerencia_ia !== texto) return;
+  sugerenciasOcultas.delete(id);
+  sugerenciasOcultas.set(id, texto);
+  if (sugerenciasOcultas.size > 500) sugerenciasOcultas.delete(sugerenciasOcultas.keys().next().value);
+  pintarSugerencia();
+  try {
+    const { error } = await sb.from('conversaciones').update({ sugerencia_ia: null }).eq('id', id).eq('sugerencia_ia', texto);
+    if (error) throw error;
+    // No borres una sugerencia nueva ni la de otro chat durante un cambio de vista.
+    for (const c of convs) if (c.id === id && c.sugerencia_ia === texto) c.sugerencia_ia = null;
+    if (sel?.id === id && sel.sugerencia_ia === texto) { sel.sugerencia_ia = null; pintarSugerencia(); }
+  } catch {
+    // El cierre visual no depende de la red; avisa si no se pudo guardar.
+    toast('La sugerencia se cerró aquí, pero no se pudo guardar el cambio.');
+  }
+}
 function pintarSugerencia() {
   const box = $('#sug'); if (!box || !sel) return;
-  const s = sel.sugerencia_ia, r = sel.resumen_ia;
-  if (!s && !r) { box.classList.add('hidden'); return; }
+  const id = sel.id, valor = sel.sugerencia_ia, r = sel.resumen_ia;
+  if (valor && sugerenciasOcultas.has(id) && sugerenciasOcultas.get(id) !== valor) sugerenciasOcultas.delete(id);
+  const s = sugerenciasOcultas.get(id) === valor ? null : valor;
+  if (!s && !r) { box.innerHTML = ''; box.classList.add('hidden'); return; }
   box.classList.remove('hidden');
   box.innerHTML = `${r ? `<div class="res" title="Toca para ver todo" style="font-size:12.5px"><b style="color:var(--mo)">Resumen del bot:</b> ${esc(r)}</div>` : ''}
     ${s ? `<div class="sg" title="Toca para ver todo"><b style="color:var(--mo)">✨ Sugerencia:</b> ${esc(s)}</div><div class="fila"><button class="btn sm pri" id="sug-usar">Usar</button><button class="btn sm" id="sug-desc">Descartar</button></div>` : ''}`;
   const res = $('#sug .res'); if (res) res.onclick = () => res.classList.toggle('abierto');
   const sg = $('#sug .sg'); if (sg) sg.onclick = () => sg.classList.toggle('abierto');
-  if ($('#sug-usar')) $('#sug-usar').onclick = () => { $('#txt').value = s; $('#txt').focus(); actualizarConv({ sugerencia_ia: null }); };
-  if ($('#sug-desc')) $('#sug-desc').onclick = () => actualizarConv({ sugerencia_ia: null });
+  if ($('#sug-usar')) $('#sug-usar').onclick = () => {
+    if (sel?.id !== id || sel.sugerencia_ia !== s) return;
+    $('#txt').value = s; $('#txt').focus(); consumirSugerencia(id, s);
+  };
+  if ($('#sug-desc')) $('#sug-desc').onclick = () => consumirSugerencia(id, s);
 }
 async function pedirSugerencia() {
-  const b = $('#b-ia'); b.disabled = true; toast('El bot está pensando una respuesta…');
-  try { const r = await llamar('agente', { conversacion_id: sel.id, sugerir: true }); if (r.respuesta) { sel.sugerencia_ia = r.respuesta; pintarSugerencia(); } else toast('El último mensaje no es del cliente: no hay nada que responder'); }
-  catch (e) { toast(e.message); }
-  b.disabled = false;
+  const id = sel?.id, b = $('#b-ia'); if (!id || !b) return;
+  b.disabled = true; toast('El bot está pensando una respuesta…');
+  try {
+    const r = await llamar('agente', { conversacion_id: id, sugerir: true });
+    if (sel?.id !== id) return;
+    if (r.respuesta) { sugerenciasOcultas.delete(id); sel.sugerencia_ia = r.respuesta; pintarSugerencia(); }
+    else toast('El último mensaje no es del cliente: no hay nada que responder');
+  } catch (e) { if (sel?.id === id) toast(e.message); }
+  finally { b.disabled = false; }
 }
 function corregirBot(m) {
   const previo = [...$$('#msgs .m.in')].filter((x) => Number(x.dataset.mid) < Number(m.id)).pop();
@@ -1245,7 +1273,8 @@ function elegirEtiqueta(c) {
 }
 // ---------- Ficha del cliente ----------
 async function pintarFicha() {
-  const c = sel, k = c.contactos || {};
+  const c = sel; if (!c) return;
+  const k = c.contactos || {};
   const [{ data: peds }, { data: pagos }] = await Promise.all([
     sb.from('pedidos').select('*').eq('contacto_id', k.id).order('created_at', { ascending: false }).limit(10),
     sb.from('pagos').select('*').eq('conversacion_id', c.id).order('created_at', { ascending: false }),
@@ -1272,6 +1301,7 @@ async function pintarFicha() {
       <label>Notas<textarea id="c-notas" rows="2">${esc(k.notas || '')}</textarea></label>
       <button class="btn sm" id="c-guardar">Guardar</button></div>
     <div id="ficha-guia"></div>
+    <div id="ficha-cobro"></div>
     <div class="card col" style="padding:12px"><div class="entre"><div class="k muted" style="font-size:12px;font-weight:600">PEDIDOS</div><button class="btn sm" id="p-nuevo">${ic('mas')}Pedido</button></div>
       ${(peds || []).length ? peds.map((p) => {
         const pp = (pagos || []).filter((x) => x.pedido_id === p.id);
@@ -1280,7 +1310,8 @@ async function pintarFicha() {
         <div class="muted" style="font-size:12px">${esc((p.productos || []).map((x) => `${x.cantidad}× ${x.nombre}`).join(', '))}</div>
         <div class="muted" style="font-size:12px">${esc([p.departamento, p.provincia, p.distrito].filter(Boolean).join(' › '))}${p.direccion ? ' · ' + esc(p.direccion) : ''}${p.courier ? ' · ' + esc(p.courier) : ''}</div>
         ${p.erp_sync_error ? `<div style="color:var(--rd);font-size:12px">⚠ No pasó a Unbox System: ${esc(p.erp_sync_error)}</div>` : p.erp_pedido_id ? '<div style="color:var(--ok);font-size:12px">✓ En Unbox System</div>' : ''}
-        ${pp.map((x) => `<div class="entre" style="font-size:12px;background:var(--p3);border-radius:8px;padding:6px 8px"><span>Pago ${din(x.monto)} · ${esc(x.metodo || '')}${x.operacion ? ' · op. ' + esc(x.operacion) : ''}${x.verificacion === 'ok' ? ' <b style="color:var(--ok)" title="Nombre, monto, fecha y operación correctos">· ✅ IA verificó</b>' : x.verificacion === 'revisar' ? ` <b style="color:var(--rd)" title="${esc(x.motivo || '')}">· ⚠️ Revisar</b>` : ''}${x.comprobante_url ? ` · <a href="${esc(x.comprobante_url)}" target="_blank">ver comprobante</a>` : ''}${x.motivo ? `<div style="color:var(--rd);font-size:11.5px">${esc(x.motivo)}</div>` : ''}</span>${x.validado ? '<span class="chip" style="color:var(--ok)">Validado</span>' : esJefa() ? `<button class="btn sm ok" data-validar="${x.id}">Validar</button>` : '<span class="chip">Por validar</span>'}</div>`).join('')}
+        ${pp.length ? '<div class="muted" style="font-size:12px;font-weight:600">Historial de pagos en el CRM</div>' : ''}
+        ${pp.map((x) => `<div class="entre" style="font-size:12px;background:var(--p3);border-radius:8px;padding:6px 8px"><span>Pago ${din(x.monto)} · ${esc(x.metodo || '')}${x.operacion ? ' · op. ' + esc(x.operacion) : ''}${x.verificacion === 'ok' ? ' <b style="color:var(--ok)" title="Nombre, monto, fecha y operación correctos">· ✅ IA verificó</b>' : x.verificacion === 'revisar' ? ` <b style="color:var(--rd)" title="${esc(x.motivo || '')}">· ⚠️ Revisar</b>` : ''}${x.comprobante_url ? ` · <a href="${esc(x.comprobante_url)}" target="_blank" rel="noopener noreferrer">ver comprobante</a>` : ''}${x.fecha_pago || x.created_at ? `<div class="muted">${esc(horaLarga(x.fecha_pago || x.created_at))}</div>` : ''}${x.motivo ? `<div style="color:var(--rd);font-size:11.5px">${esc(x.motivo)}</div>` : ''}</span>${x.validado ? '<span class="chip" style="color:var(--ok)">Validado</span>' : esJefa() ? `<button class="btn sm ok" data-validar="${x.id}">Validar</button>` : '<span class="chip">Por validar</span>'}</div>`).join('')}
         <div class="fila"><select data-ped="${p.id}" style="flex:1">${Object.entries(CONFIG.estadosPedido).map(([kk, v]) => `<option value="${kk}" ${kk === p.estado ? 'selected' : ''}>${v}</option>`).join('')}</select><button class="btn sm" data-editp="${p.id}">✏️ Completar / confirmar</button><button class="btn sm" data-pago="${p.id}">+ Pago</button></div></div>`;
       }).join('') : '<div class="muted" style="font-size:13px">Sin pedidos todavía.</div>'}
     </div>`;
@@ -1298,7 +1329,7 @@ async function pintarFicha() {
   $$('#ficha [data-pago]').forEach((b) => b.onclick = () => modalPago(b.dataset.pago));
   $('#p-nuevo').onclick = () => modalPedido();
   $$('#ficha [data-editp]').forEach((b) => b.onclick = () => modalPedido((peds || []).find((x) => x.id === b.dataset.editp)));
-  cargarGuiaFicha(k.telefono);
+  cargarResumenCobranzaFicha(c, peds || [], cargarGuiaFicha(k.telefono, c.id));
   $('#ficha-tabs').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; fichaTab = b.dataset.t; $$('#ficha-tabs button').forEach((x) => x.classList.toggle('on', x === b)); $('#ficha-c').classList.toggle('hidden', fichaTab !== 'c'); $('#ficha-r').classList.toggle('hidden', fichaTab !== 'r'); };
   const pintarR = (q = '') => { $('#ficha-r').innerHTML = rrTabs() + `<input id="fr-q" placeholder="Buscar respuesta…" value="${esc(q)}">` + (rrLista(q).map((r) => `<div class="rr-mini"><div class="entre"><b>${esc(r.nombre || '/' + r.atajo)}</b><span>${esMia(r) ? '<span class="rr-pers">Mía</span> ' : ''}${iconosPasos(r)}${esMia(r) ? ` <button class="btn ico sm" data-fed="${r.id}" title="Editar" style="border:0">✏️</button>` : ''}</span></div><div class="muted" style="font-size:12px;white-space:pre-wrap">${esc(resumenRapida(r).slice(0, 140))}</div><div class="fila" style="gap:6px">${pasosDe(r).length === 1 && pasosDe(r)[0].tipo === 'texto' ? `<button class="btn sm" data-usar="${r.id}">Poner en el chat</button>` : ''}<button class="btn sm pri" data-env="${r.id}">${ic('enviar')}Enviar${pasosDe(r).length > 1 ? ` (${pasosDe(r).length})` : ''}</button></div></div>`).join('') || `<div class="muted" style="padding:12px;font-size:13px">${rrFiltro === 'mias' ? 'Aún no tienes respuestas propias. Toca ＋ para crear la tuya.' : 'No hay respuestas con ese texto.'}</div>`);
     rrTabsEventos($('#ficha-r'), () => pintarR($('#fr-q')?.value || ''));
@@ -1310,16 +1341,72 @@ async function pintarFicha() {
   pintarR(); window._pintarR = () => $('#ficha-r') && pintarR($('#fr-q')?.value || '');
 }
 function modalPago(pedidoId) {
+  const conversa = sel?.id, registrador = yo?.id;
+  if (!pedidoId || !conversa || !registrador) return;
   const c = abrirModal(`<h3>Registrar pago</h3>
     <label>Monto (${CONFIG.moneda})<input id="pg-monto" type="number" step="0.01" min="0.01" value="30"></label>
     <label>Método<select id="pg-met"><option>Yape</option><option>Plin</option><option>BCP</option><option>Interbank</option><option>BBVA</option><option>Efectivo motorizado</option><option>Agencia</option></select></label>
     <label>N.º de operación<input id="pg-op" placeholder="Para detectar comprobantes repetidos"></label>
     <div class="err" id="pg-err"></div><div class="fila" style="justify-content:flex-end"><button class="btn" data-cerrar>Cancelar</button><button class="btn ok" id="pg-ok">Guardar pago</button></div>`);
-  $('#pg-ok', c).onclick = async () => {
-    const op = $('#pg-op').value.trim() || null;
-    const { error } = await sb.from('pagos').insert({ pedido_id: pedidoId, conversacion_id: sel.id, monto: Number($('#pg-monto').value), metodo: $('#pg-met').value, operacion: op, registrado_por: yo.id });
-    if (error) { $('#pg-err').textContent = /operacion/.test(error.message) ? '⚠ Esa operación ya fue registrada: posible comprobante repetido' : error.message; return; }
-    cerrarModal(); toast('Pago guardado'); pintarFicha();
+  const guardar = $('#pg-ok', c), aviso = $('#pg-err', c);
+  guardar.onclick = async () => {
+    if (guardar.disabled || !c.isConnected) return;
+    if (sel?.id !== conversa || yo?.id !== registrador) { aviso.textContent = 'Cambiaste de conversación. Abre el pago desde el pedido correcto.'; return; }
+    const monto = Number($('#pg-monto', c).value);
+    if (!Number.isFinite(monto) || monto <= 0) { aviso.textContent = 'Ingresa un monto mayor a cero.'; return; }
+    const op = $('#pg-op', c).value.trim() || null;
+    guardar.disabled = true; aviso.textContent = ''; guardar.textContent = 'Guardando…';
+    try {
+      const { error } = await sb.from('pagos').insert({ pedido_id: pedidoId, conversacion_id: conversa, monto, metodo: $('#pg-met', c).value, operacion: op, registrado_por: registrador });
+      if (error) { aviso.textContent = error.code === '23505' ? '⚠ Esa operación ya fue registrada: revisa los pagos del pedido.' : 'No se confirmó el registro. Revisa el historial antes de intentar de nuevo.'; return; }
+      if (c.isConnected) cerrarModal();
+      toast('Pago guardado en el CRM');
+      if (sel?.id === conversa) pintarFicha();
+    } catch {
+      aviso.textContent = 'No se confirmó el registro. Revisa el historial antes de intentar de nuevo.';
+    } finally {
+      guardar.disabled = false; guardar.textContent = 'Guardar pago';
+    }
+  };
+}
+// Vista local: no habilitar el registro hasta validar almacenamiento privado e idempotencia.
+function modalPagoCobranza({ casoId, erpId, numero, conversacionId, saldo } = {}) {
+  if (!['cobranza', 'admin', 'supervisora'].includes(yo?.rol) || sel?.id !== conversacionId || !casoId || !erpId || !numero) return;
+  const saldoVista = saldo == null || saldo === '' || !Number.isFinite(Number(saldo)) ? '' : String(Math.max(0, Number(saldo)));
+  const c = abrirModal(`<h3>Pago en Unbox System · pedido #${esc(numero)}</h3>
+    <label>Monto (${CONFIG.moneda})<input id="uc-pago-monto" type="number" step="0.01" min="0.01" value="${saldoVista}"></label>
+    <label>Método<select><option>Yape</option><option>Plin</option><option>Transferencia</option><option>Efectivo</option></select></label>
+    <label>N.º de operación<input autocomplete="off" maxlength="80"></label>
+    <label>Foto del comprobante<input id="uc-pago-foto" type="file" accept="image/jpeg,image/png,image/webp"></label>
+    <img id="uc-pago-vista" alt="Vista previa del comprobante" hidden style="max-height:165px;max-width:100%;object-fit:contain">
+    <div id="uc-pago-estado" class="muted" role="status">La foto se puede revisar aquí. Todavía no se sube ni se registra un pago.</div>
+    <div class="fila" style="justify-content:flex-end"><button type="button" class="btn" data-cerrar>Cerrar</button><button type="button" class="btn pri" disabled>Registrar en Unbox System</button></div>
+    <small class="muted">Bloqueado hasta habilitar el almacenamiento privado y la protección contra pagos duplicados.</small>`);
+  const foto = $('#uc-pago-foto', c), vista = $('#uc-pago-vista', c), estado = $('#uc-pago-estado', c);
+  const mensaje = 'La foto se puede revisar aquí. Todavía no se sube ni se registra un pago.';
+  foto.onchange = () => {
+    vista.hidden = true; vista.removeAttribute('src'); estado.textContent = mensaje;
+    const f = foto.files?.[0]; if (!f) return;
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(f.type) || f.size < 1 || f.size > 6_000_000) {
+      foto.value = ''; estado.textContent = 'Elige una foto JPG, PNG o WEBP de hasta 6 MB.'; return;
+    }
+    const lector = new FileReader();
+    const vigente = () => c.isConnected && sel?.id === conversacionId && foto.files?.[0] === f;
+    const fallo = () => {
+      if (!vigente()) return;
+      vista.hidden = true; vista.removeAttribute('src'); foto.value = '';
+      estado.textContent = 'No se pudo abrir esta foto. Elige otro archivo.';
+    };
+    lector.onerror = fallo;
+    lector.onload = () => {
+      if (!vigente()) return;
+      const src = lector.result;
+      if (typeof src !== 'string' || !/^data:image\/(jpeg|png|webp);base64,/.test(src)) { fallo(); return; }
+      vista.onerror = fallo;
+      vista.onload = () => { if (vigente() && vista.getAttribute('src') === src) { vista.hidden = false; estado.textContent = 'Vista previa local. Esta foto no se ha enviado.'; } };
+      vista.src = src;
+    };
+    lector.readAsDataURL(f);
   };
 }
 async function modalPedido(ped = null) {
@@ -2308,14 +2395,94 @@ async function verTicket(numero) {
     if (sel?.id === x.conversacion_id && typeof recargar === 'function') recargar();
   };
 }
-async function cargarGuiaFicha(telefono) {
-  const box = $('#ficha-guia'); if (!box || !telefono) return;
+const UUID_FICHA = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+function idsCobranzaFicha(pedidos, guias) {
+  const ids = (xs) => [...new Set(xs.filter((id) => typeof id === 'string' && UUID_FICHA.test(id)))];
+  return {
+    pedido_id: ids(pedidos.map((p) => p.id)),
+    erp_id: ids([...pedidos.map((p) => p.erp_pedido_id), ...guias.map((g) => String(g.id || '').startsWith('e:') ? g.id.slice(2) : null)]),
+    id: ids(guias.map((g) => String(g.id || '').startsWith('z:') ? g.id.slice(2) : null)),
+  };
+}
+function telefonoCobranzaFicha(valor) {
+  const d = String(valor || '').replace(/\D/g, '');
+  return /^9\d{8}$/.test(d) ? `51${d}` : d;
+}
+function importesCobranzaFicha(caso) {
+  const cents = (v) => v == null || v === '' || !Number.isFinite(Number(v)) || Number(v) < 0 ? null : Math.round(Number(v) * 100);
+  const total = cents(caso.total), adelanto = cents(caso.adelanto), base = cents(caso.saldo);
+  const pagos = cents(caso.pagado_cobranza), descuento = cents(caso.descuento) ?? 0;
+  // Mismo cálculo que Cobranza: el saldo base ya excluye el adelanto.
+  const saldo = base === null || pagos === null ? null : Math.max(0, base - pagos - descuento);
+  return { total, adelanto, pagos, descuento, saldo };
+}
+async function cargarHistorialCobranzaFicha(box, casos, vigente) {
+  const visibles = $$('[data-historial-caso]', box);
+  const ids = casos.map((c) => c.id).filter((id) => UUID_FICHA.test(id || ''));
+  if (!ids.length || !visibles.length) return;
+  let data, error;
+  try {
+    ({ data, error } = await sb.from('cobranza_gestiones').select('caso_id,monto,created_at').in('caso_id', ids).eq('accion', 'pago').order('created_at', { ascending: false }).limit(101));
+  } catch (e) { error = e; }
+  if (!vigente()) return;
+  for (const el of visibles) {
+    if (error) { el.textContent = 'No se pudo cargar el historial de Cobranza.'; continue; }
+    const items = (data || []).slice(0, 100).filter((x) => x.caso_id === el.dataset.historialCaso);
+    el.innerHTML = items.length ? `<details><summary>Historial registrado por Cobranza (${items.length})</summary>${items.map((x) => `<div class="dato"><span>${x.created_at ? esc(horaLarga(x.created_at)) : 'Sin fecha'}</span><b>${x.monto != null && Number.isFinite(Number(x.monto)) ? din(x.monto) : 'Monto no disponible'}</b></div>`).join('')}${(data || []).length > 100 ? '<small>Se muestran hasta los 100 movimientos más recientes de estos pedidos.</small>' : ''}</details>` : '<span>No hay movimientos registrados en el historial de Cobranza de este pedido.</span>';
+  }
+}
+async function cargarResumenCobranzaFicha(conv, pedidos, promesaGuias) {
+  const box = $('#ficha-cobro');
+  if (!box || !['admin', 'supervisora', 'cobranza'].includes(yo?.rol)) return;
+  const vigente = () => sel?.id === conv.id && $('#ficha-cobro') === box;
+  const envoltura = (contenido) => `<div class="card col" style="padding:12px"><b style="font-size:12px">COBRANZA · PEDIDOS Y SALDOS</b>${contenido}</div>`;
+  box.innerHTML = envoltura('<div class="muted">Cargando saldos de Cobranza…</div>');
+  const ver = (v) => v === null ? 'No disponible' : din(v / 100);
+  try {
+    const telefono = telefonoCobranzaFicha(conv.contactos?.telefono);
+    const guias = ((await promesaGuias) || []).filter((g) => telefono.length >= 11 && telefonoCobranzaFicha(g.celular) === telefono);
+    if (!vigente()) return;
+    const ids = idsCobranzaFicha(pedidos, guias);
+    const filtros = Object.entries(ids).filter(([, valores]) => valores.length).map(([columna, valores]) => `${columna}.in.(${valores.join(',')})`);
+    // La ficha consulta la tabla con políticas por rol y cobrador.
+    const { data, error } = filtros.length ? await sb.from('cobranza_casos').select('id,pedido_id,erp_id,numero,total,adelanto,saldo,pagado_cobranza,descuento,estado_envio,created_at').or(filtros.join(',')) : { data: [] };
+    if (!vigente()) return;
+    if (error) throw error;
+    const casos = (data || []).sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
+    if (!casos.length) { box.innerHTML = envoltura('<div class="muted">No se encontró un pedido de Cobranza vinculado a este chat.</div>'); return; }
+    box.innerHTML = envoltura(casos.map((caso) => {
+      const { total, adelanto, pagos, descuento, saldo } = importesCobranzaFicha(caso);
+      const admiteCobro = !['rechazado', 'anulado', 'cancelado', 'devuelto'].includes(String(caso.estado_envio || '').toLowerCase());
+      const puedeRegistrar = UUID_FICHA.test(caso.id || '') && UUID_FICHA.test(caso.erp_id || '') && !!caso.numero && admiteCobro && saldo > 0;
+      return `<div class="col" style="border:1px solid var(--bd);border-radius:10px;padding:10px"><b>Pedido ${esc(caso.numero || 'sin número')}</b>
+        <div class="dato"><span>Total del pedido</span><span>${ver(total)}</span></div>
+        <div class="dato"><span>Adelanto registrado</span><span>${ver(adelanto)}</span></div>
+        <div class="dato"><span>Pagos de Cobranza</span><span>${ver(pagos)}</span></div>
+        ${descuento ? `<div class="dato"><span>Descuento</span><span>${ver(descuento)}</span></div>` : ''}
+        <div class="dato"><b>Saldo por pagar</b><b>${ver(saldo)}</b></div>
+        <div class="muted" style="font-size:12px" data-historial-caso="${esc(caso.id)}">Buscando historial de Cobranza…</div>
+        ${puedeRegistrar ? `<button class="btn sm ok" type="button" data-pago-caso="${esc(caso.id)}">Registrar pago en Unbox System</button>` : ''}</div>`;
+    }).join(''));
+    $$('[data-pago-caso]', box).forEach((b) => b.onclick = () => {
+      if (!vigente()) return;
+      const caso = casos.find((x) => x.id === b.dataset.pagoCaso);
+      if (caso) modalPagoCobranza({ casoId: caso.id, erpId: caso.erp_id, numero: caso.numero, conversacionId: conv.id, saldo: importesCobranzaFicha(caso).saldo / 100 });
+    });
+    await cargarHistorialCobranzaFicha(box, casos, vigente);
+  } catch (e) {
+    if (vigente()) box.innerHTML = envoltura('<div class="muted">No se pudieron verificar los saldos. No uses un importe estimado para cobrar.</div><button type="button" class="btn sm" id="ficha-cobro-reintentar">Reintentar</button>');
+    if (vigente()) $('#ficha-cobro-reintentar', box).onclick = () => pintarFicha();
+  }
+}
+async function cargarGuiaFicha(telefono, conversacionId) {
+  const box = $('#ficha-guia'); if (!box || !telefono) return [];
+  const vigente = () => sel?.id === conversacionId && $('#ficha-guia') === box;
   box.innerHTML = '<div class="card" style="padding:12px"><div class="k muted" style="font-size:12px;font-weight:600">GUÍA DE ENVÍO</div><div class="muted" style="font-size:12px">Buscando…</div></div>';
   let guias = [];
   try { guias = (await llamar('guias', { accion: 'del_cliente', telefono })).guias || []; }
-  catch (e) { box.innerHTML = `<div class="card" style="padding:12px"><div class="k muted" style="font-size:12px;font-weight:600">GUÍA DE ENVÍO</div><div class="muted" style="font-size:12px">No se pudo leer: ${esc(e.message)}</div></div>`; return; }
-  if (!$('#ficha-guia')) return;
-  if (!guias.length) { box.innerHTML = '<div class="card" style="padding:12px"><div class="k muted" style="font-size:12px;font-weight:600">GUÍA DE ENVÍO</div><div class="muted" style="font-size:13px">Este cliente todavía no tiene guía.</div></div>'; return; }
+  catch (e) { if (vigente()) box.innerHTML = `<div class="card" style="padding:12px"><div class="k muted" style="font-size:12px;font-weight:600">GUÍA DE ENVÍO</div><div class="muted" style="font-size:12px">No se pudo leer: ${esc(e.message)}</div></div>`; return []; }
+  if (!vigente()) return [];
+  if (!guias.length) { box.innerHTML = '<div class="card" style="padding:12px"><div class="k muted" style="font-size:12px;font-weight:600">GUÍA DE ENVÍO</div><div class="muted" style="font-size:13px">Este cliente todavía no tiene guía.</div></div>'; return []; }
   box.innerHTML = `<div class="card col" style="padding:12px"><div class="k muted" style="font-size:12px;font-weight:600">GUÍA DE ENVÍO</div>${guias.map((g) => `
     <div style="border:1px solid var(--bd);border-radius:10px;padding:10px" class="col">
       <div class="entre"><b>${esc(g.courier || 'Courier')}${g.numero ? ' · Pedido ' + esc(g.numero) : ''}</b><span class="chip">${g.origen === 'erp' || String(g.id).startsWith('e:') ? 'Unbox System' : 'Zentro'}</span></div>
@@ -2338,8 +2505,9 @@ async function cargarGuiaFicha(telefono) {
       const { r, malos } = await enviarGuias([b.dataset.envGuia]);
       toast(malos.length ? 'No se envió: ' + (malos[0].error || 'error') : `✓ Guía enviada${r.resultados?.[0]?.via ? ' (' + r.resultados[0].via + ')' : ''}`);
     } catch (e) { toast('No se envió: ' + e.message); }
-    cargarGuiaFicha(telefono);
+    if (vigente()) cargarGuiaFicha(telefono, conversacionId);
   });
+  return guias;
 }
 let guiasCourier = 'todos';
 async function vistaGuias() {
