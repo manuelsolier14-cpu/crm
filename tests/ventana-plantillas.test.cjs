@@ -1,0 +1,41 @@
+const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+const {chromium}=require('playwright');
+const html=fs.readFileSync(path.join(__dirname,'..','index.html'),'utf8');
+const bloque=(ini,fin)=>html.slice(html.indexOf(ini),html.indexOf(fin,html.indexOf(ini)));
+test('al vencer WhatsApp solo quedan plantillas; vuelve con mensaje entrante, no con envío del bot',async()=>{
+ const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||undefined,args:['--no-sandbox']});
+ try{
+ const page=await browser.newPage();const errores=[];page.on('pageerror',e=>errores.push(e.message));
+ await page.clock.install({time:new Date('2026-12-11T12:00:00Z')});
+ await page.clock.pauseAt(new Date('2026-12-11T12:00:01Z'));
+ await page.setContent('<style>'+bloque('#chat.ventana-wa-cerrada #chat-head', '#banner{') .split('.banner{')[0].split('#chips-rr{padding')[0]+'</style>'+
+ '<div id="chat"><div id="chat-head"><span id="estado-ventana"></span></div><div id="banner"></div><div id="msgs">Historial visible</div>'+
+ '<div id="composer"><div id="chips-rr"><button>Respuesta rápida</button></div><div id="modo-comp"><button data-m="resp">Responder</button><button data-tpl="uno">Plantilla de recuperación</button></div>'+
+ '<textarea id="txt">Borrador</textarea><div class="herr"><button id="b-rapidas">Atajos</button><button id="b-tpl">Plantilla</button></div><button id="enviar">Enviar</button></div></div>'+
+ '<div id="ficha"><div id="ficha-tabs"><button data-t="r">Respuestas</button></div><div id="ficha-c">Datos del cliente</div><div id="ficha-r">Atajos del panel</div></div>');
+ await page.addScriptTag({content:`let sel={id:'A',canal:'whatsapp',ultimo_entrante:'2026-12-10T12:00:04Z'}, fichaTab='c', VER_COMO=false;
+ const $=s=>document.querySelector(s), $$=s=>document.querySelectorAll(s); const ic=()=>'';function cerrarPop(){}function pintarSugerencia(){}async function sugerenciasCobranza(){}
+ ${bloque('const DURACION_VENTANA_WA','const sinResponder')}
+ ${bloque('function pintarBanner()','function confirmarReasignacionChat(').split('async function confirmarReasignacionChat')[0]}
+ actualizarVentanaChat();
+ window.entrada=m=>{if(registrarEntranteVentana(sel,[m])) actualizarVentanaChat();};
+ window.otroCanal=()=>{sel.canal='instagram'; actualizarVentanaChat();};`});
+ await page.locator('#chips-rr').getByText('Respuesta rápida').waitFor();
+ await page.clock.runFor(4000);
+ await page.getByRole('status').getByText(/Ventana de 24 h cerrada/).waitFor();
+ assert.equal(await page.locator('#chat').evaluate(el=>el.classList.contains('ventana-wa-cerrada')),true);
+ for(const id of ['#txt','#enviar','#chips-rr','#b-rapidas','#ficha-r','#ficha-tabs [data-t=r]'])assert.equal(await page.locator(id).isVisible(),false,id);
+ for(const id of ['#b-tpl','#modo-comp [data-tpl]','#msgs','#ficha-c'])assert.equal(await page.locator(id).isVisible(),true,id);
+ for(const [direccion,conversacion_id] of [['saliente','A'],['entrante','B']]){
+  await page.evaluate(m=>window.entrada(m),{direccion,conversacion_id,created_at:'2026-12-11T12:00:05Z'});
+  assert.equal(await page.locator('#txt').isVisible(),false);
+ }
+ await page.evaluate(()=>window.entrada({direccion:'entrante',conversacion_id:'A',created_at:'2026-12-11T12:00:05Z'}));
+ await page.locator('#chips-rr').getByText('Respuesta rápida').waitFor();
+ assert.equal(await page.locator('#txt').inputValue(),'Borrador');
+ assert.equal(await page.locator('#txt').isEnabled(),true);
+ await page.evaluate(()=>window.otroCanal());
+ assert.equal(await page.locator('#txt').isVisible(),true);
+ assert.deepEqual(errores,[]);
+ }finally{await browser.close();}
+});

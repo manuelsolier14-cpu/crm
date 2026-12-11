@@ -35,6 +35,7 @@ function aiContext({ update = async () => ({ error: null }), generar = async () 
       } }),
     }) }) },
   });
+  ctx.ventanaWhatsAppCerrada = () => false;
   vm.runInContext(ai + '\npintarSugerencia();', ctx);
   return { ctx, wrap, controls, convA, convB, llamadas, avisos };
 }

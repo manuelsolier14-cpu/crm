@@ -9,7 +9,7 @@ function entorno(rol='admin'){
   {id:'1',asignada_a:'A',no_leidos:3},{id:'2',asignada_a:'B',no_leidos:1},{id:'3',asignada_a:null,no_leidos:2},
  ],sel:{id:'2'},historialChat:null,intentoAbrirChat:0,_pvAt:0,carpeta:'todo',tabModo:'todos',POSTVENTA:new Set(),COBRO_IDS:new Set(),CARPETAS:[],
   $:campo,$$:()=>[],esJefa:()=>rol==='admin',visiblesBase(){return ctx.convs;},visibles(){return ctx.convs;},cargarPostventa:async()=>{},cargarConvs:async()=>{lecturas++;},contarNoLeidos(){},ocultaPostventa:()=>false,pintarCarpetas(){},pintarLista(){},
-  prioridadAsesora:null,chatsPendientes:[],pendientesListos:false,window:{},quienVista:()=>vm.runInContext("VER_COMO",ctx)||ctx.yo,cerrarModal(){},cerrarPop(){},filtrarEtiquetas(){},
+  prioridadAsesora:null,chatsPendientes:[],pendientesListos:false,window:{},quienVista:()=>vm.runInContext("VER_COMO",ctx)||ctx.yo,cerrarModal(){},cerrarPop(){},actualizarVentanaChat(){},filtrarEtiquetas(){},
   setInterval(fn){boot=fn;return 1;},clearInterval(){},Option:function(text,value){this.text=text;this.value=value;},
   sb:{from(){assert.fail('Cambiar de bandeja no escribe');},rpc(){assert.fail('No marca como leído');}},
  };

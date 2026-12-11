@@ -61,6 +61,7 @@ function escena() {
     actualizarMensaje(m) { const rows = obtener('#msgs').rows; const i = rows.findIndex((x) => x.id === m.id); if (i >= 0) rows[i] = m; },
     bajar: () => { obtener('#msgs').scrolls = (obtener('#msgs').scrolls || 0) + 1; },
   });
+  contexto.registrarEntranteVentana = () => false;
   vm.runInContext(entrada, contexto);
   const diferir = () => { const p = espera(); esperas.push(p); return p.resolver; };
   const filas = () => obtener('#msgs').rows.map(({ id, texto }) => [id, texto]);

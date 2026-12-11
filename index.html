@@ -483,7 +483,11 @@ const canalTag = (c) => c?.canal === 'messenger' || c?.canal === 'instagram' ? `
 async function cargarPaginasMeta() { try { const { data } = await sb.rpc('meta_paginas_nombres'); paginasMeta = Object.fromEntries((data || []).map((x) => [x.page_id, { nombre: x.nombre, ig: x.ig_usuario }])); } catch {} }
 async function llamar(fn, body) {
   // Los chats de Messenger e Instagram se responden por su propia conexión
-  if (fn === 'whatsapp-enviar' && body?.conversacion_id) { const cc = convs.find((x) => x.id === body.conversacion_id) || sel; if (cc && (cc.canal === 'messenger' || cc.canal === 'instagram')) { fn = 'meta-mensajes'; body = { accion: 'enviar', ...body }; } }
+  if (fn === 'whatsapp-enviar' && body?.conversacion_id) {
+    const cc = sel?.id === body.conversacion_id ? sel : convs.find((x) => x.id === body.conversacion_id);
+    if (cc && !esChatWhatsApp(cc)) { fn = 'meta-mensajes'; body = { accion: 'enviar', ...body }; }
+    else if (cc && ventanaWhatsAppCerrada(cc)) throw new Error('Ventana cerrada: elige una plantilla aprobada.');
+  }
   const ir = async (tok) => fetch(`${CONFIG.supabaseUrl}/functions/v1/${fn}`, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: CONFIG.supabaseKey, Authorization: 'Bearer ' + (tok || CONFIG.supabaseKey) }, body: JSON.stringify(body) });
   const { data: { session } } = await sb.auth.getSession();
   let r = await ir(session?.access_token);
@@ -681,15 +685,14 @@ function plantillasCobranza(x) {
   return L;
 }
 async function sugerenciasCobranza() {
-  const c = sel; if (!c || !$('#composer')) return;
+  const c = sel; if (!c || ventanaWhatsAppCerrada(c) || !$('#composer')) return;
   const d9 = String(c.contactos?.telefono || '').replace(/\D/g, '').slice(-9); if (d9.length < 9) return;
   const { data } = await sb.from('cobranza_prioridad').select('*').ilike('celular', '%' + d9).neq('nivel', 'cerrado').order('nivel_orden').limit(1);
-  const x = data && data[0]; if (!x || sel !== c || $('#sug-cob')) return;
-  const L = plantillasCobranza(x), cerrada = ventanaRestante(c) <= 0;
+  const x = data && data[0]; if (!x || sel !== c || ventanaWhatsAppCerrada(c) || $('#sug-cob')) return;
+  const L = plantillasCobranza(x);
   const caja = document.createElement('div'); caja.id = 'sug-cob';
   caja.style.cssText = 'padding:8px 12px;border-top:1px solid var(--bd);background:var(--p3);display:flex;flex-direction:column;gap:6px';
   caja.innerHTML = `<div style="font-size:12px;font-weight:700;color:var(--mu)">💰 Cobranza · pedido #${esc(x.numero)} · saldo S/ ${esc(x.saldo)} · ${esc(x.motivo || '')}</div>
-    ${cerrada ? '<div style="font-size:12px;color:var(--am)">⏳ La ventana de 24 h está cerrada: WhatsApp solo deja escribir primero con una <b>Plantilla</b> aprobada. Cuando el cliente responda, usa estos mensajes.</div>' : ''}
     <div style="display:flex;gap:6px;overflow-x:auto;padding-bottom:2px">${L.map((p, i) => `<button class="btn sm" data-sc="${i}" title="${esc(p.m)}" style="white-space:nowrap">${p.t}</button>`).join('')}</div>`;
   $('#composer').before(caja);
   caja.querySelectorAll('[data-sc]').forEach((b) => b.onclick = () => { const t = $('#txt'); t.value = L[+b.dataset.sc].m; t.dispatchEvent(new Event('input')); t.focus(); });
@@ -756,8 +759,60 @@ async function cargarRapidas() { const { data } = await sb.from('respuestas_rapi
 </script>
 <script>
 /* ======================= CHATS ======================= */
-function ventanaRestante(c) { return c.ultimo_entrante ? 24 * 3600e3 - (Date.now() - new Date(c.ultimo_entrante)) : -1; }
-function textoVentana(c) { const r = ventanaRestante(c); if (r <= 0) return 'Ventana 24 h cerrada'; const h = Math.floor(r / 3600e3), m = Math.floor(r % 3600e3 / 60000); return `Ventana: ${h} h ${m} min`; }
+const DURACION_VENTANA_WA = 24 * 3600e3;
+function esChatWhatsApp(c) { return !!c && !['messenger','instagram'].includes(c.canal); }
+function ventanaRestante(c, ahora = Date.now()) {
+  const inicio = Date.parse(c?.ultimo_entrante);
+  return Number.isFinite(inicio) ? DURACION_VENTANA_WA - (ahora - inicio) : -1;
+}
+function ventanaWhatsAppCerrada(c, ahora = Date.now()) {
+  return esChatWhatsApp(c) && ventanaRestante(c, ahora) <= 0;
+}
+function textoVentana(c) {
+  const r = ventanaRestante(c);
+  if (r <= 0) return 'Ventana de 24 h cerrada';
+  const h = Math.floor(r / 3600e3), m = Math.floor(r % 3600e3 / 60000);
+  return `Ventana: ${h} h ${m} min`;
+}
+let esperaCierreVentana = null;
+function actualizarVentanaChat() {
+  clearTimeout(esperaCierreVentana);
+  const chat = $('#chat'), ficha = $('#ficha'), c = sel;
+  const cerrada = ventanaWhatsAppCerrada(c);
+  const antes = chat?.classList.contains('ventana-wa-cerrada');
+  chat?.classList.toggle('ventana-wa-cerrada', cerrada);
+  ficha?.classList.toggle('ventana-wa-cerrada', cerrada);
+  if (!c || !esChatWhatsApp(c) || !$('#chat-head')) return;
+  const estado = $('#estado-ventana');
+  if (estado) estado.textContent = textoVentana(c);
+  const txt = $('#txt');
+  if (txt) txt.disabled = cerrada;
+  if (cerrada) {
+    cerrarPop(); $('#pop-emo')?.remove();
+    if (!antes) $('#rec-stop')?.click();
+    if (fichaTab === 'r') {
+      fichaTab = 'c'; $('#ficha-r')?.classList.add('hidden'); $('#ficha-c')?.classList.remove('hidden');
+      $$('#ficha-tabs button').forEach(b => b.classList.toggle('on', b.dataset.t === 'c'));
+    }
+  } else {
+    esperaCierreVentana = setTimeout(actualizarVentanaChat, Math.max(1, ventanaRestante(c)));
+  }
+  if (cerrada !== antes) {
+    pintarBanner(); pintarSugerencia();
+    if (!cerrada && !VER_COMO) void sugerenciasCobranza();
+  }
+}
+function registrarEntranteVentana(c, mensajes) {
+  if (!esChatWhatsApp(c)) return false;
+  let ts = Date.parse(c.ultimo_entrante) || 0, iso = null;
+  for (const m of mensajes) {
+    const t = Date.parse(m.created_at);
+    if (m.direccion === 'entrante' && m.conversacion_id === c.id && t > ts) { ts = t; iso = m.created_at; }
+  }
+  if (!iso) return false;
+  c.ultimo_entrante = iso;
+  return true;
+}
 const sinResponder = (c) => c.no_leidos > 0 && c.ultimo_entrante && new Date(c.ultima_actividad) <= new Date(c.ultimo_entrante);
 const CARPETAS = [
   { id: 'todo', t: 'Todo', i: 'todo', f: () => true },
@@ -783,7 +838,9 @@ async function cargarConvs() {
   await Promise.all([vista?.rol === 'asesora' ? Promise.resolve() : mezclarCobro(), cargarPostventa()]);
   if (vista !== VER_COMO) return;
   if (!VER_COMO && sel && vistaActual === 'chats' && !document.hidden) { const n = convs.find((c) => c.id === sel.id); if (n && n.no_leidos) { n.no_leidos = 0; sb.rpc('marcar_leido', { p_conv: n.id }); } }
-  if (sel) { const n = convs.find((c) => c.id === sel.id); if (n) { const cambioModo = n.modo_ia !== sel.modo_ia; sel = n; pintarCabecera(); if (cambioModo) pintarBanner(); pintarSugerencia(); } }
+  if (sel) { const n = convs.find((c) => c.id === sel.id); if (n) {
+    if ((Date.parse(sel.ultimo_entrante) || 0) > (Date.parse(n.ultimo_entrante) || 0)) n.ultimo_entrante = sel.ultimo_entrante;
+    const cambioModo = n.modo_ia !== sel.modo_ia; sel = n; pintarCabecera(); if (cambioModo) pintarBanner(); pintarSugerencia(); } }
   pintarCarpetas(); pintarLista();
   contarNoLeidos(); prioridadAsesora?.refrescar();
 }
@@ -927,6 +984,7 @@ function comenzarHistorialChat(id, box) {
 function aplicarHistorialChat(h, mensajes, cargaTerminada = false) {
   if (!historialSigueActual(h)) return;
   const { box, filas } = h;
+  if (registrarEntranteVentana(sel, mensajes)) actualizarVentanaChat();
   const habiaMensajes = filas.size > 0;
   const cercaDelFinal = box.scrollHeight - box.clientHeight - box.scrollTop < 110;
   const nuevas = [], cambios = [];
@@ -1102,7 +1160,7 @@ function pintarCabecera() {
   $('#chat-head').innerHTML = `<button class="btn ico" id="volver" title="Volver" style="display:none">←</button>
     <div class="av">${esc(iniciales(c.contactos?.nombre || c.contactos?.telefono))}<span class="wa ${c.canal || ''}"></span></div>
     <div style="flex:1;min-width:150px"><div style="font-weight:700;font-size:15px">${esc(c.contactos?.nombre || telVer(c.contactos?.telefono))}</div>
-      <div class="muted" style="font-size:12px">${canalTag(c) || '+' + esc(c.contactos?.telefono)} · ${textoVentana(c)}</div></div>
+      <div class="muted" style="font-size:12px">${canalTag(c) || '+' + esc(c.contactos?.telefono)}${esChatWhatsApp(c) ? ' · <span id="estado-ventana">' + textoVentana(c) + '</span>' : ''}</div></div>
     ${asig}
     <label class="fila" style="flex-direction:row;gap:8px;font-size:13px;color:var(--tx);font-weight:600" title="Prende para que el bot responda solo">${ic('bot')}Bot <span class="sw"><input type="checkbox" id="bot-on" ${bot ? 'checked' : ''}><span></span></span></label>
     <button class="btn ico" id="ver-ficha" title="Mostrar u ocultar el panel del cliente">${ic('ficha')}</button>
@@ -1112,12 +1170,17 @@ function pintarCabecera() {
   $('#bot-on').onchange = (e) => { if (!VER_COMO) actualizarConv({ modo_ia: e.target.checked ? 'piloto' : 'copiloto' }); };
   if ($('#reasignar-chat')) $('#reasignar-chat').onclick = () => confirmarReasignacionChat(c);
   aplicarVistaBandeja();
+  actualizarVentanaChat();
   if ($('#tomar')) $('#tomar').onclick = () => guardarAsesoraChat(c, yo.id);
   $('#ver-ficha').onclick = () => { $('#ficha').classList.toggle('cerrada'); guardarLocal('crm_ficha', $('#ficha').classList.contains('cerrada') ? 'no' : 'si'); };
-  if (innerWidth <= 760) { $('#volver').style.display = ''; $('#volver').onclick = () => { $('#chat').classList.add('vacio-m'); sel = null; }; }
+  if (innerWidth <= 760) { $('#volver').style.display = ''; $('#volver').onclick = () => { $('#chat').classList.add('vacio-m'); sel = null; actualizarVentanaChat(); }; }
 }
 function pintarBanner() {
   if (!sel || !$('#banner')) return;
+  if (ventanaWhatsAppCerrada(sel)) {
+    $('#banner').innerHTML = '<div class="banner aviso-wa-cerrada" role="status">🔒 <b>Ventana de 24 h cerrada.</b> Solo puedes enviar plantillas aprobadas hasta que el cliente responda.</div>';
+    return;
+  }
   $('#banner').innerHTML = sel.modo_ia !== 'copiloto'
     ? `<div class="banner bot">${ic('bot')} El bot está activo: responde solo en este chat</div>`
     : `<div class="banner hum">${ic('usuario')} Atiende una persona: el bot solo sugiere respuestas</div>`;
@@ -1266,8 +1329,9 @@ function actualizarMensaje(m) {
 }
 async function enviar(extra) {
   if (VER_COMO) return;
-  const cajaEl = $('#txt'); const t = cajaEl.value.trim(); if ((!t && !extra) || !sel) return;
+  const cajaEl = $('#txt'); const t = cajaEl?.value.trim(); if ((!t && !extra) || !sel || !cajaEl) return;
   const conv = sel, esInterna = $('#interna').checked && !extra;
+  if (!esInterna && ventanaWhatsAppCerrada(conv)) { actualizarVentanaChat(); return toast('Ventana cerrada: elige una plantilla aprobada.'); }
   // Se vacía y se deja enfocada la caja ANTES de esperar la red: así se puede seguir escribiendo al instante
   cajaEl.value = ''; cerrarPop(); cajaEl.focus();
   try {
@@ -1303,7 +1367,7 @@ function abrirEmojis() {
 }
 // Captura pegada o archivo arrastrado: vista previa y enviar (el texto escrito va como descripción)
 function prepararArchivo(f) {
-  if (!sel) return;
+  if (!sel || ventanaWhatsAppCerrada(sel)) return;
   if (f.size > 16 * 1024 * 1024) return toast('El archivo pesa más de 16 MB (límite de WhatsApp)');
   if (/^image\//.test(f.type) && f.size > 5 * 1024 * 1024) return toast('La foto pesa más de 5 MB (límite de WhatsApp)');
   const url = URL.createObjectURL(f), img = /^image\//.test(f.type), vid = /^video\//.test(f.type), aud = /^audio\//.test(f.type);
@@ -1360,7 +1424,9 @@ function barraGrabar(html) {
 }
 function quitarBarraGrabar() { const b = $('#rec-bar'); if (b) { const a = b.querySelector('audio'); if (a?.src) URL.revokeObjectURL(a.src); b.remove(); } }
 async function grabar() {
+  const chatGrabado = sel;
   const b = $('#b-mic');
+  if (!chatGrabado || VER_COMO || ventanaWhatsAppCerrada(chatGrabado)) return;
   if (grabadora) { if (grabadora.state !== 'inactive') grabadora.stop(); return; }
   if ($('#rec-bar')) return toast('Primero envía o borra el audio que ya grabaste');
   if (!window.MediaRecorder) return toast('Este navegador no puede grabar audio. Usa Chrome.');
@@ -1368,6 +1434,7 @@ async function grabar() {
   cargarLame().catch(() => null); // se va cargando mientras graba
   let st;
   try { st = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch { return toast('No tengo permiso para usar el micrófono'); }
+  if (sel?.id !== chatGrabado.id || VER_COMO || ventanaWhatsAppCerrada(sel)) { st.getTracks().forEach(t => t.stop()); return; }
   const partes = []; let descartar = false, seg = 0, reloj = null;
   const fmt = (n) => `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`;
   const tic = () => { const t = $('#rec-t'); if (t) t.textContent = fmt(seg); };
@@ -1375,6 +1442,7 @@ async function grabar() {
   grabadora.ondataavailable = (e) => { if (e.data?.size) partes.push(e.data); };
   grabadora.onstop = () => {
     clearInterval(reloj); st.getTracks().forEach((x) => x.stop()); b.style.color = ''; b.title = 'Grabar nota de voz'; grabadora = null;
+    if (sel?.id !== chatGrabado.id) return;
     if (descartar || !partes.length) { quitarBarraGrabar(); if (descartar) toast('Audio borrado 🗑️'); return; }
     const blob = new Blob(partes, { type: (tipo || 'audio/webm').split(';')[0] });
     const bar = barraGrabar(`<audio controls src="${URL.createObjectURL(blob)}"></audio><span class="muted">${fmt(seg)}</span>
@@ -1403,6 +1471,7 @@ async function grabar() {
 }
 function abrirRapidas(q) {
   cerrarPop();
+  if (!sel || ventanaWhatsAppCerrada(sel)) return;
   const l = rrLista(q);
   $('#composer').insertAdjacentHTML('beforeend', `<div id="pop">${rrTabs()}${l.map((r) => `<button data-id="${r.id}"><b>/${esc(r.atajo)}</b> ${esMia(r) ? '<span class="rr-pers">Mía</span> ' : ''}${iconosPasos(r)} <span class="muted">${esc(resumenRapida(r).slice(0, 90))}</span></button>`).join('') || `<div class="muted" style="padding:12px;font-size:13px">${rrFiltro === 'mias' ? 'Aún no tienes respuestas propias. Toca ＋ para crear una.' : 'No hay respuestas con ese texto.'}</div>`}</div>`);
   rrTabsEventos($('#pop'), () => abrirRapidas(q));
@@ -1436,6 +1505,7 @@ async function consumirSugerencia(id, texto) {
 }
 function pintarSugerencia() {
   const box = $('#sug'); if (!box || !sel) return;
+  if (ventanaWhatsAppCerrada(sel)) { box.classList.add('hidden'); box.innerHTML = ''; return; }
   const id = sel.id, valor = sel.sugerencia_ia, r = sel.resumen_ia;
   if (valor && sugerenciasOcultas.has(id) && sugerenciasOcultas.get(id) !== valor) sugerenciasOcultas.delete(id);
   const s = sugerenciasOcultas.get(id) === valor ? null : valor;
@@ -3162,7 +3232,7 @@ let sesionRapidaCerrando = false;
 function destinoRapida() {
   const editor = $('#composer');
   if (VER_COMO || !sel?.id || !yo?.id || sesionRapidaCerrando || !editor || vistaActual !== 'chats') return null;
-  return { id: sel.id, editor, usuario: yo?.id,
+  return { id: sel.id, editor, usuario: yo?.id, canal: sel.canal, ultimo_entrante: sel.ultimo_entrante,
     cliente: (sel.contactos?.nombre || '').split(' ')[0], asesora: (yo?.nombre || '').split(' ')[0] };
 }
 function sigueEnDestinoRapida(destino) {
@@ -3182,6 +3252,11 @@ async function enviarRapida(r, destino) {
   let enviados = 0;
   const enviarPaso = async (datos) => {
     if (!sesionRapidaVigente(destino)) { pausaRapidaPorSesion(enviados); return false; }
+    const vigente = sel?.id === destino.id ? sel : convs.find(c => c.id === destino.id) || destino;
+    if (ventanaWhatsAppCerrada(vigente)) {
+      toast(enviados ? 'La ventana se cerró. Se detuvo lo restante de la respuesta rápida.' : 'Ventana cerrada: elige una plantilla aprobada.');
+      return false;
+    }
     await llamar('whatsapp-enviar', { ...datos, conversacion_id: destino.id });
     enviados++;
     return true;
@@ -3875,10 +3950,13 @@ function crearPlantilla(despues) {
 }
 
 function enviarPlantillaChat(pre) {
-  if (!sel) return;
+  if (!sel || VER_COMO) return;
+  const chat = sel.id, actor = yo?.id;
   const nombre = (sel.contactos?.nombre || '').split(' ')[0];
   selectorPlantilla({ pre: typeof pre === 'string' ? pre : null, titulo: '📋 Enviar plantilla a ' + esc(sel.contactos?.nombre || '+' + sel.contactos?.telefono), boton: 'Enviar plantilla', nombreCliente: nombre,
-    alElegir: async (t, vars, img) => { await llamar('plantillas', { accion: 'enviar', conversacion_id: sel.id, plantilla: t.nombre, idioma: t.idioma, variables: vars, imagen_url: img }); cerrarModal(); toast('Plantilla enviada ✅'); } });
+    alElegir: async (t, vars, img) => {
+      if (sel?.id !== chat || yo?.id !== actor || VER_COMO) throw new Error('Cambiaste de chat. Abre la plantilla en la conversación correcta.');
+      await llamar('plantillas', { accion: 'enviar', conversacion_id: chat, plantilla: t.nombre, idioma: t.idioma, variables: vars, imagen_url: img }); cerrarModal(); toast('Plantilla enviada ✅'); } });
 }
 // Nuevo chat: buscar un número (con o sin 51) y escribirle o mandarle una plantilla, como en SendyPro
 function nuevoChat(tel0 = '') {
@@ -3908,6 +3986,7 @@ function nuevoChat(tel0 = '') {
   $('#nc-tel', m).onkeydown = (e) => { if (e.key === 'Enter') ir(false); };
 }
 $('#b-nuevo-chat').onclick = () => { const q = $('#buscar').value.trim(); nuevoChat(q.replace(/\D/g, '').length >= 9 ? q : ''); };
+window.addEventListener('focus', () => { if (sel && vistaActual === 'chats') actualizarVentanaChat(); });
 const _abrir14 = abrir;
 abrir = async function (...a) {
   const r = await _abrir14.apply(this, a);
@@ -4172,6 +4251,7 @@ function aplicarVistaBandeja() {
     if (id && !siguiente) { $('#vercomo').value = VER_COMO?.id || ''; return; }
     VER_COMO = siguiente || null;
     intentoAbrirChat++; historialChat?.abortar?.abort(); historialChat = null; sel = null;
+    actualizarVentanaChat();
     $('#chat').classList.add('vacio-m');
     $('#chat').innerHTML = '<div class="vacio">Elige una conversación para empezar.</div>';
     $('#ficha').innerHTML = '<div class="vacio">La ficha del cliente aparece aquí.</div>';
@@ -4204,6 +4284,13 @@ iniciar();</script>
 <style>
 /* Chat más alto: todo lo de arriba y abajo de los mensajes ocupa menos espacio */
 #chat-head{padding:6px 14px;gap:6px}
+#chat.ventana-wa-cerrada #chat-head,#chat.ventana-wa-cerrada #composer,#chat .aviso-wa-cerrada{background:color-mix(in srgb, #e46b72 15%, var(--p1));border-color:color-mix(in srgb, #e46b72 56%, var(--bd))}
+#chat .aviso-wa-cerrada{color:var(--tx);padding:8px 12px;border-top:1px solid}
+#chat.ventana-wa-cerrada :is(#chips-rr,#rec-bar,#txt,#enviar,#sug-cob,#sug,#pop,#pop-emo,[data-listo],#modo-comp button[data-m],#modo-comp .tpl-rap-sep),
+#chat.ventana-wa-cerrada #composer .herr > :not(#b-tpl),
+#ficha.ventana-wa-cerrada :is(#ficha-tabs button[data-t="r"],#ficha-r){display:none!important}
+#chat.ventana-wa-cerrada #composer .entre{min-height:0}
+#chat.ventana-wa-cerrada #estado-ventana{font-weight:700}
 .banner{padding:3px 10px;font-size:12px}
 #sug{margin:0 12px 6px;padding:8px 12px;gap:6px;max-height:34vh;overflow:auto;flex-shrink:0;min-height:fit-content}
 #sug .sg{font-size:13.5px;line-height:1.45;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;cursor:pointer}
