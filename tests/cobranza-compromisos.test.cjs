@@ -88,7 +88,7 @@ test('Cobranza: compromisos, avisos, cambio de día en Lima y cierre (sin servic
           window.__prueba.pagos.push(body);
           if(window.__prueba.pagoOk){
             const x=casos.find(x=>x.id===body.caso_id);
-            x.nivel='cerrado';x.cobrado_at=new Date().toISOString();
+            x.nivel='cerrado';x.cobrado_at=new Date().toISOString();x.pagado_cobranza=Number(x.saldo||0); // como el trigger real
             return ok({ok:true,completo:true});
           }
           return { data: null, error: new Error('respuesta perdida simulada') };
