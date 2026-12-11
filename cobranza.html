@@ -715,11 +715,11 @@ function vistaLista(l) {
 
 /* ===== Estado de la lista: botón grande (amarillo = por contactar) que despliega opciones ===== */
 const ESTADOS_LISTA = [
-  ['por_contactar', 'Por contactar', '#FEF08A', '#713F12'], ['contactado', 'Contactado', '#D1FAE5', '#065F46'],
-  ['no_contesta', 'No contesta', '#FFEDD5', '#9A3412'], ['corta_llamada', 'Corta llamada', '#FEE2E2', '#991B1B'],
-  ['reprogramado', 'Reprogramado', '#DBEAFE', '#1E40AF'], ['retornar', 'Retornar', '#EDE9FE', '#5B21B6'],
-  ['no_recogera', 'No recogerá', '#FFE4E6', '#9F1239'], ['seguimiento', 'Seguimiento', '#E0F2FE', '#075985'],
-  ['recogera_hoy', 'Recogerá hoy', '#BBF7D0', '#14532D'],
+  ['por_contactar', 'Por contactar', '#FACC15', '#422006'], ['contactado', 'Contactado', '#86EFAC', '#14532D'],
+  ['no_contesta', 'No contesta', '#FDBA74', '#7C2D12'], ['corta_llamada', 'Corta llamada', '#F9A8D4', '#831843'],
+  ['reprogramado', 'Reprogramado', '#93C5FD', '#1E3A8A'], ['retornar', 'Retornar', '#7C3AED', '#FFFFFF'],
+  ['no_recogera', 'No recogerá', '#DC2626', '#FFFFFF'], ['seguimiento', 'Seguimiento', '#67E8F9', '#164E63'],
+  ['recogera_hoy', 'Recogerá hoy', '#15803D', '#FFFFFF'],
 ];
 const COLOR_ESTADO = Object.fromEntries([...ESTADOS_LISTA, ['pagado', 'Ya pagó', '#D1FADF', '#054F31']].map(([k, t, bg, fg]) => [k, { t, bg, fg }]));
 function estadoLista(x) {
@@ -742,7 +742,7 @@ function menuEstado(id, boton) {
   const actual = estadoLista(x), r = boton.getBoundingClientRect();
   const pop = document.createElement('div'); pop.id = 'pop-estado'; pop.dataset.id = id;
   pop.style.cssText = `position:fixed;z-index:80;left:${Math.min(r.left, innerWidth - 230)}px;top:${r.bottom + 4}px;width:220px;background:var(--p,#fff);border:1px solid var(--bd);border-radius:12px;box-shadow:0 10px 30px #0004;padding:6px;display:flex;flex-direction:column;gap:4px`;
-  pop.innerHTML = ESTADOS_LISTA.map(([k, tt, bg, fg]) => `<button type="button" data-a="set-estado" data-e="${k}" style="text-align:left;padding:8px 10px;border-radius:8px;border:${k === actual ? '2px solid ' + fg : '0'};background:${bg};color:${fg};font-weight:700;font-size:13px;cursor:pointer">${k === actual ? '✓ ' : ''}${tt}</button>`).join('');
+  pop.innerHTML = ESTADOS_LISTA.map(([k, tt, bg, fg]) => `<button type="button" data-a="set-estado" data-e="${k}" style="text-align:left;padding:8px 10px;border-radius:8px;border:${k === actual ? '3px solid #101828' : '0'};background:${bg};color:${fg};font-weight:700;font-size:13px;cursor:pointer">${k === actual ? '✓ ' : ''}${tt}</button>`).join('');
   document.body.appendChild(pop);
   const pr = pop.getBoundingClientRect(); if (pr.bottom > innerHeight - 8) pop.style.top = Math.max(8, r.top - pr.height - 4) + 'px';
 }
