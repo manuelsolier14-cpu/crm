@@ -140,7 +140,9 @@ test('Cobranza: compromisos, avisos, cambio de día en Lima y cierre (sin servic
     assert.equal(await card('2').locator('[data-a="llamar"],[data-a="wa"]').count(), 0);
     assert.equal(await card('3').count(), 1);
     await page.locator('#al-ok').click();
-    await alertas.waitFor({ state: 'detached' });
+    await alertas.getByText(/Sin alertas nuevas/).waitFor();
+    assert.equal(await alertas.locator('[data-al]').count(), 0);
+    assert.equal(await alertas.locator('#al-seguimientos').isVisible(), true);
     await page.clock.fastForward('02:00'); // 00:01 en Lima
     await alertas.locator('[data-al="c:2:2026-12-11"]').waitFor();
     assert.equal(await card('2').count(), 0);

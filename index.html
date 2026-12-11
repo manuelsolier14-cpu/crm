@@ -6,12 +6,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>BOXY CRM</title>
 <link rel="icon" type="image/svg+xml" sizes="any" href="boxy-tab.svg">
-<script src="prioridad-asesora.js?v=registro-erp-1"></script>
+<script src="prioridad-asesora.js?v=bandeja-unica-1"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <style>
-#prioridad-asesora{padding:5px 8px;border-bottom:1px solid var(--bd);background:var(--p1)}#prioridad-asesora summary{cursor:pointer;padding:5px 4px;color:var(--marca)}.prioridad-items{max-height:min(24vh,190px);overflow:auto;padding:4px}.prioridad-item{display:flex;gap:4px;margin:2px 0}.prioridad-item [data-abrir-prioridad]{flex:1;min-width:0;display:block;text-align:left;white-space:normal;overflow-wrap:anywhere}.prioridad-item small,.prioridad-items p{color:var(--mu);font-size:12px}
 :root{--marca:#FF7A1A;--marca2:#FF7A1A22;--ok:#16A34A;--ok2:#16A34A1F;--rd:#DC2626;--rd2:#DC26261A;--am:#D97706;--am2:#D977061F;--bl:#2563EB;--bl2:#2563EB1A;--mo:#7C3AED;--mo2:#7C3AED1A;--r:12px}
 [data-tema=claro]{--bg:#F1F5F9;--p1:#FFFFFF;--p2:#FFFFFF;--p3:#F7F8FA;--bd:#E4E7EC;--bd2:#D0D5DD;--tx:#101828;--mu:#667085;--in:#FFFFFF;--burb-in:#FFFFFF;--burb-out:#DCF2FF;--burb-ia:#EDE7FF;--chatbg:#EFEAE2;--som:0 1px 2px #1018280F,0 1px 3px #1018281A}
 [data-tema=oscuro]{--bg:#0B0E13;--p1:#11151C;--p2:#151A22;--p3:#1A2029;--bd:#252C37;--bd2:#323B48;--tx:#E8ECF2;--mu:#98A2B3;--in:#1A2029;--burb-in:#1C222C;--burb-out:#123A57;--burb-ia:#2A2150;--chatbg:#0E1218;--som:none}
@@ -184,7 +183,10 @@ td.dens-s{padding:5px 10px}
 #pop button{display:block;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--bd);padding:9px 12px}
 #pop button:hover{background:var(--p3)}
 #ficha{width:360px;flex:0 0 360px;border-left:1px solid var(--bd);background:var(--p1);display:flex;flex-direction:column;min-height:0}
-#ficha .cuerpo-f{flex:1;overflow:auto;padding:14px;display:flex;flex-direction:column;gap:12px}
+#ficha.bandeja-solo-lectura button:not(#ficha-tabs button, #ec-tabs button, #ec-copiar, #ficha-cobro-reintentar, [data-tg], [data-etapa]), #ficha.bandeja-solo-lectura #ec-add{display:none!important}
+#ficha.bandeja-solo-lectura :is([data-tg],[data-etapa],select):disabled{opacity:1;cursor:default}
+#ficha.bandeja-solo-lectura .cuerpo-f{overscroll-behavior:contain}
+#ficha .cuerpo-f{flex:1;min-height:0;overflow:auto;padding:14px;display:flex;flex-direction:column;gap:12px}
 #ficha.cerrada{display:none}
 #app.superchat #side{display:none}
 .atajos{display:flex;gap:6px;overflow-x:auto;padding-bottom:2px}
@@ -318,11 +320,11 @@ tr:last-child td{border-bottom:0}
         <label id="vercomo-wrap" class="hidden" style="font-weight:700;font-size:12px;color:var(--mu)">Ver bandeja de
           <select id="vercomo" aria-label="Ver bandeja de" style="margin-top:4px"></select>
         </label>
-        <div id="vercomo-nota" class="muted hidden" role="status" style="font-size:12px">Solo revisión. No cambia asignaciones ni marca chats como leídos.</div>
+        <div id="vercomo-nota" class="muted hidden" role="status" style="font-size:12px">Solo lectura. Puedes recorrer el chat y consultar la ficha sin cambiar datos ni marcarlo como leído.</div>
         <div class="fila" style="gap:6px;flex-wrap:nowrap"><input id="buscar" placeholder="Buscar nombre o número…" aria-label="Buscar" style="flex:1;min-width:0"><button class="btn ok" id="b-nuevo-chat" title="Nuevo chat: escribir o enviar plantilla a un número" style="flex:none;font-weight:800;font-size:18px;padding:0 13px">＋</button></div>
         <div class="fila" style="gap:6px;flex-wrap:nowrap"><select id="carpeta" style="flex:1"></select></div>
         <div class="tabs" id="tab-modo"><button data-m="todos" class="on">Todos</button><button data-m="humano">Humano</button><button data-m="bot">Bot</button><button data-m="pendientes" class="hidden">Pendientes <span id="n-pendientes" aria-live="polite">—</span></button></div>
-      </div><section id="prioridad-asesora" class="hidden" aria-label="Mis prioridades"></section><div id="chats"></div></section>
+      </div><div id="chats"></div></section>
       <section id="chat" class="vacio-m"><div class="vacio"><div style="font-size:40px">💬</div>Elige una conversación para empezar.</div></section>
       <aside id="ficha"><div class="vacio">La ficha del cliente aparece aquí.</div></aside>
     </div>
@@ -1056,7 +1058,7 @@ async function abrir(id) {
   const teniaNL = !VER_COMO && sel.no_leidos; if (!VER_COMO) sel.no_leidos = 0;
   pintarLista(); contarNoLeidos();
   $('#chat').classList.remove('vacio-m');
-  $('#chat').innerHTML = `<div id="chat-head"></div><div id="banner"></div><div id="msgs"><div class="muted">Cargando…</div></div>
+  $('#chat').innerHTML = `<div id="chat-head"></div><div id="banner"></div><div id="msgs" tabindex="0" aria-label="Historial de mensajes"><div class="muted">Cargando…</div></div>
     <div id="sug" class="hidden"></div>
     <div id="composer" style="position:relative">
       <textarea id="txt" placeholder="Escribe un mensaje… (Enter envía · Shift+Enter salto · / para respuestas rápidas)" aria-label="Mensaje"></textarea>
@@ -1084,7 +1086,7 @@ async function abrir(id) {
   $('#b-emoji').onclick = abrirEmojis;
   $('#txt').addEventListener('paste', (e) => { const f = [...(e.clipboardData?.files || [])].find((x) => /^(image|video|audio)\/|pdf/.test(x.type)); if (f) { e.preventDefault(); prepararArchivo(f); } });
   $('#msgs').addEventListener('dragover', (e) => e.preventDefault());
-  $('#msgs').addEventListener('drop', (e) => { e.preventDefault(); const f = e.dataTransfer?.files?.[0]; if (f) prepararArchivo(f); });
+  $('#msgs').addEventListener('drop', (e) => { e.preventDefault(); if (VER_COMO) return; const f = e.dataTransfer?.files?.[0]; if (f) prepararArchivo(f); });
   pintarFicha();
   await recuperarHistorialChat(historial, true);
 }
@@ -1498,6 +1500,9 @@ async function pintarFicha() {
     sb.from('pagos').select('*').eq('conversacion_id', c.id).order('created_at', { ascending: false }),
   ]);
   if (!sel || sel.id !== c.id) return; // se abrió otro chat mientras cargaba
+  const ficha = $('#ficha'), conservar = ficha.dataset.chat === c.id;
+  const scrollFicha = conservar ? $('#ficha-c')?.scrollTop || 0 : 0, scrollRespuestas = conservar ? $('#ficha-r')?.scrollTop || 0 : 0;
+  ficha.dataset.chat = c.id;
   const e = etapa(c.etapa || 'nuevo');
   $('#ficha').innerHTML = `<div class="pest" id="ficha-tabs" style="padding:0 10px"><button data-t="c" class="${fichaTab === 'c' ? 'on' : ''}">${ic('usuario')}Cliente y pedidos</button><button data-t="r" class="${fichaTab === 'r' ? 'on' : ''}">${ic('rapidas')}Respuestas</button></div><div class="cuerpo-f ${fichaTab === 'c' ? '' : 'hidden'}" id="ficha-c"></div><div class="cuerpo-f ${fichaTab === 'r' ? '' : 'hidden'}" id="ficha-r"></div>`;
   $('#ficha-c').innerHTML = `
@@ -1547,6 +1552,10 @@ async function pintarFicha() {
   $$('#ficha [data-pago]').forEach((b) => b.onclick = () => modalPago(b.dataset.pago));
   $('#p-nuevo').onclick = () => modalPedido();
   $$('#ficha [data-editp]').forEach((b) => b.onclick = () => modalPedido((peds || []).find((x) => x.id === b.dataset.editp)));
+  if (VER_COMO) {
+    $('#ficha-c').scrollTop = scrollFicha;
+    $('#ficha-r').scrollTop = scrollRespuestas;
+  }
   cargarResumenCobranzaFicha(c, peds || [], cargarGuiaFicha(k.telefono, c.id));
   $('#ficha-tabs').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; fichaTab = b.dataset.t; $$('#ficha-tabs button').forEach((x) => x.classList.toggle('on', x === b)); $('#ficha-c').classList.toggle('hidden', fichaTab !== 'c'); $('#ficha-r').classList.toggle('hidden', fichaTab !== 'r'); };
   const pintarR = (q = '') => { $('#ficha-r').innerHTML = rrTabs() + `<input id="fr-q" placeholder="Buscar respuesta…" value="${esc(q)}">` + (rrLista(q).map((r) => `<div class="rr-mini"><div class="entre"><b>${esc(r.nombre || '/' + r.atajo)}</b><span>${esMia(r) ? '<span class="rr-pers">Mía</span> ' : ''}${iconosPasos(r)}${esMia(r) ? ` <button class="btn ico sm" data-fed="${r.id}" title="Editar" style="border:0">✏️</button>` : ''}</span></div><div class="muted" style="font-size:12px;white-space:pre-wrap">${esc(resumenRapida(r).slice(0, 140))}</div><div class="fila" style="gap:6px">${pasosDe(r).length === 1 && pasosDe(r)[0].tipo === 'texto' ? `<button class="btn sm" data-usar="${r.id}">Poner en el chat</button>` : ''}<button class="btn sm pri" data-env="${r.id}">${ic('enviar')}Enviar${pasosDe(r).length > 1 ? ` (${pasosDe(r).length})` : ''}</button></div></div>`).join('') || `<div class="muted" style="padding:12px;font-size:13px">${rrFiltro === 'mias' ? 'Aún no tienes respuestas propias. Toca ＋ para crear la tuya.' : 'No hay respuestas con ese texto.'}</div>`);
@@ -4094,23 +4103,43 @@ function configurarPrioridadBandeja(){
   $('#tab-modo [data-m="pendientes"]')?.classList.toggle('hidden',p?.rol!=='asesora');
   actualizarNumeroPendientes();
   prioridadAsesora = p?.rol !== 'asesora' ? null : window.BOXY_PRIORIDAD?.iniciar({
-    sb, elemento: $('#prioridad-asesora'), obtenerYo: quienVista,
+    sb, obtenerYo: quienVista,
     alActualizar: (eventos, listo) => {
       if(VER_COMO!==vista || quienVista()?.id!==p.id)return;
       chatsPendientes = eventos; pendientesListos = listo; actualizarNumeroPendientes();
       if(tabModo==='pendientes')pintarLista();
-    },
-    abrirChat: async (id) => {
-      const actor = yo?.id;
-      const {data,error} = await sb.from('conversaciones').select('id').eq('id',id).eq('asignada_a',p.id).maybeSingle();
-      if(yo?.id!==actor || VER_COMO!==vista || vistaActual!=='chats')return;
-      if(error||data?.id!==id){toast('Este aviso ya no está disponible.');prioridadAsesora?.refrescar(true);return;}
-      await abrir(id);
     }
   });
 }
+function accionPermitidaFicha(e) {
+  const t = e.target.closest?.('button,a,summary,input,select,textarea,[contenteditable],form');
+  if (!t) return e.type === 'click';
+  if (e.type !== 'click') return t.matches('#fr-q') && ['beforeinput','input','change'].includes(e.type);
+  if (t.matches('summary, #ficha-tabs button[data-t], #ec-tabs button[data-v], #ec-copiar, #ficha-cobro-reintentar, #fr-q, input[readonly], textarea[readonly]')) return true;
+  return t.matches('#ficha-guia a[href], #ficha-c a[target="_blank"][rel~="noreferrer"]') && /^https?:$/.test(t.protocol);
+}
+function protegerFichaBandeja(ficha) {
+  if (!VER_COMO) return;
+  ficha.querySelectorAll('input:not(#fr-q), textarea').forEach(el => { el.readOnly = true; });
+  ficha.querySelectorAll('select, [data-tg], [data-etapa]').forEach(el => { el.disabled = true; });
+}
+{
+  const ficha = $('#ficha');
+  if (ficha?.addEventListener) {
+    for (const tipo of ['click','auxclick','beforeinput','input','change','submit','drop']) {
+      ficha.addEventListener(tipo, e => {
+        if (!VER_COMO || accionPermitidaFicha(e)) return;
+        e.preventDefault(); e.stopImmediatePropagation();
+      }, true);
+    }
+    new MutationObserver(() => protegerFichaBandeja(ficha)).observe(ficha, {childList:true,subtree:true});
+  }
+}
 function aplicarVistaBandeja() {
-  for (const id of ['#composer','#sug','#ficha','#bot-on','#add-tag','#b-nuevo-chat','#asig','#b-nc-desde']) {
+  const ficha = $('#ficha');
+  ficha?.classList.toggle('bandeja-solo-lectura', !!VER_COMO);
+  if (ficha) protegerFichaBandeja(ficha);
+  for (const id of ['#composer','#sug','#bot-on','#add-tag','#b-nuevo-chat','#asig','#b-nc-desde']) {
     const e=$(id); if(e) e.inert=!!VER_COMO;
   }
   $$('[data-quitar-tag]').forEach(e=>{e.inert=!!VER_COMO;});
@@ -4147,6 +4176,7 @@ function aplicarVistaBandeja() {
     $('#chat').innerHTML = '<div class="vacio">Elige una conversación para empezar.</div>';
     $('#ficha').innerHTML = '<div class="vacio">La ficha del cliente aparece aquí.</div>';
     cerrarModal(); cerrarPop();
+    fichaTab = 'c'; ecomTab = 'cliente';
     _pvAt = 0; carpeta = VER_COMO?.rol === 'cobranza' ? 'cobro_eq' : 'todo'; tabModo = 'todos';
     $('#buscar').value = '';
     $$('#tab-modo button').forEach(x => x.classList.toggle('on', x.dataset.m === 'todos'));
@@ -4169,7 +4199,7 @@ function aplicarVistaBandeja() {
 </script>
 <script>
 // Sugerencias de cobranza al abrir un chat (va aquí, cuando abrir() ya existe)
-{ const _abrirCobranza = abrir; abrir = async function (id) { await _abrirCobranza(id); sugerenciasCobranza(); }; }
+{ const _abrirCobranza = abrir; abrir = async function (id) { await _abrirCobranza(id); if (!VER_COMO) sugerenciasCobranza(); }; }
 iniciar();</script>
 <style>
 /* Chat más alto: todo lo de arriba y abajo de los mensajes ocupa menos espacio */

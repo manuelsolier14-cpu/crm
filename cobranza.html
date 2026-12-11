@@ -709,9 +709,8 @@ function pintarAlertas() {
   const clave = alertasVistas();
   const l = alertasHoy().filter((a) => !_vistosAlerta.has(a.k));
   $('#alertas-cob')?.remove();
-  if (!l.length) return;
   const nuevas = l.filter((a) => !_avisadasAlerta.has(a.k));
-  $('#main').insertAdjacentHTML('afterbegin', `<div id="alertas-cob" class="parpadea"><div class="entre"><b>🔔 ${l.length} alerta${l.length > 1 ? 's' : ''} pendiente${l.length > 1 ? 's' : ''}</b><button type="button" class="btn sm" id="al-ok" title="Marcar como revisadas las alertas de esta lista">Entendido</button></div>
+  $('#main').insertAdjacentHTML('afterbegin', `<div id="alertas-cob" class="${l.length ? 'parpadea' : 'sin-alertas'}" aria-label="Notificaciones de Cobranza"><div class="entre"><b>🔔 Notificaciones de Cobranza · ${l.length ? l.length + (l.length === 1 ? ' alerta pendiente' : ' alertas pendientes') : 'Sin alertas nuevas'}</b><div class="fila">${l.length ? '<button type="button" class="btn sm" id="al-ok" title="Marcar como revisadas las alertas de esta lista">Entendido</button>' : ''}<button type="button" class="btn sm" id="al-seguimientos">Ver seguimientos de hoy</button></div></div>
     <div class="al-lista">${l.slice(0, 30).map((a) => `<button type="button" class="al nueva" data-al="${esc(a.k)}">${esc(a.t)}</button>`).join('')}${l.length > 30 ? `<div class="muted">y ${l.length - 30} más…</div>` : ''}</div></div>`);
   if (nuevas.length) {
     nuevas.forEach((a) => _avisadasAlerta.add(a.k));
@@ -725,7 +724,12 @@ function pintarAlertas() {
     try { localStorage.setItem(clave, JSON.stringify([..._vistosAlerta])); } catch (e) {}
     pintarAlertas();
   };
-  $('#al-ok').onclick = () => marcarVistas(l.map((a) => a.k));
+  const entendido = $('#al-ok');
+  if (entendido) entendido.onclick = () => marcarVistas(l.map((a) => a.k));
+  $('#al-seguimientos').onclick = () => {
+    tab = 'top'; pintar();
+    document.querySelector('.contenido')?.scrollIntoView({block:'start',behavior:'smooth'});
+  };
   document.querySelectorAll('[data-al]').forEach((d) => d.onclick = async () => {
     if (d.disabled) return;
     const alerta = l.find((a) => a.k === d.dataset.al), x = alerta && casoPorId(alerta.x.id);
@@ -756,6 +760,8 @@ window.addEventListener('storage', (e) => {
 });
 document.head.insertAdjacentHTML('beforeend', `<style>
 #alertas-cob{background:#FEF3F2;border:2px solid #D92D20;border-radius:12px;padding:10px 12px;margin-bottom:12px;color:#7A271A}
+#alertas-cob.sin-alertas{background:var(--p);border:1px solid var(--bd);color:var(--tx)}
+#alertas-cob.sin-alertas .al-lista{display:none}
 #alertas-cob.parpadea{animation:parpadeoRojo 1s infinite}
 @keyframes parpadeoRojo{0%,100%{background:#FEF3F2;border-color:#D92D20}50%{background:#F04438;border-color:#B42318;color:#fff}}
 #alertas-cob .al-lista{display:flex;flex-direction:column;gap:4px;margin-top:6px;max-height:180px;overflow:auto}

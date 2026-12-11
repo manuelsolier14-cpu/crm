@@ -8,8 +8,6 @@
   const PENDIENTES=['pendiente','por_adelantar','por_validar'], CONFIRMADOS=['confirmado','en_preparacion','validado_hoy'];
   const CHAT='conversaciones!pedidos_conversacion_id_fkey!inner(id,asignada_a,estado,contactos(nombre),conversacion_etiquetas(etiquetas(nombre)))';
   const COLS='id,numero,estado,adelanto,asesora_id,conversacion_id,confirmado_at,created_at,erp_pedido_id,erp_sync_at,erp_sync_error,'+CHAT;
-  const esc=(s)=>String(s??'').replace(/[&<>"']/g,(c)=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  const hora=new Intl.DateTimeFormat('es-PE',{timeZone:'America/Lima',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
   function propio(p,uid) {
     return p && UUID.test(p.id||'') && UUID.test(p.conversacion_id||'') && p.conversaciones?.id===p.conversacion_id &&
       p.conversaciones.asignada_a===uid && (p.asesora_id==null||p.asesora_id===uid);
@@ -98,28 +96,12 @@
     await Promise.all([leerPagos(),leerErp()]);
     return armarEventos(pedidos,pagos,uid,ahora,erp);
   }
-  function iniciar({sb,elemento,obtenerYo,abrirChat,alActualizar=()=>{}}){
-    if(!elemento)return null;
-    let eventos=[],uid='',error=false,cargando=null,firma='',detenido=false,ultima=0;
-    function pintar(){
-      if(detenido)return;
-      elemento.classList.toggle('hidden',!uid);
-      if(!uid){elemento.innerHTML='';return;}
-      const abiertos=eventos,abierto=elemento.querySelector('details')?.open??true;
-      const avisos=abiertos.map(e=>`<div class="prioridad-item"><button type="button" class="btn sm" data-prioridad="${esc(e.key)}" data-abrir-prioridad><b>${esc(e.nombre)}</b> · ${esc(e.titulo)}${e.pedido?' · #'+esc(e.pedido):''} <small>${esc(hora.format(e.ts))}</small></button></div>`).join('');
-      elemento.innerHTML=`<details ${abierto?'open':''}><summary>🔔 <b>Mis prioridades</b> <span aria-live="polite">(${abiertos.length})</span></summary><div class="prioridad-items">${error?'<p>No se pudo actualizar. Mostrando lo último disponible.</p>':''}${avisos||'<p>No hay adelantos ni confirmaciones pendientes.</p>'}</div></details>`;
-    }
-    const click=(ev)=>{
-      const b=ev.target.closest('button[data-prioridad]'),e=b&&eventos.find(x=>x.key===b.dataset.prioridad);
-      if(!e||obtenerYo()?.id!==uid||obtenerYo()?.rol!=='asesora')return;
-      if(b.hasAttribute('data-abrir-prioridad')){void Promise.resolve(abrirChat(e.chat)).catch(()=>{});return;}
-
-    };
-    elemento.addEventListener('click',click);
+  function iniciar({sb,obtenerYo,alActualizar=()=>{}}){
+    let uid='',cargando=null,firma='',detenido=false,ultima=0;
     function refrescar(forzar=false){
       if(detenido)return;
       const persona=obtenerYo(),id=persona?.rol==='asesora'&&UUID.test(persona.id||'')?persona.id:'';
-      if(uid!==id){uid=id;eventos=[];error=false;firma='';ultima=0;alActualizar([],false);pintar();}
+      if(uid!==id){uid=id;firma='';ultima=0;alActualizar([],false);}
       if(!id||cargando||(!forzar&&Date.now()-ultima<4000))return cargando;
       ultima=Date.now();
       cargando=(async()=>{
@@ -127,8 +109,8 @@
           const datos=await consultar(sb,id);
           if(detenido||id!==uid||obtenerYo()?.id!==id||obtenerYo()?.rol!=='asesora')return;
           const f=JSON.stringify(datos);
-          if(f!==firma||error){error=false;firma=f;eventos=datos;alActualizar(eventos,true);pintar();}
-        }catch{if(uid===id){error=true;pintar();}}
+          if(f!==firma){firma=f;alActualizar(datos,true);}
+        }catch{if(!detenido&&uid===id){firma='';alActualizar([],false);}}
       })().finally(()=>{cargando=null;if(uid!==id)refrescar(true);});
       return cargando;
     }
@@ -137,7 +119,7 @@
     const timer=setInterval(()=>{if(!document.hidden)refrescar();},45000);
     window.addEventListener('focus',foco);
     refrescar();
-    return{refrescar,detener(){detenido=true;clearInterval(timer);elemento.removeEventListener('click',click);window.removeEventListener('focus',foco);elemento.innerHTML='';elemento.classList.add('hidden');}};
+    return{refrescar,detener(){detenido=true;clearInterval(timer);window.removeEventListener('focus',foco);}};
   }
   return{armarEventos,consultar,iniciar};
 });
