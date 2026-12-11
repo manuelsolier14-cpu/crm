@@ -253,7 +253,7 @@ const TABS = {
   promete: { t: '📅 Próximos compromisos', a: 'Pagos y recojos programados. Pasan a Seguimientos de hoy al llegar la fecha acordada (hora de Lima).' },
   caliente: { t: '🔥 Calientes', a: 'Pedidos que acaban de llegar y no tienen un compromiso con fecha' },
   tibio: { t: '🌤️ Tibios', a: 'Llevan algunos días en agencia: llamar en la mañana' },
-  frio: { t: '🧊 Muchos días', a: 'Pedidos de varios días en agencia sin un compromiso con fecha' },
+  frio: { t: '🧊 Fríos', a: 'Pedidos de varios días en agencia sin un compromiso con fecha' },
   sin_llamar: { t: '📵 Faltan llamadas', a: 'Clientes urgentes que todavía no tienen sus 2 llamadas de hoy' },
   contesto: { t: '✅ Contestó', a: 'Gestionados hoy: contestaron' },
   no_contesta: { t: '📵 No contesta', a: 'Gestionados hoy: no contestaron (vuelve a llamar o manda WhatsApp)' },
@@ -263,7 +263,7 @@ const TABS = {
   automatico: { t: '🔵 Automático', a: 'Lo atiende el WhatsApp; no gastes llamadas aquí' },
   cerrado: { t: '💰 Cobrados hoy', a: 'Todo lo que se logró hoy' },
 };
-const GRUPOS_TABS = [['Trabajo de hoy', ['lista', 'top']], ['Compromisos', ['promete']], ['Resultados', ['cerrado', 'pordia', 'rescate']], ['Otros', ['guias', 'general']]];
+const GRUPOS_TABS = [['Trabajo de hoy', ['lista', 'top']], ['Por temperatura', ['caliente', 'tibio', 'frio']], ['Compromisos', ['promete']], ['Resultados', ['cerrado', 'pordia', 'rescate']], ['Otros', ['guias', 'general']]];
 const ESTADOS = { contesto: '✅ Contestó hoy', no_contesta: '📵 No contesta hoy', promete: '📅 Compromiso' };
 let llam = {}, META_LL = 2, marca = {}, extra = {};
 let filtroLista = 'faltan';
@@ -271,6 +271,7 @@ const FECHA_LISTA_VACIA = {tipo:'llegada',desde:'',hasta:''};
 let filtroFechaLista = { ...FECHA_LISTA_VACIA }, borradorFechaLista = { ...FECHA_LISTA_VACIA }, calendarioListaAbierto = false;
 
 let contactosHoyLista = new Set(), diaContactosLista = '', ultimasGestionesLista = new Map();
+let modoLista = (() => { try { return localStorage.getItem('cob_modo_lista') || 'tabla'; } catch (e) { return 'tabla'; } })();
 let EQUIPO_COB = new Set(), COB_DIA = null, COB_DIA_CARGANDO = false, filtroEstado = '', diaAbierto = '';
 let yo = null, casos = [], avance = [], duelo = [], tab = 'lista', filtroCob = '', canal = null;
 const calendarioLima = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Lima', year: 'numeric', month: '2-digit', day: '2-digit' });
@@ -504,6 +505,7 @@ function pintar() {
   document.querySelectorAll('[data-tab]').forEach((b) => b.onclick = () => { tab = b.dataset.tab; pintar(); });
   document.querySelectorAll('[data-fl]').forEach((b) => b.onclick = () => { filtroLista = b.dataset.fl; pintar(); });
   if (tab === 'lista') conectarCalendarioLista();
+  document.querySelectorAll('[data-modo]').forEach((b) => b.onclick = () => { modoLista = b.dataset.modo; try { localStorage.setItem('cob_modo_lista', modoLista); } catch (e) {} pintar(); });
   if (tab === 'lista' && $('#f-estado-lista')) $('#f-estado-lista').onchange = (e) => { filtroEstado = e.target.value; pintar(); };
   if (tab === 'pordia') { if (!COB_DIA) cargarPorDia(); document.querySelectorAll('[data-dia]').forEach((b) => b.onclick = () => { diaAbierto = diaAbierto === b.dataset.dia ? '' : b.dataset.dia; pintar(); }); }
   pintarAlertas();
@@ -700,15 +702,18 @@ function vistaLista(l) {
   const ver0 = filas;
   const ver = filtroEstado ? ver0.filter((x) => estadoLista(x) === filtroEstado) : ver0;
 
+  const selEstado = `<select id="f-estado-lista" style="width:auto;max-width:260px;margin-left:6px;font-size:12px;padding:3px 6px;border-radius:8px"><option value="">Todos (${filas.length})</option>${ESTADOS_LISTA.map(([k, t]) => `<option value="${k}" ${filtroEstado === k ? 'selected' : ''}>${t} (${filas.filter((x) => estadoLista(x) === k).length})</option>`).join('')}<option value="pagado" ${filtroEstado === 'pagado' ? 'selected' : ''}>Ya pagó (${filas.filter((x) => estadoLista(x) === 'pagado').length})</option></select>`;
   const envio = (x) => x.estado_envio === 'en_agencia' ? textoAgencia(x) : x.estado_envio === 'en_camino' ? '🚚 En camino' : esc(x.estado_envio || '');
   const th = 'padding:8px 10px;text-align:left;font-size:12px;color:var(--mu);border-bottom:1px solid var(--bd);white-space:nowrap';
   const td = 'padding:8px 10px;border-bottom:1px solid var(--bd);vertical-align:middle';
   return `<div class="card resumen" style="flex-wrap:wrap;gap:14px"><span>👥 <b>${porCobrar}</b> clientes por cobrar</span><span style="color:#067647">✅ <b>${hechos.length}</b> contactados hoy</span><span style="color:#B42318">⏳ <b>${faltan.length}</b> te faltan</span><span><b>${pct}%</b> avanzado</span>
       <div class="bar" style="flex-basis:100%"><i style="width:${pct}%"></i></div></div>
     ${aviso_compromisos_hoy()}
+    <div class="fila" style="gap:6px;margin:6px 0"><button type="button" class="btn sm ${modoLista === 'tabla' ? 'pri' : ''}" data-modo="tabla">📋 Tabla</button><button type="button" class="btn sm ${modoLista === 'cuadrantes' ? 'pri' : ''}" data-modo="cuadrantes">🔲 Cuadrantes (calientes · tibios · fríos)</button></div>
     ${htmlCalendarioLista()}
-    <div class="card" style="padding:0;overflow:auto"><table style="width:100%;border-collapse:collapse;font-size:13.5px"><thead><tr>
-      <th style="${th}">#</th><th style="${th}">Cliente</th><th style="${th}">Pedido</th><th style="${th}">Saldo</th><th style="${th}">Envío</th><th style="${th}">Estado <select id="f-estado-lista" style="margin-left:6px;font-size:12px;padding:3px 6px;border-radius:8px"><option value="">Todos (${filas.length})</option>${ESTADOS_LISTA.map(([k, t]) => `<option value="${k}" ${filtroEstado === k ? 'selected' : ''}>${t} (${filas.filter((x) => estadoLista(x) === k).length})</option>`).join('')}<option value="pagado" ${filtroEstado === 'pagado' ? 'selected' : ''}>Ya pagó (${filas.filter((x) => estadoLista(x) === 'pagado').length})</option></select></th></tr></thead><tbody>
+    ${modoLista === 'cuadrantes' ? `<div class="fila" style="gap:8px;align-items:center;margin:6px 0"><b style="font-size:13px">Estado:</b> ${selEstado}</div>` + cuadrantesLista(ver) : ''}
+    <div class="card" style="padding:0;overflow:auto;${modoLista === 'cuadrantes' ? 'display:none' : ''}"><table style="width:100%;border-collapse:collapse;font-size:13.5px"><thead><tr>
+      <th style="${th}">#</th><th style="${th}">Cliente</th><th style="${th}">Pedido</th><th style="${th}">Saldo</th><th style="${th}">Envío</th><th style="${th}">Estado ${modoLista === 'tabla' ? selEstado : ''}</th></tr></thead><tbody>
       ${ver.map((x, i) => { const ll = llam[x.id]?.llamadas || 0, t = tel(x);
         return `<tr data-id="${x.id}" style="${!simple && ok(x) ? 'opacity:.75' : ''}"><td style="${td};color:var(--mu)">${i + 1}</td>
           <td style="${td}"><b>${esc(x.cliente || 'Cliente')}</b><div class="muted" style="font-size:12px">${esc(t || 'sin celular')}${x.cobrador_nombre ? ` · ${esc(x.cobrador_nombre)}` : ''}</div></td>
@@ -719,6 +724,22 @@ function vistaLista(l) {
 }
 
 
+function cuadrantesLista(filas) {
+  const dias = (x) => diasAgencia(x) ?? x.dias_en_agencia ?? 0;
+  const g = { caliente: [], tibio: [], frio: [], otros: [] };
+  for (const x of filas) {
+    if (estadoLista(x) === 'pagado') { g.otros.push(x); continue; }
+    if (x.nivel === 'se_pierde') g.frio.push(x);
+    else if (x.nivel === 'cobrar_hoy' && dias(x) <= 1) g.caliente.push(x);
+    else if (x.nivel === 'cobrar_hoy') g.tibio.push(x);
+    else g.otros.push(x);
+  }
+  const bloque = (k, titulo, color, l) => `<section style="margin:12px 0"><h3 style="display:flex;align-items:center;gap:8px;margin:0 0 8px;padding:8px 12px;border-radius:10px;background:${color};font-size:15px">${titulo} <span style="margin-left:auto;font-size:13px">${l.length} · ${soles(l.reduce((a, x) => a + Number(x.saldo || 0), 0))}</span></h3>${l.length ? `<div class="lista">${l.map((x) => tarjeta(x)).join('')}</div>` : '<div class="card vacio">No hay clientes aquí.</div>'}</section>`;
+  return bloque('caliente', '🔥 Calientes · recién llegaron (0 a 1 día)', '#FEE4E2', g.caliente)
+    + bloque('tibio', '🌤️ Tibios · algunos días en agencia', '#FEF0C7', g.tibio)
+    + bloque('frio', '🧊 Fríos · muchos días, se pueden perder', '#D1E9FF', g.frio)
+    + (g.otros.length ? bloque('otros', '📦 En camino, por preparar y pagados', '#F2F4F7', g.otros) : '');
+}
 function aviso_compromisos_hoy() {
   const { hoyAcordado, vencidos } = grupos(casosVisibles());
   const n = hoyAcordado.length + vencidos.length; if (!n) return '';
