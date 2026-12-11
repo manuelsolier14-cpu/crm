@@ -194,6 +194,8 @@ main{max-width:none;padding:18px 24px 40px;gap:18px}
 :is([data-tema=suave],[data-tema=oscuro]) [style*="color:#B42318"]{color:#FDA29B!important}
 :is([data-tema=suave],[data-tema=oscuro]) [style*="color:#B54708"]{color:#FEC84B!important}
 :is([data-tema=suave],[data-tema=oscuro]) .riesgo .n{color:#F97066}
+
+.ico-acc{width:34px;height:34px;border:0;border-radius:9px;font-size:16px;line-height:1;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto}.ico-acc:hover{filter:brightness(1.08);transform:translateY(-1px)}
 </style>
 <script>try{document.documentElement.dataset.tema=({claro:'claro',suave:'suave',oscuro:'oscuro'})[localStorage.getItem('crm_tema')]||'claro'}catch(e){}</script>
 </head>
@@ -701,14 +703,13 @@ function vistaLista(l) {
     ${htmlCalendarioLista()}
     <div class="fila" style="gap:6px;margin:10px 0">${[['faltan', `⏳ Me faltan (${faltan.length})`], ['hechos', `✅ Ya contacté (${hechos.length})`], ...(simple ? [['pagados', `Ya pagó (${pagados.length})`]] : []), ['todos', `Todos (${filas.length})`]].map(([k, t]) => `<button type="button" class="btn sm ${filtroLista === k ? 'pri' : ''}" data-fl="${k}">${t}</button>`).join('')}</div>
     <div class="card" style="padding:0;overflow:auto"><table style="width:100%;border-collapse:collapse;font-size:13.5px"><thead><tr>
-      <th style="${th}">#</th><th style="${th}">Cliente</th><th style="${th}">Pedido</th><th style="${th}">Saldo</th><th style="${th}">Envío</th><th style="${th}">Llamadas hoy</th><th style="${th}">Estado <select id="f-estado-lista" style="margin-left:6px;font-size:12px;padding:3px 6px;border-radius:8px"><option value="">Todos (${filas.length})</option>${ESTADOS_LISTA.map(([k, t]) => `<option value="${k}" ${filtroEstado === k ? 'selected' : ''}>${t} (${filas.filter((x) => estadoLista(x) === k).length})</option>`).join('')}<option value="pagado" ${filtroEstado === 'pagado' ? 'selected' : ''}>Ya pagó (${filas.filter((x) => estadoLista(x) === 'pagado').length})</option></select></th></tr></thead><tbody>
+      <th style="${th}">#</th><th style="${th}">Cliente</th><th style="${th}">Pedido</th><th style="${th}">Saldo</th><th style="${th}">Envío</th><th style="${th}">Estado <select id="f-estado-lista" style="margin-left:6px;font-size:12px;padding:3px 6px;border-radius:8px"><option value="">Todos (${filas.length})</option>${ESTADOS_LISTA.map(([k, t]) => `<option value="${k}" ${filtroEstado === k ? 'selected' : ''}>${t} (${filas.filter((x) => estadoLista(x) === k).length})</option>`).join('')}<option value="pagado" ${filtroEstado === 'pagado' ? 'selected' : ''}>Ya pagó (${filas.filter((x) => estadoLista(x) === 'pagado').length})</option></select></th></tr></thead><tbody>
       ${ver.map((x, i) => { const ll = llam[x.id]?.llamadas || 0, t = tel(x);
         return `<tr data-id="${x.id}" style="${!simple && ok(x) ? 'opacity:.75' : ''}"><td style="${td};color:var(--mu)">${i + 1}</td>
           <td style="${td}"><b>${esc(x.cliente || 'Cliente')}</b><div class="muted" style="font-size:12px">${esc(t || 'sin celular')}${x.cobrador_nombre ? ` · ${esc(x.cobrador_nombre)}` : ''}</div></td>
           <td style="${td}">#${esc(x.numero || '')}<div class="muted" style="font-size:12px">${esc(String(x.producto || '').slice(0, 40))}</div></td>
           <td style="${td};font-weight:800">${soles(simple ? (estadoBarraCobranza(x) === 'pagado' ? 0 : Math.max(0,saldoReal(x) - Number(EXTRA[x.id]?.descuento || 0))) : x.saldo)}</td><td style="${td};white-space:nowrap">${envio(x)}</td>
-          <td style="${td};text-align:center;font-weight:700;color:${ll >= META_LL ? '#067647' : ll ? '#B54708' : '#B42318'}">${ll} / ${META_LL}</td>
-          <td style="${td};white-space:nowrap">${botonEstado(x)}</td></tr>`; }).join('') || `<tr><td colspan="7" style="${td};text-align:center;padding:24px" class="muted">${filtroFechaLista.desde ? 'No hay pedidos con ese estado en las fechas elegidas.' : filtroLista === 'faltan' ? '🎉 ¡Ya contactaste a todos tus clientes de hoy!' : 'No hay clientes aquí.'}</td></tr>`}
+          <td style="${td};white-space:nowrap"><div style="display:flex;gap:6px;align-items:center">${botonEstado(x)}${t ? '<button type="button" class="ico-acc" data-a="llamar" title="Llamar" style="background:#12B76A">📞</button><button type="button" class="ico-acc" data-a="chat" title="Ver conversación" style="background:#2E90FA">💬</button>' : ''}<button type="button" class="ico-acc" data-a="pago" title="Registrar pago" style="background:#F4EBFF">💳</button></div></td></tr>`; }).join('') || `<tr><td colspan="6" style="${td};text-align:center;padding:24px" class="muted">${filtroFechaLista.desde ? 'No hay pedidos con ese estado en las fechas elegidas.' : filtroLista === 'faltan' ? '🎉 ¡Ya contactaste a todos tus clientes de hoy!' : 'No hay clientes aquí.'}</td></tr>`}
     </tbody></table></div>`;
 }
 
@@ -1237,9 +1238,9 @@ function verMensajes(id) {
 }
 
 async function irAlChat(id, b) {
-  b.disabled = true; b.textContent = 'Abriendo…';
+  const txt0 = b.textContent; b.disabled = true; b.textContent = b.classList.contains('ico-acc') ? '⏳' : 'Abriendo…';
   const { data, error } = await sb.rpc('cobranza_conversacion', { p_caso: id });
-  if (error) { toast(error.message); b.disabled = false; b.textContent = '🗨️ Ver conversación'; return; }
+  if (error) { toast(error.message); b.disabled = false; b.textContent = txt0; return; }
   guardarPunto(id);
   location.href = `./?chat=${data}&desde=cobranza`;
 }

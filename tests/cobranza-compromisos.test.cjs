@@ -175,7 +175,7 @@ test('Cobranza: compromisos, avisos, cambio de día en Lima y cierre (sin servic
     await page.locator('button[data-fl="todos"]').click();
     const barra=card('1').locator('[data-a="menu-estado"]');
     assert.equal(await barra.textContent(),'Por contactar ▾');
-    assert.equal(await card('1').locator('[data-a]').count(),1);
+    assert.equal(await card('1').locator('[data-a]').count(),4); // estado + llamar, conversación y pago
     // Guardado desde la tarjeta se refleja en el pedido de la otra vista.
     await page.locator('button[data-tab="caliente"]').click();
     const casoTarjeta=card('1');
