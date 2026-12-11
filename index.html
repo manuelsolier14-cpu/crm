@@ -581,7 +581,7 @@ $('#f-login').addEventListener('submit', async (ev) => {
   entrar();
 });
 $('#salir').innerHTML = ic('salir');
-$('#salir').onclick = async () => { prioridadAsesora?.detener(); if (canal) sb.removeChannel(canal); await sb.auth.signOut(); location.reload(); };
+$('#salir').onclick = async () => { sesionRapidaCerrando = true; prioridadAsesora?.detener(); if (canal) sb.removeChannel(canal); await sb.auth.signOut(); location.reload(); };
 const ICO_SUAVE = '<svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor" stroke="none"/></svg>';
 const ICO_AUTO = '<svg class="i" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>';
 function temaActual() { return document.documentElement.dataset.variante === 'suave' ? 'suave' : document.documentElement.dataset.tema; }
@@ -3089,9 +3089,10 @@ function iconosPasos(r) { return [...new Set(pasosDe(r).map((p) => TIPOS_RR[p.ti
 function rellenar(t, cliente = (sel?.contactos?.nombre || '').split(' ')[0], asesora = (yo?.nombre || '').split(' ')[0]) {
   return String(t || '').replace(/\{nombre\}/gi, () => cliente).replace(/\{asesora\}/gi, () => asesora);
 }
+let sesionRapidaCerrando = false;
 function destinoRapida() {
   const editor = $('#composer');
-  if (!sel?.id || !editor || vistaActual !== 'chats') return null;
+  if (!sel?.id || !yo?.id || sesionRapidaCerrando || !editor || vistaActual !== 'chats') return null;
   return { id: sel.id, editor, usuario: yo?.id,
     cliente: (sel.contactos?.nombre || '').split(' ')[0], asesora: (yo?.nombre || '').split(' ')[0] };
 }
@@ -3099,16 +3100,19 @@ function sigueEnDestinoRapida(destino) {
   return vistaActual === 'chats' && sel?.id === destino.id &&
     $('#composer') === destino.editor && yo?.id === destino.usuario;
 }
-function pausaRapida(enviados = 0) {
-  toast(enviados ? `Respuesta rápida detenida al cambiar de chat. ${enviados} mensaje(s) ya enviado(s) al chat original.` : 'Respuesta rápida cancelada: cambiaste de chat antes de enviar.');
+function sesionRapidaVigente(destino) {
+  return !sesionRapidaCerrando && !!destino?.usuario && yo?.id === destino.usuario;
+}
+function pausaRapidaPorSesion(enviados = 0) {
+  toast(enviados ? `La sesión cambió. Envíos al chat original: ${enviados}. Se detuvo el resto.` : 'Respuesta rápida cancelada al cambiar o cerrar sesión.');
 }
 async function enviarRapida(r, destino) {
   const ps = pasosDe(r); if (!ps.length) return;
-  if (!sigueEnDestinoRapida(destino)) return pausaRapida();
+  if (!sesionRapidaVigente(destino)) return pausaRapidaPorSesion();
   toast(ps.length > 1 ? `Enviando ${ps.length} mensajes…` : 'Enviando…');
   let enviados = 0;
   const enviarPaso = async (datos) => {
-    if (!sigueEnDestinoRapida(destino)) { pausaRapida(enviados); return false; }
+    if (!sesionRapidaVigente(destino)) { pausaRapidaPorSesion(enviados); return false; }
     await llamar('whatsapp-enviar', { ...datos, conversacion_id: destino.id });
     enviados++;
     return true;
@@ -3135,6 +3139,7 @@ async function enviarRapida(r, destino) {
   }
   usoRapida(r.id);
   if (sigueEnDestinoRapida(destino)) pintarChipsRR();
+  else toast('Respuesta rápida completada en el chat original.');
 }
 function usoRapida(id) { const u = leerLocal('crm_rr_uso') || {}; u[id] = (u[id] || 0) + 1; guardarLocal('crm_rr_uso', u); }
 
@@ -4199,7 +4204,7 @@ enviarRapida = async function (r) {
     if (imgs.length) {
       const desde = new Date(Date.now() - 15 * 60e3).toISOString();
       const { data, error } = await sb.from('mensajes').select('created_at').eq('conversacion_id', destino.id).eq('direccion', 'saliente').in('media_url', imgs).gte('created_at', desde).order('created_at', { ascending: false }).limit(1);
-      if (!sigueEnDestinoRapida(destino)) return pausaRapida();
+      if (!sesionRapidaVigente(destino)) return pausaRapidaPorSesion();
       if (error) return toast('No se pudo comprobar si ya se envió el archivo. Revisa el chat antes de volver a enviar.');
       if (data?.length) { const min = Math.max(1, Math.round((Date.now() - new Date(data[0].created_at).getTime()) / 60000)); return toast(`"${r.nombre || r.atajo}" ya se envió a este cliente hace ${min} min. No se repite.`); }
     }

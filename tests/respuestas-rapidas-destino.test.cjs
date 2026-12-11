@@ -11,18 +11,18 @@ function entorno(){
  return {con,sent,notes,timers,resolver:(r)=>finish(r),cambiar:(id,nombre)=>{con.sel={id,contactos:{nombre}};con.editor={}}};
 }
 const dos={id:'x',pasos:[{tipo:'texto',texto:'Hola {nombre}'},{tipo:'texto',texto:'Seguimiento {nombre}'}]};
-for (const volver of [false,true])test(volver?'tras salir y volver no se reanuda el envío':'cambiar de chat detiene los mensajes pendientes',async()=>{
+for (const volver of [false,true])test(volver?'tras salir y volver la secuencia conserva el destinatario':'cambiar de chat mantiene los mensajes pendientes en el original',async()=>{
  const e=entorno(),done=e.con.enviarRapida(dos);
  await pausita();
  e.cambiar('B','Berta');if(volver)e.cambiar('A','Ana Uno');
  e.timers.find(x=>x.ms===3000).fn();await done;
- assert.deepEqual(e.sent.map(x=>[x.conversacion_id,x.texto]),[['A','Hola Ana']]);
- assert.match(e.notes.at(-1),/detenida/);
+ assert.deepEqual(e.sent.map(x=>[x.conversacion_id,x.texto]),[['A','Hola Ana'],['A','Seguimiento Ana']]);
+ if(!volver)assert.match(e.notes.at(-1),/completada en el chat original/);
 });
-test('cambiar de chat durante validación del archivo no envía nada',async()=>{
+test('cambiar durante validación del archivo conserva el destinatario original',async()=>{
  const e=entorno(),done=e.con.enviarRapida({id:'foto',pasos:[{tipo:'imagen',url:'archivo-ficticio'}]});
  await pausita();e.cambiar('B','Berta');e.resolver({data:[]});await done;
- assert.equal(e.sent.length,0);assert.match(e.notes.at(-1),/cancelada/);
+ assert.equal(e.sent.length,1);assert.equal(e.sent[0].conversacion_id,'A');assert.match(e.notes.at(-1),/chat original/);
 });
 test('normal: la cola y el doble clic conservan un solo destinatario',async()=>{
  const e=entorno(),done=e.con.enviarRapida(dos);
@@ -30,4 +30,23 @@ test('normal: la cola y el doble clic conservan un solo destinatario',async()=>{
  e.timers.find(x=>x.ms===3000).fn();await done;
  assert.deepEqual(e.sent.map(x=>[x.conversacion_id,x.texto]),[['A','Hola Ana'],['A','Seguimiento Ana']]);
  assert.ok(e.notes.some(n=>/Ya se está enviando/.test(n)));
+});
+
+test('los botones que siguen al audio conservan el destinatario original',async()=>{
+ const e=entorno(),done=e.con.enviarRapida({id:'audio',pasos:[{tipo:'audio',url:'audio-ficticio'}],botones:['Confirmar']});
+ await pausita();e.resolver({data:[]});await pausita();e.cambiar('B','Berta');
+ e.timers.find(x=>x.ms===2000).fn();await done;
+ assert.deepEqual(e.sent.map(x=>[x.conversacion_id,x.tipo||'texto']),[['A','audio'],['A','texto']]);
+ assert.equal(e.sent[1].botones[0],'Confirmar');
+});
+test('cerrar sesión para la cola antes del siguiente envío',async()=>{
+ const e=entorno(),done=e.con.enviarRapida(dos);
+ await pausita();vm.runInContext('sesionRapidaCerrando = true',e.con);
+ e.timers.find(x=>x.ms===3000).fn();await done;
+ assert.equal(e.sent.length,1);assert.match(e.notes.at(-1),/La sesión cambió/);
+});
+test('fallo de envío detiene lo pendiente, sin reintentos automáticos',async()=>{
+ const e=entorno();let n=0;e.con.llamar=async()=>{n++;throw Error('Respuesta incierta');};
+ await e.con.enviarRapida(dos);
+ assert.equal(n,1);assert.match(e.notes.at(-1),/Se detuvo/);
 });
