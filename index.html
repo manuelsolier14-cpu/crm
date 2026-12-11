@@ -774,7 +774,9 @@ const CARPETAS = [
   { id: 'postventa', t: '📦 Postventa (lo sigue cobranza / logística)', i: 'bandeja', f: (c) => POSTVENTA.has(c.id), solo: () => ocultaPostventa() },
 ];
 async function cargarConvs() {
+  const revision = revisionAsignacionChat;
   const { data, error } = await sb.from('conversaciones').select('*, contactos(id,nombre,telefono,dni,riesgo,notas,created_at), conversacion_etiquetas(etiqueta_id)').order('ultima_actividad', { ascending: false }).limit(500);
+  if (revision !== revisionAsignacionChat) return; // Una lectura vieja no revierte una asignación ya confirmada.
   if (error) { toast('No pude cargar los chats: ' + error.message); return; }
   convs = data || [];
   await Promise.all([mezclarCobro(), cargarPostventa()]);
@@ -1082,9 +1084,10 @@ function bajar() { const m = $('#msgs'); if (m) m.scrollTop = m.scrollHeight; }
 function pintarCabecera() {
   if (!sel || !$('#chat-head')) return;
   const c = sel, a = equipo.find((e) => e.id === c.asignada_a);
+  const guardandoAsig = asignacionesPendientes.has(c.id);
   const asig = esJefa()
-    ? `<select id="asig" style="width:auto" aria-label="Asignar"><option value="">Sin asignar</option>${equipo.filter((e) => e.activo).map((e) => `<option value="${e.id}" ${e.id === c.asignada_a ? 'selected' : ''}>${esc(e.nombre)}</option>`).join('')}</select>`
-    : (c.asignada_a === yo.id ? `<span class="chip">Es tuyo</span>` : c.asignada_a ? `<span class="chip">Lo atiende ${esc(a?.nombre || '')}</span>` : `<button class="btn sm pri" id="tomar">Tomar este chat</button>`);
+    ? `<select id="asig" style="width:auto" aria-label="Asignar asesora del chat" ${guardandoAsig ? 'disabled aria-busy="true"' : ''}><option value="">Sin asignar</option>${equipo.filter((e) => e.activo || e.id === c.asignada_a).map((e) => `<option value="${esc(e.id)}" ${e.id === c.asignada_a ? 'selected' : ''} ${!e.activo ? 'disabled' : ''}>${esc(e.nombre)}</option>`).join('')}</select>`
+    : (c.asignada_a === yo.id ? `<span class="chip">Es tuyo</span>` : c.asignada_a ? `<span class="chip">Lo atiende ${esc(a?.nombre || '')}</span>` : `<button class="btn sm pri" id="tomar" ${guardandoAsig ? 'disabled' : ''}>Tomar este chat</button>`);
   const bot = c.modo_ia !== 'copiloto';
   $('#chat-head').innerHTML = `<button class="btn ico" id="volver" title="Volver" style="display:none">←</button>
     <div class="av">${esc(iniciales(c.contactos?.nombre || c.contactos?.telefono))}<span class="wa ${c.canal || ''}"></span></div>
@@ -1097,8 +1100,8 @@ function pintarCabecera() {
   $$('[data-quitar-tag]').forEach((b) => b.onclick = async () => { await sb.from('conversacion_etiquetas').delete().eq('conversacion_id', c.id).eq('etiqueta_id', b.dataset.quitarTag); c.conversacion_etiquetas = (c.conversacion_etiquetas || []).filter((x) => x.etiqueta_id !== b.dataset.quitarTag); pintarCabecera(); pintarLista(); });
   $('#add-tag').onclick = () => elegirEtiqueta(c);
   $('#bot-on').onchange = (e) => actualizarConv({ modo_ia: e.target.checked ? 'piloto' : 'copiloto' });
-  if ($('#asig')) $('#asig').onchange = (e) => actualizarConv({ asignada_a: e.target.value || null });
-  if ($('#tomar')) $('#tomar').onclick = () => actualizarConv({ asignada_a: yo.id });
+  if ($('#asig')) $('#asig').onchange = (e) => guardarAsesoraChat(c, e.target.value || null);
+  if ($('#tomar')) $('#tomar').onclick = () => guardarAsesoraChat(c, yo.id);
   $('#ver-ficha').onclick = () => { $('#ficha').classList.toggle('cerrada'); guardarLocal('crm_ficha', $('#ficha').classList.contains('cerrada') ? 'no' : 'si'); };
   if (innerWidth <= 760) { $('#volver').style.display = ''; $('#volver').onclick = () => { $('#chat').classList.add('vacio-m'); sel = null; }; }
 }
@@ -1107,6 +1110,44 @@ function pintarBanner() {
   $('#banner').innerHTML = sel.modo_ia !== 'copiloto'
     ? `<div class="banner bot">${ic('bot')} El bot está activo: responde solo en este chat</div>`
     : `<div class="banner hum">${ic('usuario')} Atiende una persona: el bot solo sugiere respuestas</div>`;
+}
+const asignacionesPendientes = new Set();
+let revisionAsignacionChat = 0;
+async function guardarAsesoraChat(chat, nueva) {
+  const id = chat?.id, actor = yo?.id;
+  if (!id || !actor || sel?.id !== id || asignacionesPendientes.has(id)) return false;
+  const antes = chat.asignada_a ?? null;
+  if (antes === nueva) return true;
+  if (!esJefa() && !(antes === null && nueva === actor)) { toast('Solo una supervisora puede reasignar un chat.'); pintarCabecera(); return false; }
+  if (nueva && !equipo.some(e => e.id === nueva && e.activo) && nueva !== actor) { toast('La asesora seleccionada ya no está activa.'); pintarCabecera(); return false; }
+  asignacionesPendientes.add(id); pintarCabecera();
+  const mismaSesion = () => yo?.id === actor;
+  try {
+    let q = sb.from('conversaciones').update({ asignada_a: nueva }).eq('id', id);
+    q = antes === null ? q.is('asignada_a', null) : q.eq('asignada_a', antes);
+    const { data, error } = await q.select('id,asignada_a').maybeSingle();
+    if (!mismaSesion()) return false;
+    if (error) { toast('No se pudo cambiar la asesora del chat. Revisa tus permisos o vuelve a cargar la bandeja.'); return false; }
+    if (data?.id !== id || data.asignada_a !== nueva) {
+      toast('No se guardó el cambio. Puede que otra persona haya reasignado el chat.'); return false;
+    }
+    revisionAsignacionChat++;
+    const enLista = convs.find(x => x.id === id);
+    if (enLista) enLista.asignada_a = data.asignada_a;
+    if (sel?.id === id) sel.asignada_a = data.asignada_a;
+    pintarCarpetas(); pintarLista(); contarNoLeidos();
+    toast(nueva ? 'Asesora del chat actualizada.' : 'Chat dejado sin asignar.');
+    return true;
+  } catch {
+    if (mismaSesion()) toast('No se confirmó el cambio. Revisa la bandeja antes de intentar de nuevo.');
+    return false;
+  } finally {
+    asignacionesPendientes.delete(id);
+    if (mismaSesion()) {
+      if (sel?.id === id) pintarCabecera();
+      recargar();
+    }
+  }
 }
 async function actualizarConv(cambios) {
   const { error } = await sb.from('conversaciones').update(cambios).eq('id', sel.id);
