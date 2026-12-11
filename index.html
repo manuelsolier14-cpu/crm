@@ -591,7 +591,7 @@ $('#f-login').addEventListener('submit', async (ev) => {
   entrar();
 });
 $('#salir').innerHTML = ic('salir');
-$('#salir').onclick = async () => { sesionRapidaCerrando = true; prioridadAsesora?.detener(); if (canal) sb.removeChannel(canal); await sb.auth.signOut(); location.reload(); };
+$('#salir').onclick = async () => { sesionRapidaCerrando = true; prioridadAsesora?.detener(); if (canal) sb.removeChannel(canal); if (canalMensajes) sb.removeChannel(canalMensajes); await sb.auth.signOut(); location.reload(); };
 const ICO_SUAVE = '<svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor" stroke="none"/></svg>';
 const ICO_AUTO = '<svg class="i" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>';
 function temaActual() { return document.documentElement.dataset.variante === 'suave' ? 'suave' : document.documentElement.dataset.tema; }
@@ -717,12 +717,13 @@ async function entrar() {
   window.__paso = 'convs'; setTimeout(() => { if (window.__paso !== 'listo') window.__reportar && window.__reportar('entrar() sigue en paso ' + window.__paso + ' tras 20 s', ''); }, 20000);
   if (yo.rol === 'cobranza') carpeta = 'cobro'; // cobranza abre directo en sus clientes
   await cargarConvs(); window.__paso = 'listo';
-  canal = sb.channel('crm')
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'conversaciones' }, () => recargar())
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'conversacion_etiquetas' }, () => recargar())
+  // Rendimiento: cada pantalla escucha solo lo suyo (la asesora, sus chats) y al cambiar un chat se trae solo ese chat,
+  // no la lista entera. Los mensajes en vivo se escuchan solo del chat abierto (ver escucharChatAbierto).
+  const filtroConvs = yo.rol === 'asesora' ? { filter: 'asignada_a=eq.' + yo.id } : {};
+  canal = sb.channel('crm-' + yo.id)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'conversaciones', ...filtroConvs }, (p) => cambioChat(p.eventType === 'DELETE' ? null : p.new?.id, p.eventType === 'DELETE' ? p.old?.id : null))
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'conversacion_etiquetas' }, (p) => { const id = (p.new && p.new.conversacion_id) || (p.old && p.old.conversacion_id); if (id && convs.some((c) => c.id === id)) cambioChat(id); })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'comentarios' }, () => { if (vistaActual === 'comentarios') recargarComentarios(); })
-    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'mensajes' }, (p) => mensajeChatEnVivo(p.new, 'INSERT'))
-    .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'mensajes' }, (p) => mensajeChatEnVivo(p.new, 'UPDATE'))
     .subscribe(estadoCanalChat);
   iniciarRecuperacionChat();
   const qs = new URLSearchParams(location.search);
@@ -752,6 +753,52 @@ async function entrar() {
   if (!leerLocal('crm_tour_visto')) setTimeout(() => { if (VISTA_TOUR[vistaActual]) iniciarTour(vistaActual); guardarLocal('crm_tour_visto', '1'); }, 1200);
 }
 const recargar = debounce(async () => { await cargarConvs(); if (vistaActual === 'embudo') vistaEmbudo(true); }, 400);
+// Actualiza solo los chats que cambiaron (en lote), en vez de volver a descargar los 500 chats en cada mensaje.
+const CAMPOS_CONV = '*, contactos(id,nombre,telefono,dni,riesgo,notas,created_at), conversacion_etiquetas(etiqueta_id)';
+const chatsCambiados = new Set();
+function cambioChat(id, borradoId) {
+  if (borradoId) { convs = convs.filter((c) => c.id !== borradoId); repintarChats(); return; }
+  if (!id) { recargar(); return; }
+  chatsCambiados.add(id); traerChatsCambiados();
+}
+const traerChatsCambiados = debounce(async () => {
+  const ids = [...chatsCambiados]; chatsCambiados.clear();
+  if (!ids.length) return;
+  if (ids.length > 60) { recargar(); return; }
+  const revision = revisionAsignacionChat, vista = VER_COMO;
+  const { data, error } = await sb.from('conversaciones').select(CAMPOS_CONV).in('id', ids);
+  if (vista !== VER_COMO || revision !== revisionAsignacionChat) return; // Una lectura vieja no revierte una asignación ya confirmada.
+  if (error) { recargar(); return; }
+  const porId = new Map((data || []).map((c) => [c.id, c]));
+  for (const id of ids) {
+    const n = porId.get(id), i = convs.findIndex((c) => c.id === id);
+    const fuera = !n || (vista?.rol === 'asesora' && n.asignada_a !== vista.id);
+    if (fuera) { if (i >= 0 && !COBRO_IDS.has(id)) convs.splice(i, 1); continue; }
+    if (i >= 0) convs[i] = n; else convs.unshift(n);
+  }
+  repintarChats();
+}, 300);
+function repintarChats() {
+  if (!VER_COMO && sel && vistaActual === 'chats' && !document.hidden) { const n = convs.find((c) => c.id === sel.id); if (n && n.no_leidos) { n.no_leidos = 0; sb.rpc('marcar_leido', { p_conv: n.id }); } }
+  if (sel) { const n = convs.find((c) => c.id === sel.id); if (n && n !== sel) {
+    if ((Date.parse(sel.ultimo_entrante) || 0) > (Date.parse(n.ultimo_entrante) || 0)) n.ultimo_entrante = sel.ultimo_entrante;
+    const cambioModo = n.modo_ia !== sel.modo_ia; sel = n; pintarCabecera(); if (cambioModo) pintarBanner(); pintarSugerencia(); } }
+  pintarCarpetasRapido(); pintarLista(); contarNoLeidos(); prioridadAsesora?.refrescar();
+  if (vistaActual === 'embudo') vistaEmbudo(true);
+}
+const pintarCarpetasRapido = debounce(() => pintarCarpetas(), 1500);
+// Mensajes en vivo: solo del chat abierto (antes cada pantalla recibía todos los mensajes de todos los chats).
+let canalMensajes = null, canalMensajesId = null;
+function escucharChatAbierto(id) {
+  if (id === canalMensajesId && canalMensajes) return;
+  if (canalMensajes) { sb.removeChannel(canalMensajes); canalMensajes = null; }
+  canalMensajesId = id || null;
+  if (!id) return;
+  canalMensajes = sb.channel('msgs-' + id)
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'mensajes', filter: 'conversacion_id=eq.' + id }, (p) => mensajeChatEnVivo(p.new, 'INSERT'))
+    .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'mensajes', filter: 'conversacion_id=eq.' + id }, (p) => mensajeChatEnVivo(p.new, 'UPDATE'))
+    .subscribe((estado) => { if (estado === 'SUBSCRIBED' && historialChat?.id === id) recuperarHistorialChat(historialChat, true); });
+}
 // Cobranza ve solo las respuestas que usa (agencia, recojo, clave, pagos, envío) y las suyas propias
 const RR_COBRANZA = /agencia|recoj|recog|clave|pago|medio|yape|plin|bcp|transfer|shalom|olva|saldo|gu[ií]a|seguimiento|ubicaci|horario|dni|confianza|devoluci|retorno|destino|tr[aá]nsito|env[ií]o|cobr/i;
 async function cargarRapidas() { const { data } = await sb.from('respuestas_rapidas').select('*').order('orden').order('atajo'); rapidas = data || [];
@@ -1030,7 +1077,7 @@ function aplicarHistorialChat(h, mensajes, cargaTerminada = false) {
 function mensajeChatEnVivo(m, tipo) {
   if (!mensajeComparable(m) || !m.conversacion_id || !yo) return;
   // Refresca el indicador de nuevos mensajes incluso cuando no es el chat abierto.
-  if (tipo === 'INSERT' && m.direccion === 'entrante') recargar();
+  if (tipo === 'INSERT' && m.direccion === 'entrante') (typeof cambioChat === 'function' ? cambioChat(m.conversacion_id) : recargar());
   const h = historialChat;
   if (!historialSigueActual(h) || h.id !== m.conversacion_id || vistaActual !== 'chats') return;
   const clave = String(m.id);
@@ -1105,7 +1152,7 @@ function iniciarRecuperacionChat() {
     if (!yo || document.hidden || vistaActual !== 'chats' || navigator.onLine === false) return;
     const ahora = Date.now(), h = historialChat;
     if (h && ahora >= h.siguienteConsulta) recuperarHistorialChat(h);
-    if (ahora - ultimoRespaldoLista >= (canalChatConectado ? 60000 : 24000)) { ultimoRespaldoLista = ahora; recargar(); }
+    if (ahora - ultimoRespaldoLista >= (canalChatConectado ? 120000 : 24000)) { ultimoRespaldoLista = ahora; recargar(); }
   }, 12000);
   window.addEventListener('online', reanudarChatEnVivo);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) reanudarChatEnVivo(); });
@@ -1122,7 +1169,7 @@ async function abrir(id) {
     if (c === data) convs.unshift(data);
   }
   if (VER_COMO && !enBandejaSeleccionada(c, VER_COMO)) return;
-  sel = c;
+  sel = c; if (typeof escucharChatAbierto === "function") escucharChatAbierto(c.id);
   const teniaNL = !VER_COMO && sel.no_leidos; if (!VER_COMO) sel.no_leidos = 0;
   pintarLista(); contarNoLeidos();
   $('#chat').classList.remove('vacio-m');

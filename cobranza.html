@@ -340,7 +340,9 @@ async function iniciar() {
   const punto = recuperarPunto();
   await cargar();
   enfocar(punto);
-  canal = sb.channel('cobranza').on('postgres_changes', { event: '*', schema: 'public', table: 'cobranza_casos' }, () => { clearTimeout(cargar.t); cargar.t = setTimeout(cargar, 800); }).subscribe();
+  // Rendimiento: el cobrador escucha solo sus casos y la pantalla se recarga como máximo una vez cada 3 s (no en cada cambio del ERP).
+  const filtroCasos = yo.rol === 'cobranza' ? { filter: 'cobrador_id=eq.' + yo.id } : {};
+  canal = sb.channel('cobranza-' + yo.id).on('postgres_changes', { event: '*', schema: 'public', table: 'cobranza_casos', ...filtroCasos }, () => { if (cargar.t) return; cargar.t = setTimeout(() => { cargar.t = null; if (!document.hidden) cargar(); }, 3000); }).subscribe();
 }
 const esJefe = () => yo && (yo.rol === 'admin' || yo.rol === 'supervisora');
 
@@ -955,7 +957,8 @@ document.head.insertAdjacentHTML('beforeend', `<style>
 #alertas-cob .al.nueva{font-weight:800;background:#fff;border-left:4px solid #D92D20}
 .btn.b-pago{background:#EEF4FF;color:#3538CD;border-color:#C7D7FE}
 </style>`);
-setInterval(async () => { try { await cargar(); } catch (e) {} }, 60 * 1000);
+setInterval(async () => { if (document.hidden) return; try { await cargar(); } catch (e) {} }, 60 * 1000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && yo) void cargar().catch(() => {}); });
 window.addEventListener('focus', () => {
   if (yo?.rol === 'cobranza' && tab === 'lista') void cargar().catch(() => {});
 });
