@@ -347,7 +347,7 @@ async function iniciar() {
   enfocar(punto);
   // Rendimiento: el cobrador escucha solo sus casos y la pantalla se recarga como máximo una vez cada 3 s (no en cada cambio del ERP).
   const filtroCasos = {};
-  canal = sb.channel('cobranza-' + yo.id).on('postgres_changes', { event: '*', schema: 'public', table: 'cobranza_casos', ...filtroCasos }, () => { if (cargar.t) return; cargar.t = setTimeout(() => { cargar.t = null; if (!document.hidden) cargar(); }, 3000); }).subscribe();
+  canal = sb.channel('cobranza-' + yo.id).on('postgres_changes', { event: '*', schema: 'public', table: 'cobranza_casos', ...filtroCasos }, () => { if (cargar.t) return; cargar.t = setTimeout(() => { cargar.t = null; if (!document.hidden && !cargaEnCurso) cargar(); }, 20000); }).subscribe();
 }
 const esJefe = () => yo && (yo.rol === 'admin' || yo.rol === 'supervisora');
 
@@ -381,7 +381,7 @@ async function cargarPromesas(cargaGeneral) {
   return filas;
 }
 async function cargarCartera() {
-  if (Date.now() - _guiasAt > 3 * 60e3) { _guiasAt = Date.now(); try { await cargarGuias(); } catch (e) {} }
+  if (Date.now() - _guiasAt > 3 * 60e3) { _guiasAt = Date.now(); cargarGuias().then(() => { if (tab === 'guias') pintar(); }).catch(() => {}); }
   const [c, a, d, l] = await Promise.all([
     sb.from('cobranza_prioridad').select('*').neq('nivel', 'cerrado').order('nivel_orden').order('puntaje', { ascending: false }).limit(1000),
     sb.from('cobranza_avance_hoy').select('*'),
@@ -395,14 +395,13 @@ async function cargarCartera() {
   await cargarExtras([...new Set(abiertos.map((x) => x.id))]);
   const desde = hoyLima() + 'T05:00:00Z';
   const { data: cerr } = await sb.from('cobranza_prioridad').select('*').eq('nivel', 'cerrado').or(`cobrado_at.gte.${desde},entregado_at.gte.${desde}`).limit(300);
-  if (yo.rol === 'cobranza' || esJefe()) {
-    try { await cargarContactosLista(abiertos); } catch (e) { /* El estado de llamada/pago se conserva aunque falle la consulta de WhatsApp. */ }
-  }
   const vistos = new Set();
   casos = [...(cerr || []), ...abiertos].filter((x) => !vistos.has(x.id) && vistos.add(x.id)); avance = a.data || []; duelo = d.data || [];
   marca = {};
   pintar();
   if ($('#q').value.trim()) buscar();
+  // Rápido: la pantalla sale primero; quién ya fue contactado hoy por WhatsApp se completa después
+  if (yo.rol === 'cobranza' || esJefe()) cargarContactosLista(abiertos).then(() => pintar()).catch(() => { /* se conserva el estado de llamada/pago */ });
 }
 
 function grupos(mios) {
@@ -545,7 +544,8 @@ async function cargarContactosLista(filas) {
   if (diaContactosLista !== dia) { diaContactosLista = dia; contactosHoyLista = new Set(); ultimasGestionesLista = new Map(); }
   const nuevos = new Set(), resultados = new Map(), vinculos = new Map(), porId = new Map(filas.map(x => [x.id,x]));
   const equipo = typeof EQUIPO_COB !== 'undefined' && EQUIPO_COB.size ? EQUIPO_COB : new Set([actor]);
-  for (let i = 0; i < filas.length; i += 80) {
+  const trozos = (n, t) => Array.from({ length: Math.ceil(n / t) }, (_, k) => k * t);
+  await Promise.all(trozos(filas.length, 80).map(async (i) => {
     const lote = filas.slice(i,i+80), ids = lote.map(x => x.id);
     const r = await sb.from('cobranza_gestiones').select('caso_id,accion,created_at').in('caso_id',ids)
       .or('accion.in.(contesto,no_contesta,promete,rechaza,retorno),and(accion.eq.whatsapp,nota.like.WhatsApp enviado:*)')
@@ -555,9 +555,9 @@ async function cargarContactosLista(filas) {
     const pedido = lote.map(x => EXTRA[x.id]?.pedido_id || x.pedido_id).filter(id => UUID_COB_LISTA.test(id || ''));
     const erp = lote.map(x => EXTRA[x.id]?.erp_id || x.erp_id).filter(id => UUID_COB_LISTA.test(id || ''));
     const f = [pedido.length && ('id.in.('+pedido.join(',')+')'),erp.length && ('erp_pedido_id.in.('+erp.join(',')+')')].filter(Boolean);
-    if (!f.length) continue;
+    if (!f.length) return;
     const q = await sb.from('pedidos').select('id,erp_pedido_id,conversacion_id').or(f.join(','));
-    if (q.error) continue;
+    if (q.error) return;
     for (const x of lote) {
       const pid = EXTRA[x.id]?.pedido_id || x.pedido_id, eid = EXTRA[x.id]?.erp_id || x.erp_id;
       const chats = [...new Set((q.data || []).filter(p => (pid && p.id === pid) || (eid && p.erp_pedido_id === eid)).map(p => p.conversacion_id).filter(id => UUID_COB_LISTA.test(id || '')))];
@@ -566,12 +566,12 @@ async function cargarContactosLista(filas) {
         vinculos.set(chat,v);
       }
     }
-  }
+  }));
   const chats = [...vinculos.keys()].filter(id => vinculos.get(id).size === 1 && !vinculos.get(id).has(null));
-  for (let i = 0; i < chats.length; i += 80) {
+  await Promise.all(trozos(chats.length, 80).map(async (i) => {
     const lote = chats.slice(i,i+80);
     const r = await sb.from('mensajes').select('conversacion_id,autor_id,created_at').in('conversacion_id',lote).in('autor_id',[...equipo]).eq('direccion','saliente').in('estado_envio',['sent','delivered','read']).gte('created_at',desde).limit(1000);
-    if (r.error) continue;
+    if (r.error) return;
     for (const m of r.data || []) if (lote.includes(m.conversacion_id)) {
       const id = [...vinculos.get(m.conversacion_id)][0];
       if (equipo.has(m.autor_id)) {
@@ -580,7 +580,7 @@ async function cargarContactosLista(filas) {
         if (Number.isFinite(ts) && ts > (Date.parse(resultados.get(id)?.created_at) || 0)) resultados.set(id,{accion:'whatsapp',created_at:m.created_at});
       }
     }
-  }
+  }));
   if (yo?.id === actor && hoyLima() === dia) {
     contactosHoyLista = nuevos;
     for (const [id,r] of ultimasGestionesLista) if (porId.has(id) && Date.parse(r.created_at) > (Date.parse(resultados.get(id)?.created_at) || 0)) resultados.set(id,r);
@@ -799,11 +799,11 @@ document.addEventListener('paste', (e) => {
 let EXTRA = {}, AVISOS_HOY = [];
 async function cargarExtras(ids) {
   EXTRA = {};
-  for (let i = 0; i < ids.length; i += 150) {
-    const { data } = await sb.from('cobranza_casos').select('id, pedido_id, erp_id, retorno_at, pagado_cobranza, descuento, llego_agencia_at, estado_lista, estado_lista_at, estado_lista_por').in('id', ids.slice(i, i + 150));
-    for (const r of data || []) EXTRA[r.id] = r;
-  }
-  const { data: av } = await sb.from('cobranza_avisos').select('caso_id, hito, via, created_at').gte('created_at', hoyLima() + 'T05:00:00Z').not('via', 'in', '(saltado,enviando)');
+  const lotes = []; for (let i = 0; i < ids.length; i += 150) lotes.push(ids.slice(i, i + 150));
+  const [res, avq] = await Promise.all([Promise.all(lotes.map((l) => sb.from('cobranza_casos').select('id, pedido_id, erp_id, retorno_at, pagado_cobranza, descuento, llego_agencia_at, estado_lista, estado_lista_at, estado_lista_por').in('id', l))),
+    sb.from('cobranza_avisos').select('caso_id, hito, via, created_at').gte('created_at', hoyLima() + 'T05:00:00Z').not('via', 'in', '(saltado,enviando)')]);
+  for (const { data } of res) for (const r of data || []) EXTRA[r.id] = r;
+  const { data: av } = avq;
   AVISOS_HOY = av || [];
 }
 const fechaCorta = (t) => t ? new Date(t).toLocaleDateString('es-PE', { day: '2-digit', month: '2-digit', timeZone: 'America/Lima' }) : '';
