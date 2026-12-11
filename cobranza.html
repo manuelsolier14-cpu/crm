@@ -543,7 +543,7 @@ function estadoBarraCobranza(x) {
   const p = Math.round(Number(EXTRA[x.id]?.pagado_cobranza ?? x.pagado_cobranza ?? 0)*100);
   const d = Math.max(0,Math.round(Number(EXTRA[x.id]?.descuento ?? x.descuento ?? 0)*100));
   const excluido = x.nivel === 'rescate' || /^(rechazado|cancelado|anulado|devuelto|retorno)$/.test(x.estado_envio || '');
-  if (!excluido && (x.cobrado_at || (Number.isFinite(s) && s >= 0 && p > 0 && p + d >= s))) return 'pagado';
+  if (!excluido && ((x.cobrado_at && (x.estado_envio === 'entregado' || p > 0)) || (Number.isFinite(s) && s >= 0 && p > 0 && p + d >= s))) return 'pagado'; // solo pagado si se entregó al cliente o hay pago registrado
   const r = estadoHoy(x);
   if (r === 'contesto' || r === 'promete' || llam[x.id]?.contesto_hoy || (diaContactosLista === hoyLima() && contactosHoyLista.has(x.id))) return 'contactado';
   return 'pendiente';
