@@ -49,3 +49,27 @@ test('el adelanto marcado sin registro aparece solo con pedido activo',()=>{
  const terminado={...p,estado:'confirmado',erp_pedido_id:id(910),erp_sync_at:fecha(2)};
  assert.equal(armarEventos([terminado],[],A,NOW,[{id:id(910),estado:'confirmado',adelanto:30}]).length,0);
 });
+test('un adelanto registrado en Unbox no vuelve a pedir validación aunque CRM aún lo marque por validar',()=>{
+ const p=pedido(11,{estado:'por_validar',confirmado_at:null,adelanto:10,erp_pedido_id:id(911),erp_sync_at:fecha(2)});
+ p.conversaciones.conversacion_etiquetas=[{etiquetas:{nombre:'CONFIRMADO'}}];
+ const rows=[pago(1,p,{monto:10,validado:false})];
+ const e={id:p.erp_pedido_id,estado:'contactado',adelanto:10};
+ assert.deepEqual(armarEventos([p],rows,A,NOW,[e]),[]);
+ assert.equal(armarEventos([p],rows,A,NOW,[{...e,adelanto:0}])[0]?.titulo,'Adelanto por validar');
+ assert.equal(armarEventos([p],rows,A,NOW,[{...e,adelanto:5}])[0]?.titulo,'Adelanto por validar');
+});
+test('un adelanto registrado no oculta una confirmación explícita pendiente en Unbox',()=>{
+ const p=pedido(12,{erp_pedido_id:id(912),erp_sync_error:'Error de confirmación'});
+ const g=pago(1,p,{validado:true});
+ const e={id:p.erp_pedido_id,estado:'contactado',adelanto:'30.00'};
+ assert.deepEqual(armarEventos([p],[g],A,NOW,[e]).map(x=>x.titulo),['Falta confirmar en Unbox']);
+ assert.deepEqual(armarEventos([p],[g],A,NOW,[{...e,estado:'confirmado'}]),[]);
+});
+test('una etiqueta vieja no reabre el adelanto ya registrado y un envío sin comprobante no se cuenta',()=>{
+ const p=pedido(13,{estado:'por_validar',confirmado_at:null,erp_pedido_id:id(913),adelanto:30});
+ const e={id:p.erp_pedido_id,estado:'contactado',adelanto:0};
+ assert.deepEqual(armarEventos([p],[],A,NOW,[e]),[]);
+ p.conversaciones.conversacion_etiquetas=[{etiquetas:{nombre:'Adelanto enviado'}}];
+ assert.equal(armarEventos([p],[],A,NOW,[e])[0]?.titulo,'Adelanto marcado, falta registrar');
+ assert.deepEqual(armarEventos([p],[],A,NOW,[{...e,adelanto:30}]),[]);
+});

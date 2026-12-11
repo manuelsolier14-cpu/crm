@@ -40,21 +40,32 @@
       const e=erp.get(p.erp_pedido_id), estadoErp=e?.estado;
       if(ERP_CANCELADO.has(estadoErp))continue;
       const confirmadoErp=ERP_CONFIRMADO.has(estadoErp)||Number.isFinite(Date.parse(e?.confirmado_en));
-      const importeERP=e?.adelanto==null?NaN:Number(e.adelanto);
-      if(confirmadoErp && Number.isFinite(importeERP) && importeERP+0.005>=Number(p.adelanto||0))continue;
+      const aCentavos=n=>n==null||n===''?NaN:Math.round(Number(n)*100);
+      const importeERP=aCentavos(e?.adelanto), esperado=aCentavos(p.adelanto);
+      const importeRecibido=a.reduce((m,g)=>m+aCentavos(g.monto),0);
+      // Unbox refleja el abono independientemente del estado comercial del pedido.
+      // No dejar que una validación local sin marcar o un error de confirmación
+      // conviertan un adelanto ya registrado en un nuevo aviso de pago.
+      const importeConEvidencia=a.length?Math.min(esperado,importeRecibido):esperado;
+      const adelantoRegistrado=importeERP>0 && (importeConEvidencia>0
+        ? importeERP>=importeConEvidencia : !a.length);
       const confirmadoLocal=CONFIRMADOS.includes(p.estado);
       if(confirmadoLocal && !confirmadoErp && (p.erp_sync_error || !p.erp_pedido_id || ERP_SIN_CONFIRMAR.has(estadoErp) || (Number.isFinite(confirmacion) && (Date.parse(p.erp_sync_at)||0)<confirmacion))){
         anotar(p,'Falta confirmar en Unbox',3,confirmacion);
       }
-      if(a.length && ((!p.erp_pedido_id && confirmadoLocal) || p.erp_sync_error || (Number.isFinite(importeERP)&&importeERP+0.005<Math.min(Number(p.adelanto),a.reduce((m,g)=>m+Number(g.monto),0))))){
-        anotar(p,'Adelanto pendiente de subir',5,reciente);continue;
-      }
-      if(!confirmadoLocal && !confirmadoErp && PENDIENTES.includes(p.estado) && a.length){
-        anotar(p,a.some(x=>x.validado!==true)?'Adelanto por validar':'Falta confirmar el pedido',a.some(x=>x.validado!==true)?4:3,reciente);
-      }else if(!confirmadoErp && !a.length && PENDIENTES.includes(p.estado) && p.conversaciones.conversacion_etiquetas?.some(t=>String(t.etiquetas?.nombre||'').toLowerCase().replace(/[^a-z ]/g,'').trim()==='adelanto enviado')){
+      if(adelantoRegistrado)continue;
+      if(a.length){
+        const validado=a.every(x=>x.validado===true);
+        const diferencia=Number.isFinite(importeERP)&&importeERP<importeConEvidencia;
+        if((confirmadoLocal||validado) && ((confirmadoLocal&&!p.erp_pedido_id)||p.erp_sync_error||diferencia)){
+          anotar(p,'Adelanto pendiente de subir',5,reciente);
+        }else if(!confirmadoLocal && PENDIENTES.includes(p.estado) && !validado){
+          anotar(p,'Adelanto por validar',4,reciente);
+        }else if(!confirmadoLocal && !confirmadoErp && PENDIENTES.includes(p.estado) && validado){
+          anotar(p,'Falta confirmar el pedido',3,reciente);
+        }
+      }else if(!confirmadoErp && PENDIENTES.includes(p.estado) && p.conversaciones.conversacion_etiquetas?.some(t=>String(t.etiquetas?.nombre||'').toLowerCase().replace(/[^a-z ]/g,'').trim()==='adelanto enviado')){
         anotar(p,'Adelanto marcado, falta registrar',4,Date.parse(p.created_at));
-      }else if(!confirmadoErp && !a.length && (p.estado==='por_validar' || (PENDIENTES.includes(p.estado)&&p.conversaciones.estado==='por_confirmar'))){
-        anotar(p,'Pedido por revisar',2,Date.parse(p.created_at));
       }
     }
     return [...porChat.values()].sort((a,b)=>b.rango-a.rango||b.ts-a.ts||a.key.localeCompare(b.key));
