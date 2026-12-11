@@ -144,6 +144,11 @@ main{max-width:none;padding:18px 24px 40px;gap:18px}
 .side button.on{background:var(--tx);color:#fff}
 .side button .c{min-width:26px;text-align:center;border-radius:99px;padding:1px 7px;font-size:11.5px;font-weight:700;background:#EEF1F4;color:var(--mu);opacity:1;margin:0}
 .side button.on .c{background:#ffffff26;color:#fff}
+.side .c.urg{background:#F04438!important;color:#fff!important;animation:urgP 1.6s infinite}@keyframes urgP{50%{opacity:.6}}
+.cuerpo>.side{gap:2px;padding:12px}.side .t{padding:14px 10px 6px}.side .t:first-child{padding-top:4px}
+.side button{padding:10px 12px;font-size:13.5px;transition:background .15s}
+.aviso-hoy{display:flex;align-items:center;gap:8px;width:100%;margin:10px 0;padding:12px 16px;border:0;border-radius:12px;background:linear-gradient(90deg,#FEF3C7,#FDE68A);color:#78350F;font-size:14px;cursor:pointer;text-align:left;box-shadow:0 2px 8px #F59E0B33}
+.aviso-hoy span{margin-left:auto;font-weight:800}.aviso-hoy:hover{filter:brightness(1.03)}
 .contenido{display:flex;flex-direction:column;gap:12px;min-width:0}
 .contenido .ayuda{font-weight:600;color:var(--mu);background:var(--p);border:1px solid var(--bd);border-radius:12px;padding:10px 14px}
 .contenido .ayuda b{color:var(--tx)}
@@ -244,8 +249,8 @@ const TABS = {
   general: { t: '📊 Vista general', a: 'Resumen de tu cartera: por agencia (Shalom / Olva / otras) y por días en agencia' },
   lista: { t: '📋 Lista del día (equipo)', a: 'Lista general de todo el equipo de cobranza. Toca el botón de estado para cambiarlo o para llamar, escribir o registrar el pago' },
   pordia: { t: '📅 Cobrado por día', a: 'Cuánto cobró el equipo cada día (pedidos recogidos y pagados). Toca un día para ver sus pedidos' },
-  top: { t: '🔔 Seguimientos de hoy', a: 'Llama desde la fecha acordada. Aquí están los compromisos de hoy y los vencidos que siguen abiertos.' },
-  promete: { t: '📅 Compromisos futuros', a: 'Pagos y recojos programados. Pasan a Seguimientos de hoy al llegar la fecha acordada (hora de Lima).' },
+  top: { t: '🔔 Pagan o recogen HOY', a: 'Llama desde la fecha acordada. Aquí están los compromisos de hoy y los vencidos que siguen abiertos.' },
+  promete: { t: '📅 Próximos compromisos', a: 'Pagos y recojos programados. Pasan a Seguimientos de hoy al llegar la fecha acordada (hora de Lima).' },
   caliente: { t: '🔥 Calientes', a: 'Pedidos que acaban de llegar y no tienen un compromiso con fecha' },
   tibio: { t: '🌤️ Tibios', a: 'Llevan algunos días en agencia: llamar en la mañana' },
   frio: { t: '🧊 Muchos días', a: 'Pedidos de varios días en agencia sin un compromiso con fecha' },
@@ -256,9 +261,9 @@ const TABS = {
   preparar: { t: '🟠 Preparar', a: 'Mandar WhatsApp de aviso; llamar si no responde' },
   rescate: { t: '✖ Rechazados / retorno', a: 'Lista del día de rechazados: solo se manda a retorno (devolución) si el pedido tiene MÁS de 2 unidades' },
   automatico: { t: '🔵 Automático', a: 'Lo atiende el WhatsApp; no gastes llamadas aquí' },
-  cerrado: { t: '💰 Cobrados y entregados hoy', a: 'Todo lo que se logró hoy' },
+  cerrado: { t: '💰 Cobrados hoy', a: 'Todo lo que se logró hoy' },
 };
-const GRUPOS_TABS = [['Lista del equipo', ['general', 'lista', 'pordia', 'guias']], ['Compromisos', ['top', 'promete', 'rellamar']], ['Prioridad', ['caliente', 'tibio', 'frio', 'sin_llamar']], ['Gestionados hoy', ['contesto', 'no_contesta']], ['Otros', ['preparar', 'automatico', 'rescate', 'cerrado']]];
+const GRUPOS_TABS = [['Trabajo de hoy', ['lista', 'top']], ['Compromisos', ['promete']], ['Resultados', ['cerrado', 'pordia', 'rescate']], ['Otros', ['guias', 'general']]];
 const ESTADOS = { contesto: '✅ Contestó hoy', no_contesta: '📵 No contesta hoy', promete: '📅 Compromiso' };
 let llam = {}, META_LL = 2, marca = {}, extra = {};
 let filtroLista = 'faltan';
@@ -491,7 +496,7 @@ function pintar() {
       <div class="lado" data-ir="rescate" style="cursor:pointer;background:#FEF3F2"><div style="font-weight:800">✖ Rechazados</div><div style="font-size:18px;font-weight:800;color:#B42318">${soles(S(rech, 'total'))}</div><div class="muted" style="font-size:12px">${rech.length} pedidos · ${rechHoy.length} hoy</div></div></div>
       <div style="font-size:12.5px;margin-top:8px"><span class="ret si">🔁 A retorno (más de 2 uds): ${ret.length} · ${soles(S(ret, 'total'))}</span> <span class="ret no">⛔ No retornar (2 uds o menos): ${noRet.length} · ${soles(S(noRet, 'total'))}</span></div></div>
   </div>
-  <div class="cuerpo"><nav class="side">${GRUPOS_TABS.map(([titulo, ks]) => `<div class="t">${titulo}</div>` + ks.map((k) => `<button type="button" data-tab="${k}" class="${tab === k ? 'on' : ''}"><span>${TABS[k].t}</span><span class="c">${listas[k].length}</span></button>`).join('')).join('')}</nav>
+  <div class="cuerpo"><nav class="side">${GRUPOS_TABS.map(([titulo, ks]) => `<div class="t">${titulo}</div>` + ks.map((k) => `<button type="button" data-tab="${k}" class="${tab === k ? 'on' : ''}"><span>${TABS[k].t}</span>${k === 'pordia' ? '' : `<span class="c ${k === 'top' && listas[k].length ? 'urg' : ''}">${listas[k].length}</span>`}</button>`).join('')).join('')}</nav>
   <section class="contenido">
   ${TABS[tab].a ? `<div class="ayuda"><b>${TABS[tab].t}</b> · ${TABS[tab].a}</div>` : ''}
   ${tab === 'cerrado' && listas.cerrado.length ? `<div class="card resumen"><span>👥 Equipo de cobranza</span><span>💰 ${listas.cerrado.filter((x) => x.cobrado_at && diaLima(x.cobrado_at) === hoy).length} cobrados</span><span>📦 ${listas.cerrado.filter((x) => x.entregado_at && diaLima(x.entregado_at) === hoy).length} entregados</span><span style="color:#067647">Total ${soles(S(listas.cerrado))}</span></div>` : ''}
@@ -700,6 +705,7 @@ function vistaLista(l) {
   const td = 'padding:8px 10px;border-bottom:1px solid var(--bd);vertical-align:middle';
   return `<div class="card resumen" style="flex-wrap:wrap;gap:14px"><span>👥 <b>${porCobrar}</b> clientes por cobrar</span><span style="color:#067647">✅ <b>${hechos.length}</b> contactados hoy</span><span style="color:#B42318">⏳ <b>${faltan.length}</b> te faltan</span><span><b>${pct}%</b> avanzado</span>
       <div class="bar" style="flex-basis:100%"><i style="width:${pct}%"></i></div></div>
+    ${aviso_compromisos_hoy()}
     ${htmlCalendarioLista()}
     <div class="card" style="padding:0;overflow:auto"><table style="width:100%;border-collapse:collapse;font-size:13.5px"><thead><tr>
       <th style="${th}">#</th><th style="${th}">Cliente</th><th style="${th}">Pedido</th><th style="${th}">Saldo</th><th style="${th}">Envío</th><th style="${th}">Estado <select id="f-estado-lista" style="margin-left:6px;font-size:12px;padding:3px 6px;border-radius:8px"><option value="">Todos (${filas.length})</option>${ESTADOS_LISTA.map(([k, t]) => `<option value="${k}" ${filtroEstado === k ? 'selected' : ''}>${t} (${filas.filter((x) => estadoLista(x) === k).length})</option>`).join('')}<option value="pagado" ${filtroEstado === 'pagado' ? 'selected' : ''}>Ya pagó (${filas.filter((x) => estadoLista(x) === 'pagado').length})</option></select></th></tr></thead><tbody>
@@ -713,6 +719,12 @@ function vistaLista(l) {
 }
 
 
+function aviso_compromisos_hoy() {
+  const { hoyAcordado, vencidos } = grupos(casosVisibles());
+  const n = hoyAcordado.length + vencidos.length; if (!n) return '';
+  const monto = [...hoyAcordado, ...vencidos].reduce((a, x) => a + Number(x.saldo || 0), 0);
+  return `<button type="button" data-ir="top" class="aviso-hoy">🔔 <b>${hoyAcordado.length}</b> cliente(s) se comprometieron a pagar o recoger <b>HOY</b>${vencidos.length ? ` · <b>${vencidos.length}</b> vencido(s)` : ''} · ${soles(monto)} <span>Ver ahora →</span></button>`;
+}
 /* ===== Estado de la lista: botón grande (amarillo = por contactar) que despliega opciones ===== */
 const ESTADOS_LISTA = [
   ['por_contactar', 'Por contactar', '#FACC15', '#422006'], ['contactado', 'Contactado', '#86EFAC', '#14532D'],
