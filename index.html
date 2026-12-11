@@ -722,7 +722,6 @@ async function entrar() {
   const filtroConvs = yo.rol === 'asesora' ? { filter: 'asignada_a=eq.' + yo.id } : {};
   canal = sb.channel('crm-' + yo.id)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'conversaciones', ...filtroConvs }, (p) => cambioChat(p.eventType === 'DELETE' ? null : p.new?.id, p.eventType === 'DELETE' ? p.old?.id : null))
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'conversacion_etiquetas' }, (p) => { const id = (p.new && p.new.conversacion_id) || (p.old && p.old.conversacion_id); if (id && convs.some((c) => c.id === id)) cambioChat(id); })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'comentarios' }, () => { if (vistaActual === 'comentarios') recargarComentarios(); })
     .subscribe(estadoCanalChat);
   iniciarRecuperacionChat();
@@ -884,15 +883,38 @@ const CARPETAS = [
   { id: 'noleido', t: 'No leído', i: 'sinleer', f: (c) => c.no_leidos > 0 },
   { id: 'postventa', t: '📦 Postventa (lo sigue cobranza / logística)', i: 'bandeja', f: (c) => POSTVENTA.has(c.id), solo: () => ocultaPostventa() },
 ];
+// Lista de chats de a pocos: primero los 40 más recientes (se ven al instante) y el resto en lotes de 100, nunca 500 de golpe.
+const PRIMEROS_CHATS = 40, LOTE_CHATS = 100, MAX_CHATS = 500;
+let ultimaSyncChats = null;
+function anotarSyncChats(filas) { for (const c of filas || []) if (c.actualizado_at && (!ultimaSyncChats || c.actualizado_at > ultimaSyncChats)) ultimaSyncChats = c.actualizado_at; }
 async function cargarConvs() {
-  const revision = revisionAsignacionChat, vista = VER_COMO;
-  let consulta = sb.from('conversaciones').select('*, contactos(id,nombre,telefono,dni,riesgo,notas,created_at), conversacion_etiquetas(etiqueta_id)');
-  if (vista?.rol === 'asesora') consulta = consulta.eq('asignada_a', vista.id);
-  const { data, error } = await consulta.order('ultima_actividad', { ascending: false }).limit(500);
-  if (vista !== VER_COMO || revision !== revisionAsignacionChat) return; // Una lectura vieja no revierte una asignación ya confirmada.
+  const revision = revisionAsignacionChat, vista = VER_COMO, primera = !convs.length;
+  const consulta = (desde, hasta) => {
+    let q = sb.from('conversaciones').select(CAMPOS_CONV);
+    if (vista?.rol === 'asesora') q = q.eq('asignada_a', vista.id);
+    return q.order('ultima_actividad', { ascending: false }).range(desde, hasta);
+  };
+  const vigente = () => vista === VER_COMO && revision === revisionAsignacionChat; // Una lectura vieja no revierte una asignación ya confirmada.
+  const { data, error } = await consulta(0, PRIMEROS_CHATS - 1);
+  if (!vigente()) return;
   if (error) { toast('No pude cargar los chats: ' + error.message); return; }
-  convs = data || [];
-  await Promise.all([vista?.rol === 'asesora' ? Promise.resolve() : mezclarCobro(), cargarPostventa()]);
+  let todas = data || [];
+  if (primera) { convs = todas.slice(); anotarSyncChats(todas); terminarCargaConvs(vista, false); }
+  for (let desde = PRIMEROS_CHATS; todas.length === desde && desde < MAX_CHATS; desde += LOTE_CHATS) {
+    const r = await consulta(desde, Math.min(desde + LOTE_CHATS, MAX_CHATS) - 1);
+    if (!vigente()) return;
+    if (r.error) break;
+    todas = todas.concat(r.data || []);
+  }
+  // Lo que llegó en vivo mientras se cargaba el resto no se pierde.
+  const vistos = new Set(todas.map((c) => c.id));
+  const enVivo = primera ? convs.filter((c) => !vistos.has(c.id) && (!ultimaSyncChats || (c.actualizado_at || '') >= ultimaSyncChats)) : [];
+  convs = enVivo.concat(todas);
+  anotarSyncChats(todas); ultimaRevisionVisibles = Date.now(); ultimaCargaCompleta = Date.now();
+  await terminarCargaConvs(vista, true);
+}
+async function terminarCargaConvs(vista, completo) {
+  if (completo) await Promise.all([vista?.rol === 'asesora' ? Promise.resolve() : mezclarCobro(), cargarPostventa()]);
   if (vista !== VER_COMO) return;
   if (!VER_COMO && sel && vistaActual === 'chats' && !document.hidden) { const n = convs.find((c) => c.id === sel.id); if (n && n.no_leidos) { n.no_leidos = 0; sb.rpc('marcar_leido', { p_conv: n.id }); } }
   if (sel) { const n = convs.find((c) => c.id === sel.id); if (n) {
@@ -900,6 +922,44 @@ async function cargarConvs() {
     const cambioModo = n.modo_ia !== sel.modo_ia; sel = n; pintarCabecera(); if (cambioModo) pintarBanner(); pintarSugerencia(); } }
   pintarCarpetas(); pintarLista();
   contarNoLeidos(); prioridadAsesora?.refrescar();
+}
+// Respaldo liviano del tiempo real: trae solo los chats que cambiaron desde la última vez (normalmente 0 o pocos).
+let ultimaRevisionVisibles = 0, ultimaCargaCompleta = 0, sincronizando = false;
+async function sincronizarChats() {
+  if (sincronizando) return;
+  if (!ultimaSyncChats || Date.now() - ultimaCargaCompleta > 15 * 60e3) { recargar(); return; }
+  sincronizando = true;
+  try {
+    const revision = revisionAsignacionChat, vista = VER_COMO;
+    const margen = new Date(Date.parse(ultimaSyncChats) - 3000).toISOString(); // margen por escrituras que terminan un poco después
+    let q = sb.from('conversaciones').select(CAMPOS_CONV).gt('actualizado_at', margen);
+    if (vista?.rol === 'asesora') q = q.eq('asignada_a', vista.id);
+    const { data, error } = await q.order('actualizado_at', { ascending: true }).limit(100);
+    if (vista !== VER_COMO || revision !== revisionAsignacionChat) return;
+    if (error) { recargar(); return; }
+    if ((data || []).length === 100 && Date.now() - ultimaCargaCompleta > 60e3) { recargar(); return; } // muchos cambios juntos: mejor recargar todo
+    let cambio = false;
+    for (const n of data || []) {
+      const i = convs.findIndex((c) => c.id === n.id);
+      if (i >= 0 && convs[i].actualizado_at === n.actualizado_at) continue;
+      if (i >= 0) convs[i] = n; else convs.unshift(n);
+      cambio = true;
+    }
+    anotarSyncChats(data);
+    // Chats que ya no le tocan (reasignados a otra persona o borrados): se quitan de su lista.
+    if (Date.now() - ultimaRevisionVisibles > 120e3) {
+      ultimaRevisionVisibles = Date.now();
+      const ids = convs.filter((c) => !COBRO_IDS.has(c.id) && !(sel && sel.id === c.id)).slice(0, 150).map((c) => c.id);
+      if (ids.length) {
+        let qv = sb.from('conversaciones').select('id').in('id', ids);
+        if (vista?.rol === 'asesora') qv = qv.eq('asignada_a', vista.id);
+        const r = await qv;
+        if (vista !== VER_COMO || revision !== revisionAsignacionChat) return;
+        if (!r.error) { const ok = new Set((r.data || []).map((x) => x.id)); const antes = convs.length; convs = convs.filter((c) => !ids.includes(c.id) || ok.has(c.id)); if (convs.length !== antes) cambio = true; }
+      }
+    }
+    if (cambio) repintarChats();
+  } finally { sincronizando = false; }
 }
 function contarNoLeidos() {
   const nl = convs.filter((c) => c.no_leidos > 0 && (esJefa() || c.asignada_a === yo.id || !c.asignada_a) && !(ocultaPostventa() && POSTVENTA.has(c.id))).length;
@@ -1009,7 +1069,10 @@ function pintarLista() {
     const bb = $('#b-nc-desde'); if (bb) bb.onclick = () => nuevoChat(q);
     return;
   }
-  $('#chats').innerHTML = l.map((c) => {
+  const claveLista = `${carpeta}|${q}|${tabModo}|${VER_COMO?.id || ''}`;
+  if (claveLista !== claveListaChats) { claveListaChats = claveLista; topeListaChats = TAM_LISTA_CHATS; $('#chats').scrollTop = 0; }
+  const resto = l.length - topeListaChats;
+  $('#chats').innerHTML = l.slice(0, topeListaChats).map((c) => {
     const e = etapa(c.etapa || 'nuevo'), a = equipo.find((x) => x.id === c.asignada_a);
     return `<button class="it ${sel && sel.id === c.id ? 'sel' : ''} ${espera(c) ? 'pend' : ''}" data-id="${c.id}">
       <div class="av">${esc(iniciales(c.contactos?.nombre || c.contactos?.telefono))}<span class="wa ${c.canal || ''}"></span></div>
@@ -1018,7 +1081,18 @@ function pintarLista() {
         <div class="fila" style="gap:5px;margin-top:2px"><span class="chip" style="color:${e.color};border-color:${e.color}55;background:${e.color}14"><span class="punto" style="background:${e.color}"></span>${e.nombre.replace(/s$/, '')}</span>${c.monto_en_juego > 0 ? `<span class="chip" style="color:var(--ok)">${din(c.monto_en_juego)}</span>` : ''}${a ? `<span class="chip" style="color:var(--bl)">${ic('usuario','style="width:11px;height:11px"')}${esc(a.nombre.split(' ')[0])}</span>` : '<span class="chip">Sin asignar</span>'}${tagsDe(c).map(chipTag).join('')}</div></div>
       <div class="der"><span class="muted" style="font-size:11px">${hora(c.ultima_actividad)}</span>${c.no_leidos ? `<span class="nl">${c.no_leidos}</span>` : ''}</div>
     </button>`;
-  }).join('');
+  }).join('') + (resto > 0 ? `<div id="chats-mas" class="muted" style="padding:14px;text-align:center;font-size:12px">Cargando ${Math.min(resto, TAM_LISTA_CHATS)} chats más…</div>` : '');
+  alVerFinal($('#chats-mas'), () => { topeListaChats += TAM_LISTA_CHATS; pintarLista(); }, 'chats');
+}
+// Se pintan 30 chats y, al bajar, 30 más: la pantalla no dibuja cientos de chats en cada cambio.
+const TAM_LISTA_CHATS = 30;
+let topeListaChats = TAM_LISTA_CHATS, claveListaChats = '';
+const observadoresFinal = {};
+function alVerFinal(el, fn, clave = el?.id) {
+  if (observadoresFinal[clave]) { observadoresFinal[clave].disconnect(); delete observadoresFinal[clave]; }
+  if (!el || typeof IntersectionObserver === 'undefined') return;
+  const io = new IntersectionObserver((en) => { if (en.some((e) => e.isIntersecting)) { io.disconnect(); delete observadoresFinal[clave]; fn(); } }, { rootMargin: '400px' });
+  observadoresFinal[clave] = io; io.observe(el);
 }
 $('#chats').addEventListener('click', (e) => { const b = e.target.closest('.it'); if (b) abrir(b.dataset.id); });
 
@@ -1152,7 +1226,7 @@ function iniciarRecuperacionChat() {
     if (!yo || document.hidden || vistaActual !== 'chats' || navigator.onLine === false) return;
     const ahora = Date.now(), h = historialChat;
     if (h && ahora >= h.siguienteConsulta) recuperarHistorialChat(h);
-    if (ahora - ultimoRespaldoLista >= (canalChatConectado ? 120000 : 24000)) { ultimoRespaldoLista = ahora; recargar(); }
+    if (ahora - ultimoRespaldoLista >= (canalChatConectado ? 30000 : 12000)) { ultimoRespaldoLista = ahora; sincronizarChats(); }
   }, 12000);
   window.addEventListener('online', reanudarChatEnVivo);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) reanudarChatEnVivo(); });
@@ -2595,6 +2669,8 @@ async function vistaPedidosErp() {
   if (error) { cont.innerHTML = fuenteTabs() + `<div class="muted">No pude leer los pedidos: ${esc(error.message)}</div>`; activarFuente(); return; }
   erpCache = data || []; pintarErp();
 }
+const topeE = { n: 50, clave: '' };
+function topeErp() { const k = JSON.stringify([erpQ, erpFiltro, pf.asesora, pf.rango]); if (k !== topeE.clave) { topeE.clave = k; topeE.n = TAM_PEDIDOS; } return topeE.n; }
 function pintarErp() {
   const cont = $('#p-pedidos'); const nomErp = (id) => equipo.find((e) => e.erp_perfil_id === id)?.nombre || (id ? 'Otra asesora' : 'Sin asignar');
   const q = erpQ.toLowerCase();
@@ -2612,13 +2688,15 @@ function pintarErp() {
     <div class="fila">${veTodosLosChats() ? `<select id="pe-as" style="width:auto"><option value="">Asesora: todas</option>${equipo.filter((e) => e.activo && e.erp_perfil_id).map((e) => `<option value="${e.id}" ${pf.asesora === e.id ? 'selected' : ''}>Asesora: ${esc(e.nombre)}</option>`).join('')}</select>` : ''}
       <select id="pe-fe" style="width:auto">${[...RANGOS, ['todo', 'Todas las fechas']].map(([v, t]) => `<option value="${v}" ${pf.rango === v ? 'selected' : ''}>📅 ${t}</option>`).join('')}</select></div>
     <div class="tabla"><table><thead><tr><th>Fecha</th><th>Pedido</th><th>Cliente</th><th>Productos</th><th>Destino</th><th>Total</th><th>Estado</th>${veTodosLosChats() ? '<th>Asesora</th>' : ''}<th></th></tr></thead><tbody>
-    ${l.slice(0, 500).map((p) => { const e = ERP_ESTADOS[p.estado] || [p.estado, '#94a3b8']; const ch = chatDe(p.cliente_telefono); return `<tr><td>${horaLarga(p.creado)}</td><td><b>${esc(p.numero || '—')}</b>${p.guia_numero ? `<div class="muted" style="font-size:11.5px">Guía ${esc(p.guia_numero)}</div>` : ''}</td>
+    ${l.slice(0, topeErp()).map((p) => { const e = ERP_ESTADOS[p.estado] || [p.estado, '#94a3b8']; const ch = chatDe(p.cliente_telefono); return `<tr><td>${horaLarga(p.creado)}</td><td><b>${esc(p.numero || '—')}</b>${p.guia_numero ? `<div class="muted" style="font-size:11.5px">Guía ${esc(p.guia_numero)}</div>` : ''}</td>
       <td>${esc(p.cliente_nombre || '')}<div class="muted" style="font-size:12px">${p.cliente_telefono ? '+' + esc(p.cliente_telefono) : ''}</div></td><td style="font-size:12.5px">${esc(p.productos_resumen || '')}</td>
       <td style="font-size:12.5px">${esc([p.departamento, p.provincia, p.distrito].filter(Boolean).join(' / '))}${p.courier ? `<div class="muted">${esc(p.courier)}${p.agencia ? ' · ' + esc(p.agencia) : ''}</div>` : ''}</td>
       <td class="mo">${din(p.total)}</td><td><span class="chip" style="color:${e[1]};border-color:${e[1]}55;background:${e[1]}14">${e[0]}</span>${p.estado_courier ? `<div class="muted" style="font-size:11.5px">${esc(p.estado_courier)}</div>` : ''}${logi(p) ? `<div style="font-size:11.5px;font-weight:600;color:${LOGI.find(([k]) => k === logi(p))[2]}">${LOGI.find(([k]) => k === logi(p))[1]}</div>` : ''}</td>
       ${veTodosLosChats() ? `<td>${esc(nomErp(p.vendedora_id))}</td>` : ''}<td style="white-space:nowrap">${ch ? `<button class="btn ico sm" data-chat="${ch}" title="Abrir chat">${ic('chat')}</button>` : ''}${/shalom/i.test(p.courier || '') && p.guia_numero ? ` <button class="btn sm" data-ticket="${esc(p.numero)}" title="Ver y enviar el ticket de Shalom">🎫 Ticket</button>` : ''}</td></tr>`; }).join('') || `<tr><td colspan="9" class="muted" style="text-align:center;padding:18px">No hay pedidos en esta etapa</td></tr>`}</tbody></table></div>
+    ${l.length > topeErp() ? `<div id="pe-mas" class="muted" style="padding:14px;text-align:center">Mostrando ${topeErp()} de ${l.length}. Cargando más…</div>` : ''}
     <p class="muted" style="font-size:12px">El estado de estos pedidos se cambia en Unbox System; aquí se ven al instante.</p>`;
   activarFuente();
+  alVerFinal($('#pe-mas'), () => { topeE.n += TAM_PEDIDOS; pintarErp(); }, 'erp');
   $('#pe-q').oninput = debounce(() => { const pos = $('#pe-q').selectionStart; erpQ = $('#pe-q').value; pintarErp(); const i = $('#pe-q'); i.focus(); i.setSelectionRange(pos, pos); }, 250);
   $('#pe-chips').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; erpFiltro = b.dataset.f; pintarErp(); };
   $('#pe-logi').onclick = $('#pe-chips').onclick;
@@ -2636,7 +2714,35 @@ async function vistaPedidos() {
   if (pf.rango !== 'todo') q = q.gte('created_at', r.desde.toISOString());
   const { data } = await q;
   pedidosCache = (data || []).filter((p) => veTodosLosChats() || !p.asesora_id || p.asesora_id === yo.id);
-  pintarCabPedidos();
+  pintarCabPedidos(); escucharPedidos();
+}
+// Pedidos en vivo mientras la pantalla de pedidos está abierta: un pedido nuevo o un cambio de estado aparece solo.
+let canalPedidos = null;
+const pedidosCambiados = new Set();
+function escucharPedidos() {
+  if (canalPedidos) return;
+  canalPedidos = sb.channel('pedidos-' + yo.id)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'pedidos' }, (p) => {
+      if (vistaActual !== 'pedidos' || pedFuente !== 'crm') { sb.removeChannel(canalPedidos); canalPedidos = null; return; }
+      const id = p.new?.id || p.old?.id; if (!id) return;
+      if (p.eventType === 'DELETE') { pedidosCache = pedidosCache.filter((x) => x.id !== id); repintarPedidosVivo(); return; }
+      pedidosCambiados.add(id); traerPedidosCambiados();
+    }).subscribe();
+}
+const traerPedidosCambiados = debounce(async () => {
+  const ids = [...pedidosCambiados]; pedidosCambiados.clear(); if (!ids.length) return;
+  const { data, error } = await sb.from('pedidos').select('*, contactos(nombre,telefono,dni)').in('id', ids);
+  if (error || vistaActual !== 'pedidos') return;
+  for (const p of data || []) {
+    if (!(veTodosLosChats() || !p.asesora_id || p.asesora_id === yo.id)) { pedidosCache = pedidosCache.filter((x) => x.id !== p.id); continue; }
+    const i = pedidosCache.findIndex((x) => x.id === p.id);
+    if (i >= 0) pedidosCache[i] = p; else pedidosCache.unshift(p);
+  }
+  repintarPedidosVivo();
+}, 800);
+function repintarPedidosVivo() {
+  if (vistaActual !== 'pedidos' || pedFuente !== 'crm' || !$('#pd-q')) return;
+  if (document.activeElement === $('#pd-q')) pintarCabPedidosConservandoFoco(); else pintarCabPedidos();
 }
 function pedidosFiltrados(sinEstado) {
   const q = pf.q.toLowerCase();
@@ -2678,6 +2784,9 @@ function pintarCabPedidos() {
   pintarPedidos();
 }
 function pintarCabPedidosConservandoFoco() { const pos = $('#pd-q').selectionStart; pintarCabPedidos(); const i = $('#pd-q'); i.focus(); i.setSelectionRange(pos, pos); }
+// Pedidos de a 50: se pintan más al bajar. Al cambiar filtros vuelve a empezar desde arriba.
+const TAM_PEDIDOS = 50, topePed = { n: TAM_PEDIDOS, clave: '' };
+function topePedidos() { const k = JSON.stringify([pf, pedFiltro, pedVista, pedFuente]); if (k !== topePed.clave) { topePed.clave = k; topePed.n = TAM_PEDIDOS; } return topePed.n; }
 function pintarPedidos() {
   const l = pedidosFiltrados(); const cuerpo = $('#pd-cuerpo'); if (!cuerpo) return;
   const badge = (p) => { const c = colDe(p.estado); return `<span class="chip" style="color:${c?.color};border-color:${c?.color}55;background:${c?.color}14">${CONFIG.estadosPedido[p.estado] || p.estado}</span>`; };
@@ -2685,7 +2794,8 @@ function pintarPedidos() {
   if (pedVista === 'lista') {
     const pad = pedDens === 's' ? 'padding:5px 10px' : pedDens === 'l' ? 'padding:16px 12px' : '';
     cuerpo.innerHTML = `<div class="tabla"><table><thead><tr><th>Fecha</th><th>Pedido</th><th>Cliente</th><th>Productos</th><th>Destino</th><th>Total</th><th>Estado</th><th>Canal</th><th>Asesora</th><th></th></tr></thead><tbody>
-      ${l.slice(0, 500).map((p) => `<tr>${[horaLarga(p.created_at), `<b>${esc(p.numero || '—')}</b>${p.alerta ? `<div><span class="chip" style="color:var(--rd);border-color:var(--rd);background:var(--rd2)" title="${esc(p.alerta)}">⚠ Quiere anular</span> <button class="btn sm" data-revise="${p.id}">Ya lo revisé</button></div>` : ''}`, `${esc(p.contactos?.nombre || '')}<div class="muted" style="font-size:11px">+${esc(p.contactos?.telefono || '')}</div>`, esc((p.productos || []).map((x) => `${x.cantidad}× ${x.nombre}`).join(', ')), `${esc([p.departamento, p.provincia, p.distrito].filter(Boolean).join(' › '))}${p.agencia_nombre ? `<div class="muted" style="font-size:11px">🏪 ${esc(p.agencia_nombre)}</div>` : (p.courier ? `<div class="muted" style="font-size:11px">🚚 ${esc(p.courier)}</div>` : '')}${p.lat && p.lng ? `<div><a href="https://www.google.com/maps?q=${p.lat},${p.lng}" target="_blank" rel="noopener" style="font-size:11px;color:#1D8BF1">📍 Ver ubicación</a></div>` : ''}`, `<b style="color:var(--ok)">${din(p.total)}</b>`, opciones(p), `<span class="chip" style="color:${ORIGENES[origenDe(p)][1]}">${ORIGENES[origenDe(p)][0]}</span>`, esc(equipo.find((e) => e.id === p.asesora_id)?.nombre || '—'), p.conversacion_id ? `<button class="btn sm" data-chat="${p.conversacion_id}" title="Abrir chat">${ic('chat')}</button>` : ''].map((x) => `<td style="${pad}">${x}</td>`).join('')}</tr>`).join('') || `<tr><td colspan="10"><div class="vacio" style="padding:50px"><div style="font-size:44px">📦</div><b>No hay pedidos</b><span>Los pedidos del bot, de tus asesoras y de Shopify aparecen aquí solos.</span></div></td></tr>`}</tbody></table></div>${l.length > 500 ? `<div class="muted">Mostrando 500 de ${l.length}. Usa los filtros o exporta.</div>` : ''}`;
+      ${l.slice(0, topePedidos(l)).map((p) => `<tr>${[horaLarga(p.created_at), `<b>${esc(p.numero || '—')}</b>${p.alerta ? `<div><span class="chip" style="color:var(--rd);border-color:var(--rd);background:var(--rd2)" title="${esc(p.alerta)}">⚠ Quiere anular</span> <button class="btn sm" data-revise="${p.id}">Ya lo revisé</button></div>` : ''}`, `${esc(p.contactos?.nombre || '')}<div class="muted" style="font-size:11px">+${esc(p.contactos?.telefono || '')}</div>`, esc((p.productos || []).map((x) => `${x.cantidad}× ${x.nombre}`).join(', ')), `${esc([p.departamento, p.provincia, p.distrito].filter(Boolean).join(' › '))}${p.agencia_nombre ? `<div class="muted" style="font-size:11px">🏪 ${esc(p.agencia_nombre)}</div>` : (p.courier ? `<div class="muted" style="font-size:11px">🚚 ${esc(p.courier)}</div>` : '')}${p.lat && p.lng ? `<div><a href="https://www.google.com/maps?q=${p.lat},${p.lng}" target="_blank" rel="noopener" style="font-size:11px;color:#1D8BF1">📍 Ver ubicación</a></div>` : ''}`, `<b style="color:var(--ok)">${din(p.total)}</b>`, opciones(p), `<span class="chip" style="color:${ORIGENES[origenDe(p)][1]}">${ORIGENES[origenDe(p)][0]}</span>`, esc(equipo.find((e) => e.id === p.asesora_id)?.nombre || '—'), p.conversacion_id ? `<button class="btn sm" data-chat="${p.conversacion_id}" title="Abrir chat">${ic('chat')}</button>` : ''].map((x) => `<td style="${pad}">${x}</td>`).join('')}</tr>`).join('') || `<tr><td colspan="10"><div class="vacio" style="padding:50px"><div style="font-size:44px">📦</div><b>No hay pedidos</b><span>Los pedidos del bot, de tus asesoras y de Shopify aparecen aquí solos.</span></div></td></tr>`}</tbody></table></div>${l.length > topePedidos(l) ? `<div id="pd-mas" class="muted" style="padding:14px;text-align:center">Mostrando ${topePedidos(l)} de ${l.length}. Cargando más…</div>` : ''}`;
+    alVerFinal($('#pd-mas'), () => { topePed.n += TAM_PEDIDOS; pintarPedidos(); }, 'pedidos');
   } else {
     const cols = pedFiltro === 'todos' ? CONFIG.columnasPedidos : CONFIG.columnasPedidos.filter((c) => c.id === pedFiltro);
     cuerpo.innerHTML = `<div class="tablero" id="ped-t">${cols.map((c) => { const ps = l.filter((p) => c.estados.includes(p.estado)); return `<div class="colk" data-col="${c.id}"><div class="h"><span class="punto" style="background:${c.color}"></span>${c.nombre}<b>${ps.length}</b></div>
@@ -3789,7 +3899,7 @@ table th{letter-spacing:.03em}
 </style>
 <script>
 /* ---------- auto-actualización: si hay versión nueva publicada, recarga sola ---------- */
-const CRM_VERSION='2026-12-11-1';
+const CRM_VERSION='2026-12-11-2';
 async function revisarVersion() {
   try {
     const t = await fetch(location.pathname + '?nv=' + Date.now(), { cache: 'no-store' }).then((r) => r.text());
