@@ -50,6 +50,13 @@ main{max-width:1100px;margin:0 auto;padding:16px;display:flex;flex-direction:col
 .tag.se_pierde{background:var(--se2);color:var(--se)} .tag.cobrar_hoy{background:var(--co2);color:var(--co)} .tag.preparar{background:var(--pr2);color:var(--pr)}
 .tag.rescate{background:var(--re2);color:var(--re)} .tag.automatico{background:var(--au2);color:var(--au)} .tag.cerrado{background:#ECFDF3;color:#067647}
 .fila{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.fechas-cob{margin-top:12px;border:1px solid var(--bd);border-radius:9px;background:var(--p);padding:7px 10px;width:fit-content;max-width:100%}
+.fechas-cob summary{cursor:pointer;font-size:13px;font-weight:700}
+.fechas-cob form{margin-top:9px;align-items:flex-end}
+.fechas-cob label{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700}
+.fechas-cob label small{display:contents;font-weight:400}
+.fechas-cob :is(input,select){border:1px solid var(--bd);border-radius:7px;padding:6px 8px;color:var(--tx);background:var(--p3);max-width:100%}
+.fechas-cob .fecha-ayuda{width:100%;font-size:12px}
 .entre{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
 .saldo{font-size:20px;font-weight:800;white-space:nowrap}
 .motivo{font-weight:700}
@@ -251,6 +258,9 @@ const GRUPOS_TABS = [['Mi lista', ['general', 'lista', 'guias']], ['Compromisos'
 const ESTADOS = { contesto: '✅ Contestó hoy', no_contesta: '📵 No contesta hoy', promete: '📅 Compromiso' };
 let llam = {}, META_LL = 2, marca = {}, extra = {};
 let filtroLista = 'faltan';
+const FECHA_LISTA_VACIA = {tipo:'llegada',desde:'',hasta:''};
+let filtroFechaLista = { ...FECHA_LISTA_VACIA }, borradorFechaLista = { ...FECHA_LISTA_VACIA }, calendarioListaAbierto = false;
+
 let contactosHoyLista = new Set(), diaContactosLista = '', ultimasGestionesLista = new Map();
 let yo = null, casos = [], avance = [], duelo = [], tab = 'lista', filtroCob = '', canal = null;
 const calendarioLima = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Lima', year: 'numeric', month: '2-digit', day: '2-digit' });
@@ -480,6 +490,7 @@ function pintar() {
   ${tab === 'guias' ? vistaGuias() : tab === 'general' ? vistaGeneral(listas.general, mios) : tab === 'lista' ? vistaLista(listas.lista) : tab === 'rescate' ? vistaRescate(listas.rescate) : tab === 'top' ? vistaSeguimientos(hoyAcordado, vencidos) : `<div class="lista">${listas[tab].map((x) => tarjeta(x)).join('') || `<div class="card vacio">${tab === 'sin_llamar' ? '🎉 ¡Todos los clientes urgentes tienen su seguimiento de hoy!' : tab === 'promete' ? 'No hay compromisos futuros.' : 'No hay clientes aquí.'}</div>`}</div>`}</section></div>`;
   document.querySelectorAll('[data-tab]').forEach((b) => b.onclick = () => { tab = b.dataset.tab; pintar(); });
   document.querySelectorAll('[data-fl]').forEach((b) => b.onclick = () => { filtroLista = b.dataset.fl; pintar(); });
+  if (tab === 'lista') conectarCalendarioLista();
   pintarAlertas();
   if (tab === 'guias') activarGuias($('#main'));
   document.querySelectorAll('[data-ir]').forEach((b) => b.onclick = () => { tab = b.dataset.ir; pintar(); document.querySelector('.cuerpo').scrollIntoView({ block: 'start', behavior: 'smooth' }); });
@@ -595,21 +606,89 @@ function detalleLista(id) {
   const pagado = estadoBarraCobranza(x) === 'pagado';
   abrirModal(`<div class="card"><div class="entre"><b>Pedido #${esc(x.numero || '')}</b><button type="button" class="btn sm" data-cerrar>Cerrar</button></div>${tarjeta(pagado ? {...x,nivel:'cerrado',saldo:0} : x,0,false)}</div>`);
 }
+function diasListaAgencia(x) {
+  const d = diasAgencia(x);
+  return d !== null && d !== '' && Number.isFinite(Number(d)) && Number(d) >= 0 ? Number(d) : Infinity;
+}
+function ordenarListaPorDias(filas) {
+  const grupo = (x) => x.estado_envio === 'en_camino' ? 2 : x.estado_envio === 'en_agencia' ? 0 : 1;
+  return [...filas].sort((a,b) => {
+    const diferencia = grupo(a) - grupo(b);
+    if (diferencia || grupo(a) !== 0) return diferencia;
+    return (diasListaAgencia(a) - diasListaAgencia(b)) || 0;
+  });
+}
+function fechaCasoEnLista(x,tipo) {
+  if (tipo === 'despacho') return diaLima(x.despachado_at);
+  const llegada = diaLima(EXTRA[x.id]?.llego_agencia_at || x.llego_agencia_at);
+  if (llegada) return llegada;
+  const dias = diasListaAgencia(x);
+  if (x.estado_envio !== 'en_agencia' || !Number.isFinite(dias)) return '';
+  return new Date(Date.parse(hoyLima()) - dias*864e5).toISOString().slice(0,10);
+}
+function filtrarListaPorFechas(filas,filtro) {
+  if (!filtro.desde) return filas;
+  return filas.filter(x => {
+    const fecha = fechaCasoEnLista(x,filtro.tipo);
+    return fecha && fecha >= filtro.desde && fecha <= filtro.hasta;
+  });
+}
+function htmlCalendarioLista() {
+  const fecha = f => `${f.slice(8,10)}/${f.slice(5,7)}/${f.slice(0,4)}`;
+  const f = filtroFechaLista, b = borradorFechaLista;
+  const titulo = f.tipo === 'despacho' ? 'Despacho' : 'Llegada a agencia';
+  const resumen = f.desde ? ' · ' + titulo + ': ' + fecha(f.desde) + (f.hasta === f.desde ? '' : ' al ' + fecha(f.hasta)) : '';
+  return `<details class="fechas-cob" id="fechas-lista" ${calendarioListaAbierto ? 'open' : ''}>
+    <summary>📅 Filtrar por fecha${esc(resumen)}</summary>
+    <form id="f-fechas-lista" class="fila">
+      <label>Fecha de<select name="tipo"><option value="llegada" ${b.tipo === 'llegada' ? 'selected' : ''}>Llegada a agencia</option><option value="despacho" ${b.tipo === 'despacho' ? 'selected' : ''}>Despacho</option></select></label>
+      <label>Desde<input type="date" name="desde" value="${esc(b.desde)}"></label>
+      <label>Hasta <small>(opcional)</small><input type="date" name="hasta" value="${esc(b.hasta)}"></label>
+      <button type="submit" class="btn pri">Filtrar</button><button type="button" class="btn" id="limpiar-fechas-lista">Quitar filtro</button>
+      <div class="muted fecha-ayuda">Para buscar un solo día, elige la fecha en «Desde» y deja «Hasta» vacío. Horario de Lima.</div>
+    </form></details>`;
+}
+function conectarCalendarioLista() {
+  const detalle = $('#fechas-lista'), form = $('#f-fechas-lista');
+  if (!detalle || !form) return;
+  detalle.ontoggle = () => { if (detalle.isConnected) calendarioListaAbierto = detalle.open; };
+  const guardarBorrador = () => {
+    borradorFechaLista = {tipo:form.elements.tipo.value,desde:form.elements.desde.value,hasta:form.elements.hasta.value};
+    form.elements.hasta.setCustomValidity('');
+  };
+  form.oninput = guardarBorrador;
+  form.onsubmit = e => {
+    e.preventDefault(); guardarBorrador();
+    const {tipo,desde,hasta} = borradorFechaLista;
+    if (desde && hasta && hasta < desde) {
+      form.elements.hasta.setCustomValidity('La fecha Hasta debe ser igual o posterior a Desde.');
+      form.reportValidity(); return;
+    }
+    filtroFechaLista = {tipo,desde:desde || hasta,hasta:hasta || desde};
+    calendarioListaAbierto = detalle.open; pintar();
+  };
+  $('#limpiar-fechas-lista').onclick = () => {
+    filtroFechaLista = { ...FECHA_LISTA_VACIA }; borradorFechaLista = { ...FECHA_LISTA_VACIA };
+    calendarioListaAbierto = detalle.open; pintar();
+  };
+}
 // Lista del día: a quién ya contactó cada cobrador hoy y a quién le falta
 function vistaLista(l) {
   const simple = yo.rol === 'cobranza';
-  const ok = l.contactadoHoy, hechos = l.filter(ok), pagados = simple ? l.filter(x => estadoBarraCobranza(x) === 'pagado') : [];
-  const faltan = l.filter(x => !ok(x) && (!simple || ['pendiente','no-responde'].includes(resultadoBarraCobranza(x)[0])));
+  const filas = ordenarListaPorDias(filtrarListaPorFechas(l,filtroFechaLista));
+  const ok = l.contactadoHoy, hechos = filas.filter(ok), pagados = simple ? filas.filter(x => estadoBarraCobranza(x) === 'pagado') : [];
+  const faltan = filas.filter(x => !ok(x) && (!simple || ['pendiente','no-responde'].includes(resultadoBarraCobranza(x)[0])));
   const porCobrar = hechos.length + faltan.length;
   const pct = porCobrar ? Math.round(hechos.length / porCobrar * 100) : 100;
-  const ver = filtroLista === 'faltan' ? faltan : filtroLista === 'hechos' ? hechos : filtroLista === 'pagados' && simple ? pagados : l;
+  const ver = filtroLista === 'faltan' ? faltan : filtroLista === 'hechos' ? hechos : filtroLista === 'pagados' && simple ? pagados : filas;
 
   const envio = (x) => x.estado_envio === 'en_agencia' ? textoAgencia(x) : x.estado_envio === 'en_camino' ? '🚚 En camino' : esc(x.estado_envio || '');
   const th = 'padding:8px 10px;text-align:left;font-size:12px;color:var(--mu);border-bottom:1px solid var(--bd);white-space:nowrap';
   const td = 'padding:8px 10px;border-bottom:1px solid var(--bd);vertical-align:middle';
   return `<div class="card resumen" style="flex-wrap:wrap;gap:14px"><span>👥 <b>${porCobrar}</b> clientes por cobrar</span><span style="color:#067647">✅ <b>${hechos.length}</b> contactados hoy</span><span style="color:#B42318">⏳ <b>${faltan.length}</b> te faltan</span><span><b>${pct}%</b> avanzado</span>
       <div class="bar" style="flex-basis:100%"><i style="width:${pct}%"></i></div></div>
-    <div class="fila" style="gap:6px;margin:10px 0">${[['faltan', `⏳ Me faltan (${faltan.length})`], ['hechos', `✅ Ya contacté (${hechos.length})`], ...(simple ? [['pagados', `Ya pagó (${pagados.length})`]] : []), ['todos', `Todos (${l.length})`]].map(([k, t]) => `<button type="button" class="btn sm ${filtroLista === k ? 'pri' : ''}" data-fl="${k}">${t}</button>`).join('')}</div>
+    ${htmlCalendarioLista()}
+    <div class="fila" style="gap:6px;margin:10px 0">${[['faltan', `⏳ Me faltan (${faltan.length})`], ['hechos', `✅ Ya contacté (${hechos.length})`], ...(simple ? [['pagados', `Ya pagó (${pagados.length})`]] : []), ['todos', `Todos (${filas.length})`]].map(([k, t]) => `<button type="button" class="btn sm ${filtroLista === k ? 'pri' : ''}" data-fl="${k}">${t}</button>`).join('')}</div>
     <div class="card" style="padding:0;overflow:auto"><table style="width:100%;border-collapse:collapse;font-size:13.5px"><thead><tr>
       <th style="${th}">#</th><th style="${th}">Cliente</th><th style="${th}">Pedido</th><th style="${th}">Saldo</th><th style="${th}">Envío</th><th style="${th}">Llamadas hoy</th>${simple ? '' : `<th style="${th}">Resultado de hoy</th>`}<th style="${th}">${simple ? 'Estado' : 'Acciones'}</th></tr></thead><tbody>
       ${ver.map((x, i) => { const ll = llam[x.id]?.llamadas || 0, t = tel(x);
@@ -619,7 +698,7 @@ function vistaLista(l) {
           <td style="${td};font-weight:800">${soles(simple ? (estadoBarraCobranza(x) === 'pagado' ? 0 : Math.max(0,saldoReal(x) - Number(EXTRA[x.id]?.descuento || 0))) : x.saldo)}</td><td style="${td};white-space:nowrap">${envio(x)}</td>
           <td style="${td};text-align:center;font-weight:700;color:${ll >= META_LL ? '#067647' : ll ? '#B54708' : '#B42318'}">${ll} / ${META_LL}</td>
           ${simple ? '' : `<td style="${td};white-space:nowrap">${barraCobranza(x,true)}</td>`}
-          <td style="${td};white-space:nowrap">${simple ? barraCobranza(x) : `${t ? '<button type="button" class="btn sm b-ll" data-a="llamar">📞</button> <button type="button" class="btn sm b-wa" data-a="wa">💬</button> ' : ''}<button type="button" class="btn sm b-ok" data-a="contesto" title="Contestó">✅</button> <button type="button" class="btn sm b-no" data-a="no_contesta" title="No contesta">📵</button> <button type="button" class="btn sm b-pr" data-a="promete" title="Promete">📅</button> <button type="button" class="btn sm b-ok" data-a="recogio" title="Recogió">💰</button> <button type="button" class="btn sm b-pago" data-a="pago" title="Registrar pago en Unbox System">💳</button>`}</td></tr>`; }).join('') || `<tr><td colspan="${simple ? 7 : 8}" style="${td};text-align:center;padding:24px" class="muted">${filtroLista === 'faltan' ? '🎉 ¡Ya contactaste a todos tus clientes de hoy!' : 'No hay clientes aquí.'}</td></tr>`}
+          <td style="${td};white-space:nowrap">${simple ? barraCobranza(x) : `${t ? '<button type="button" class="btn sm b-ll" data-a="llamar">📞</button> <button type="button" class="btn sm b-wa" data-a="wa">💬</button> ' : ''}<button type="button" class="btn sm b-ok" data-a="contesto" title="Contestó">✅</button> <button type="button" class="btn sm b-no" data-a="no_contesta" title="No contesta">📵</button> <button type="button" class="btn sm b-pr" data-a="promete" title="Promete">📅</button> <button type="button" class="btn sm b-ok" data-a="recogio" title="Recogió">💰</button> <button type="button" class="btn sm b-pago" data-a="pago" title="Registrar pago en Unbox System">💳</button>`}</td></tr>`; }).join('') || `<tr><td colspan="${simple ? 7 : 8}" style="${td};text-align:center;padding:24px" class="muted">${filtroFechaLista.desde ? 'No hay pedidos con ese estado en las fechas elegidas.' : filtroLista === 'faltan' ? '🎉 ¡Ya contactaste a todos tus clientes de hoy!' : 'No hay clientes aquí.'}</td></tr>`}
     </tbody></table></div>`;
 }
 

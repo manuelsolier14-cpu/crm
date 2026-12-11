@@ -214,6 +214,42 @@ test('Cobranza: compromisos, avisos, cambio de día en Lima y cierre (sin servic
     await page.locator('#modal').getByRole('button',{name:'Cerrar',exact:true}).click();
     await rechazado.getByRole('button',{name:'Marcado para retorno: ver detalle del pedido'}).waitFor();
     assert.equal(await page.evaluate(()=>window.__prueba.inserts.filter(x=>x.accion==='retorno').length),1);
+    // En Mi lista del día, el calendario filtra días locales de forma inclusiva.
+    await page.evaluate(async()=>{
+      const prueba=window.__prueba;
+      const fila=(id,extras)=>({id,numero:id,cliente:'Prueba '+id,cobrador_id:'gestora1',nivel:'cobrar_hoy',nivel_orden:1,puntaje:50,saldo:70,...extras});
+      prueba.casos.push(
+        fila('orden-viejo',{estado_envio:'en_agencia',llego_agencia_at:'2026-11-23T06:00:00Z'}),
+        fila('orden-camino',{estado_envio:'en_camino',despachado_at:'2026-12-11T04:59:00Z',dias_en_agencia:0}),
+        fila('orden-tres',{estado_envio:'en_agencia',llego_agencia_at:'2026-12-08T06:00:00Z'}),
+        fila('orden-uno',{estado_envio:'en_agencia',llego_agencia_at:'2026-12-11T04:59:00Z'}),
+        fila('orden-sin',{estado_envio:'en_agencia',dias_en_agencia:null}),
+      );
+      await cargar();
+    });
+    const orden=()=>page.locator('.contenido tr[data-id^="orden-"]').evaluateAll(xs=>xs.map(x=>x.dataset.id));
+    assert.deepEqual(await orden(),['orden-uno','orden-tres','orden-viejo','orden-sin','orden-camino']);
+    assert.equal(await page.locator('#fechas-lista').evaluate(x=>x.open),false);
+    await page.getByText('Filtrar por fecha',{exact:false}).click();
+    const fechas=page.locator('#f-fechas-lista');
+    await fechas.locator('[name="desde"]').fill('2026-12-10'); // 04:59 UTC del 11 aún es día 10 en Lima
+    await fechas.getByRole('button',{name:'Filtrar',exact:true}).click();
+    assert.deepEqual(await orden(),['orden-uno']);
+    await fechas.locator('[name="desde"]').fill('2026-12-08');
+    await fechas.locator('[name="hasta"]').fill('2026-12-10');
+    await fechas.getByRole('button',{name:'Filtrar',exact:true}).click();
+    assert.deepEqual(await orden(),['orden-uno','orden-tres']);
+    await fechas.locator('[name="hasta"]').fill('2026-12-03');
+    await fechas.getByRole('button',{name:'Filtrar',exact:true}).click();
+    assert.match(await fechas.locator('[name="hasta"]').evaluate(x=>x.validationMessage),/posterior/);
+    assert.deepEqual(await orden(),['orden-uno','orden-tres']);
+    await fechas.locator('[name="tipo"]').selectOption('despacho');
+    await fechas.locator('[name="desde"]').fill('2026-12-10');
+    await fechas.locator('[name="hasta"]').fill('');
+    await fechas.getByRole('button',{name:'Filtrar',exact:true}).click();
+    assert.deepEqual(await orden(),['orden-camino']);
+    await fechas.getByRole('button',{name:'Quitar filtro'}).click();
+    assert.deepEqual(await orden(),['orden-uno','orden-tres','orden-viejo','orden-sin','orden-camino']);
     assert.deepEqual(errores, []);
     assert.deepEqual(externos, []);
   } finally { await browser.close(); }
