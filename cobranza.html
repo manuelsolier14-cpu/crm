@@ -925,22 +925,26 @@ function registrarPago(id) {
     <label>Monto pagado (S/)<input name="monto" type="number" step="0.01" min="0.1" value="${falta || ''}" required></label>
     <label>Método<select name="metodo"><option>YAPE</option><option>PLIN</option><option>BCP</option><option>INTERBANK</option><option>BBVA</option><option>SCOTIABANK</option><option>EFECTIVO</option></select></label>
     <label>Foto del comprobante<input name="foto" type="file" accept="image/*"><span class="muted" style="font-size:12px">También puedes copiar la imagen y pegarla aquí con <b>Ctrl + V</b>. Al subirla se lee sola el N.º de operación</span></label>
+    <img id="p-mini" alt="Comprobante" hidden style="max-height:180px;max-width:100%;object-fit:contain;border-radius:10px;border:2px solid #12B76A;align-self:flex-start;cursor:zoom-in">
     <label>N.º de operación<input name="op" placeholder="Obligatorio para pagos digitales"></label>
     <div id="p-err" class="muted" style="color:#B42318"></div>
     <div class="fila" style="justify-content:flex-end"><button type="button" class="btn" data-cerrar>Cancelar</button><button class="btn pri" id="p-ok">💾 Guardar pago</button></div></form>`);
   const fp = $('#f-pago');
   fp.foto.onchange = async () => {
     const fl = fp.foto.files[0]; if (!fl) return; const er = $('#p-err'); er.style.color = '#667085'; er.textContent = '📷 Leyendo el comprobante…';
+    const mini = $('#p-mini'); try { mini.src = URL.createObjectURL(fl); mini.hidden = false; mini.onclick = () => window.open(mini.src, '_blank'); } catch (e) {}
+    fp.op.style.background = ''; fp.op.placeholder = '📷 Leyendo…';
     try {
-      const b64 = await achicarFoto(fl); const { data } = await sb.functions.invoke('leer-comprobante', { body: { base64: b64 } });
-      if (!data?.ok) { er.textContent = 'No se pudo leer la foto: escribe el N.º de operación a mano'; return; }
+      const b64 = await achicarFoto(fl); const { data, error } = await sb.functions.invoke('leer-comprobante', { body: { base64: b64 } });
+      fp.op.placeholder = 'Obligatorio para pagos digitales';
+      if (!data?.ok) { er.style.color = '#B42318'; er.textContent = 'No se pudo leer la foto' + (data?.error ? ` (${data.error})` : error ? ` (${error.message})` : '') + ': escribe el N.º de operación a mano'; return; }
       if (data.es_comprobante === false) { er.style.color = '#B42318'; er.textContent = '⚠ Esa foto no parece un comprobante de pago'; return; }
       if (data.operacion) { fp.op.value = data.operacion; fp.op.style.background = '#ECFDF3'; }
       const o = [...fp.metodo.options].find((x) => x.value === String(data.metodo || '').toUpperCase()); if (o) fp.metodo.value = o.value;
       const dif = data.monto && Math.abs(Number(fp.monto.value || 0) - data.monto) > 0.5;
-      er.style.color = dif ? '#B42318' : '#067647';
+      er.style.color = dif ? '#B42318' : data.operacion ? '#067647' : '#B54708';
       er.textContent = (data.operacion ? `✅ N.º de operación: ${data.operacion}` : '⚠ No se ve el N.º de operación: escríbelo a mano') + (data.monto ? ` · el comprobante dice S/ ${data.monto}` : '') + (dif ? ' (distinto al monto puesto: revisa)' : '');
-    } catch (e) { er.textContent = ''; }
+    } catch (e) { fp.op.placeholder = 'Obligatorio para pagos digitales'; er.style.color = '#B42318'; er.textContent = 'No se pudo leer la foto: escribe el N.º de operación a mano'; }
   };
   const boton = $('#p-ok'), aviso = $('#p-err');
   let fase = 'listo';

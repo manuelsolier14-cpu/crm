@@ -1912,16 +1912,17 @@ async function modalPedido(ped = null) {
   $('#np-aglist').onclick = (e) => { const x = e.target.closest('[data-ag]'); if (!x) return; st.agencia = { id: x.dataset.ag, nombre: x.dataset.n, direccion: x.dataset.d }; $('#np-aglist').innerHTML = ''; pintarEnt(); };
   // Lee el comprobante (Yape, Plin, transferencia) y llena solo el N.º de operación (y monto/método si están vacíos)
   const leerComp = async (url) => {
-    const op = $('#np-adop'); if (!op || !url) return; const ant = op.placeholder; op.placeholder = '📷 Leyendo el comprobante…';
+    const op = $('#np-adop'); if (!op || !url) return; const ant = op.placeholder; op.placeholder = '📷 Leyendo el comprobante…'; $('#np-err').textContent = '📷 Leyendo el N.º de operación del comprobante…';
     try {
-      const { data } = await sb.functions.invoke('leer-comprobante', { body: { url } }); op.placeholder = ant;
-      if (!data?.ok) return; if (data.es_comprobante === false) { $('#np-err').textContent = '⚠ Esa foto no parece un comprobante de pago'; return; }
+      const { data } = await sb.functions.invoke('leer-comprobante', { body: { url } }); op.placeholder = ant; $('#np-err').textContent = '';
+      if (!data?.ok) { $('#np-err').textContent = 'No se pudo leer la foto' + (data?.error ? ` (${data.error})` : '') + ': escribe el N.º de operación a mano'; return; }
+      if (!data.operacion) $('#np-err').textContent = '⚠ No se ve el N.º de operación en la foto: escríbelo a mano'; if (data.es_comprobante === false) { $('#np-err').textContent = '⚠ Esa foto no parece un comprobante de pago'; return; }
       if (data.operacion) { op.value = data.operacion; op.style.background = '#ECFDF3'; }
       if (data.monto && !Number($('#np-adm').value)) $('#np-adm').value = data.monto;
       const mt = String(data.metodo || '').toLowerCase(), sl = $('#np-admet'); const o = [...sl.options].find((x) => x.value.toLowerCase() === mt); if (o) sl.value = o.value;
       if (data.monto && Number($('#np-adm').value) && Math.abs(Number($('#np-adm').value) - data.monto) > 0.5) $('#np-err').textContent = `⚠ El comprobante dice S/ ${data.monto} y pusiste S/ ${$('#np-adm').value}: revisa`;
       else if (data.operacion) toast(`📷 N.º de operación leído: ${data.operacion}${data.monto ? ' · S/ ' + data.monto : ''}`);
-    } catch (e) { op.placeholder = ant; }
+    } catch (e) { op.placeholder = ant; $('#np-err').textContent = 'No se pudo leer la foto: escribe el N.º de operación a mano'; }
   };
   $('#np-fotos').onclick = (e) => { const im = e.target.closest('[data-foto]'); if (!im) return; st.comp = im.dataset.foto; $$('#np-fotos img').forEach((x) => x.classList.toggle('on', x === im)); leerComp(st.comp); };
   $('#np-file').onchange = async (e) => {
