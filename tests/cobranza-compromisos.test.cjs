@@ -8,6 +8,7 @@ test('Cobranza: compromisos, avisos, cambio de día en Lima y cierre (sin servic
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: ['--no-sandbox'] });
   try {
     const page = await browser.newPage();
+    page.setDefaultTimeout(4500);
     const errores = [], externos = [];
     page.on('pageerror', (e) => errores.push(e.message));
     await page.clock.install({ time: new Date('2026-12-11T04:59:00.000Z') });
@@ -32,10 +33,11 @@ test('Cobranza: compromisos, avisos, cambio de día en Lima y cierre (sin servic
         ...Array.from({ length: 11 }, (_, i) => fila(String(100 + i), 'Extra ' + i, { promesa_fecha: '2026-12-10' })),
       ];
       const inserts = [];
-      window.__prueba = { casos, inserts, buscarFalla: false, paginas: [], pagos: [] };
+      window.__prueba = { casos, inserts, buscarFalla: false, paginas: [], pagos: [], wa: [], pagoOk: false };
+      window.open = (url) => { window.__prueba.wa.push(url); return null; };
       const ok = (data) => ({ data, error: null });
       function from(tabla) {
-        const filtros = {}, w = { select: (cols) => { filtros.campos = cols; return w; }, order: () => w, limit: () => w, or: () => w, in: (campo, set) => { filtros.in = [campo, set]; return w; }, gte: () => w,
+        const filtros = {}, w = { select: (cols) => { filtros.campos = cols; return w; }, order: () => w, limit: () => w, or: () => w, like: () => w, in: (campo, set) => { filtros.in = [campo, set]; return w; }, gte: () => w,
           neq: (campo, valor) => { (filtros.neq ||= []).push([campo, valor]); return w; },
           eq: (campo, valor) => { (filtros.eq ||= []).push([campo, valor]); return w; },
           is: () => w,
@@ -43,10 +45,16 @@ test('Cobranza: compromisos, avisos, cambio de día en Lima y cierre (sin servic
           range: (a, b) => { filtros.rango = [a, b]; return w; },
           single: () => Promise.resolve(ok({ id: 'gestora1', rol: 'cobranza', nombre: 'Gestora de prueba', activo: true })),
           insert: (f) => {
-            inserts.push(f);
+            inserts.push({...f,created_at:new Date().toISOString()});
             const x = casos.find((c) => c.id === f.caso_id);
             if (x && f.accion === 'promete') { x.promesa_fecha = f.promesa_fecha; x.etapa = 'promete'; x.ultima_nota = f.nota; }
             if (x && f.accion === 'recogio') { x.nivel = 'cerrado'; x.entregado_at = new Date().toISOString(); }
+            if (x && ['no_contesta','contesto','rechaza','retorno'].includes(f.accion)) {
+              x.etapa = {no_contesta:'no_contesta',contesto:'contactado',rechaza:'rechaza',retorno:'rechaza'}[f.accion];
+              x.ultima_gestion_at = new Date().toISOString();
+              if (f.accion === 'rechaza' || f.accion === 'retorno') x.nivel = 'rescate';
+              if (f.accion === 'retorno') x.retorno_at = new Date().toISOString();
+            }
             return Promise.resolve(ok(null));
           },
           then: (resolve) => {
@@ -64,6 +72,7 @@ test('Cobranza: compromisos, avisos, cambio de día en Lima y cierre (sin servic
               } else rows = rows.filter((x) => x.id !== '4'); // el vencido solo llega de la consulta de compromisos
               return resolve(ok(structuredClone(rows)));
             }
+            if (tabla === 'cobranza_gestiones' && filtros.campos === 'caso_id,accion,created_at') return resolve(ok(inserts.filter(x => filtros.in[1].includes(x.caso_id) && (['contesto','no_contesta','promete','rechaza','retorno'].includes(x.accion) || x.accion === 'whatsapp' && String(x.nota).startsWith('WhatsApp enviado:'))).reverse()));
             if (tabla === 'cobranza_avisos') return resolve(ok([{ caso_id: '2', hito: 7, via: 'mensaje' }]));
             return resolve(ok([]));
           },
@@ -77,6 +86,11 @@ test('Cobranza: compromisos, avisos, cambio de día en Lima y cierre (sin servic
         functions: { invoke: async (nombre, { body }) => {
           if (nombre !== 'cobranza-pago') return ok({ ok: true });
           window.__prueba.pagos.push(body);
+          if(window.__prueba.pagoOk){
+            const x=casos.find(x=>x.id===body.caso_id);
+            x.nivel='cerrado';x.cobrado_at=new Date().toISOString();
+            return ok({ok:true,completo:true});
+          }
           return { data: null, error: new Error('respuesta perdida simulada') };
         } },
       }) };
@@ -97,7 +111,8 @@ test('Cobranza: compromisos, avisos, cambio de día en Lima y cierre (sin servic
     assert.equal(await alertas.locator('[data-al="c:2:2026-12-11"]').count(), 0);
     assert.equal(await alertas.locator('[data-al="a27"]').count(), 0);
 
-    await card('1').locator('[data-a="pago"]').click();
+    await card('1').locator('.estado-cob').click();
+    await page.locator('#modal [data-a="pago"]').click();
     await page.getByRole('button', { name: /Guardar pago/ }).click();
     await page.locator('#p-err').getByText(/N.º de operación/).waitFor();
     assert.equal(await page.evaluate(() => window.__prueba.pagos.length), 0);
@@ -126,7 +141,8 @@ test('Cobranza: compromisos, avisos, cambio de día en Lima y cierre (sin servic
     assert.equal(await card('7').count(), 0);
 
     // Reprogramar desde la interfaz guarda el tipo y la fecha, y quita el aviso de hoy.
-    await card('3').locator('[data-a="promete"]').click();
+    await card('3').locator('[data-resultado-gestion]').selectOption('promete');
+    await card('3').locator('[data-a="guardar-resultado"]').click();
     await page.locator('#f-modal select[name="tipo"]').selectOption('pago');
     await page.locator('#f-modal input[name="fecha"]').fill('2026-12-13');
     await page.locator('#f-modal button.pri').click();
@@ -149,9 +165,55 @@ test('Cobranza: compromisos, avisos, cambio de día en Lima y cierre (sin servic
     await alertas.locator('[data-al="c:2:2026-12-11"]').click();
     await card('2').locator('[data-a="llamar"]').waitFor();
     assert.equal(await card('4').count(), 1);
-    await card('2').locator('[data-a="recogio"]').click();
+    page.once('dialog',d=>d.accept());
+    await card('2').locator('[data-resultado-gestion]').selectOption('recogio');
+    await card('2').locator('[data-a="guardar-resultado"]').click();
     await card('2').waitFor({ state: 'detached' });
     assert.equal(await card('4').count(), 1);
+    // La vista del asesor solo tiene una barra; abrir WhatsApp no equivale a enviar.
+    await page.locator('button[data-tab="lista"]').click();
+    await page.locator('button[data-fl="todos"]').click();
+    const barra=card('1').locator('.estado-cob');
+    assert.equal(await barra.textContent(),'Por contactar');
+    assert.equal(await card('1').locator('[data-a]').count(),1);
+    // Guardado desde la tarjeta se refleja en el pedido de la otra vista.
+    await page.locator('button[data-tab="caliente"]').click();
+    const casoTarjeta=card('1');
+    await casoTarjeta.locator('[data-resultado-gestion]').selectOption('no_contesta');
+    await casoTarjeta.locator('[data-a="guardar-resultado"]').click();
+    await page.locator('button[data-tab="lista"]').click();
+    await card('1').getByRole('button',{name:'No responde: ver detalle del pedido'}).waitFor();
+    await barra.click();
+    await page.locator('#modal [data-a="wa"]').click();
+    await page.locator('#modal [data-p]').first().click();
+    assert.equal(await barra.textContent(),'No responde');
+    assert.equal(await page.evaluate(()=>window.__prueba.inserts.filter(x=>x.accion==='whatsapp').length),0);
+    await page.getByRole('button',{name:'Ya lo envié',exact:true}).click();
+    await card('1').getByRole('button',{name:'Contactado: ver detalle del pedido'}).waitFor();
+    assert.equal(await barra.evaluate(b=>b.classList.contains('contactado')),true);
+    await page.evaluate(()=>{window.__prueba.pagoOk=true;});
+    await barra.click();
+    await page.locator('#modal [data-a="pago"]').click();
+    await page.locator('#f-pago input[name="op"]').fill('456789');
+    await page.locator('#p-ok').click();
+    await card('1').getByRole('button',{name:'Ya pagó: ver detalle del pedido'}).waitFor();
+    assert.equal(await barra.evaluate(b=>b.classList.contains('pagado')),true);
+    await page.locator('button[data-fl="faltan"]').click();
+    assert.equal(await card('1').count(),0);
+    await page.locator('button[data-fl="pagados"]').click();
+    assert.equal(await card('1').count(),1);
+    await page.locator('button[data-fl="todos"]').click();
+    const rechazado=card('7');
+    await rechazado.getByRole('button',{name:'No recogerá: ver detalle del pedido'}).click();
+    await page.locator('#modal [data-resultado-gestion]').selectOption('retorno');
+    page.once('dialog',d=>d.dismiss());
+    await page.locator('#modal [data-a="guardar-resultado"]').click();
+    assert.equal(await page.evaluate(()=>window.__prueba.inserts.filter(x=>x.accion==='retorno').length),0);
+    page.once('dialog',d=>d.accept());
+    await page.locator('#modal [data-a="guardar-resultado"]').click();
+    await page.locator('#modal').getByRole('button',{name:'Cerrar',exact:true}).click();
+    await rechazado.getByRole('button',{name:'Marcado para retorno: ver detalle del pedido'}).waitFor();
+    assert.equal(await page.evaluate(()=>window.__prueba.inserts.filter(x=>x.accion==='retorno').length),1);
     assert.deepEqual(errores, []);
     assert.deepEqual(externos, []);
   } finally { await browser.close(); }

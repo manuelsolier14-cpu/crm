@@ -56,6 +56,17 @@ main{max-width:1100px;margin:0 auto;padding:16px;display:flex;flex-direction:col
 .pts{font-size:11px;font-weight:800;background:var(--tx);color:#fff;border-radius:8px;padding:2px 7px}
 .acciones{display:flex;gap:6px;flex-wrap:wrap}
 .acciones .btn{flex:1 1 auto}
+.estado-cob{display:block;width:100%;min-width:148px;padding:8px 12px;border:1px solid transparent;border-radius:9px;text-align:center;font-size:13px;font-weight:800;cursor:pointer}
+.estado-cob.pendiente{background:#ffe3c2;color:#843c0b;border-color:#ffbc78}
+.estado-cob.contactado{background:#d0f3df;color:#075334;border-color:#8bdfa9}
+.estado-cob.pagado{background:#d6e9ff;color:#134b88;border-color:#8fbcfa}
+.estado-cob:focus-visible{outline:2px solid var(--tx);outline-offset:2px}
+.estado-cob.retorno,.estado-cob.rechaza{background:#fbe0e3;color:#8a2331;border-color:#f4abb5}
+.estado-cob.compromiso{background:#eae4ff;color:#4c3384;border-color:#c5b6ef}
+.estado-cob.no-responde{background:#ffe3c2;color:#843c0b;border-color:#ffbc78}
+.gestion-caso{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;align-items:center}
+.gestion-caso select{min-width:0;width:100%;color:var(--tx);background:var(--p3);border:1px solid var(--bd);border-radius:8px;padding:8px}
+.caso .estado-cob{cursor:default}
 .b-ok{background:#ECFDF3;border-color:#ABEFC6;color:#067647}
 .b-no{background:#FEF3F2;border-color:#FECDCA;color:#B42318}
 .b-pr{background:#FFFAEB;border-color:#FEDF89;color:#B54708}
@@ -240,6 +251,7 @@ const GRUPOS_TABS = [['Mi lista', ['general', 'lista', 'guias']], ['Compromisos'
 const ESTADOS = { contesto: '✅ Contestó hoy', no_contesta: '📵 No contesta hoy', promete: '📅 Compromiso' };
 let llam = {}, META_LL = 2, marca = {}, extra = {};
 let filtroLista = 'faltan';
+let contactosHoyLista = new Set(), diaContactosLista = '', ultimasGestionesLista = new Map();
 let yo = null, casos = [], avance = [], duelo = [], tab = 'lista', filtroCob = '', canal = null;
 const calendarioLima = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Lima', year: 'numeric', month: '2-digit', day: '2-digit' });
 const diaLima = (t) => {
@@ -251,7 +263,7 @@ const diaLima = (t) => {
 };
 const hoyLima = () => diaLima(Date.now());
 function fechaCompromiso(x) {
-  return x.nivel !== 'cerrado' && x.nivel !== 'rescate' && /^\d{4}-\d{2}-\d{2}$/.test(x.promesa_fecha || '') ? x.promesa_fecha : '';
+  return x.nivel !== 'cerrado' && x.nivel !== 'rescate' && x.etapa !== 'rechaza' && !['rechaza','retorno'].includes(marca[x.id]) && /^\d{4}-\d{2}-\d{2}$/.test(x.promesa_fecha || '') ? x.promesa_fecha : '';
 }
 function estadoCompromiso(x, hoy = hoyLima()) {
   const f = fechaCompromiso(x);
@@ -273,7 +285,7 @@ function estadoHoy(x) {
   if (marca[x.id]) return marca[x.id];
   if (!x.gestion_at && !x.ultima_gestion_at) return null;
   if (diaLima(x.gestion_at || x.ultima_gestion_at) !== hoyLima()) return null;
-  return { contactado: 'contesto', no_contesta: 'no_contesta', promete: 'promete' }[x.etapa] || null;
+  return { contactado: 'contesto', no_contesta: 'no_contesta', promete: 'promete', rechaza:'rechaza' }[x.etapa] || null;
 }
 
 function marcarTema() { document.querySelectorAll('#temas [data-t]').forEach((b) => b.classList.toggle('on', b.dataset.t === document.documentElement.dataset.tema)); }
@@ -368,6 +380,9 @@ async function cargarCartera() {
   await cargarExtras([...new Set(abiertos.map((x) => x.id))]);
   const desde = hoyLima() + 'T05:00:00Z';
   const { data: cerr } = await sb.from('cobranza_prioridad').select('*').eq('nivel', 'cerrado').or(`cobrado_at.gte.${desde},entregado_at.gte.${desde}`).limit(300);
+  if (yo.rol === 'cobranza' || esJefe()) {
+    try { await cargarContactosLista(yo.rol === 'cobranza' ? abiertos.filter(x => x.cobrador_id === yo.id) : abiertos); } catch (e) { /* El estado de llamada/pago se conserva aunque falle la consulta de WhatsApp. */ }
+  }
   const vistos = new Set();
   casos = [...(cerr || []), ...abiertos].filter((x) => !vistos.has(x.id) && vistos.add(x.id)); avance = a.data || []; duelo = d.data || [];
   marca = {};
@@ -394,10 +409,12 @@ function grupos(mios) {
   L.preparar = libres.filter((x) => x.nivel === 'preparar');
   L.rescate = ordinarios.filter((x) => x.nivel === 'rescate').sort((a, b) => unidades(b) - unidades(a) || b.saldo - a.saldo);
   L.automatico = libres.filter((x) => x.nivel === 'automatico');
-  const contactadoHoy = (x) => !!estadoHoy(x) || (llam[x.id]?.llamadas || 0) > 0;
+  const vistaAsesor = yo.rol === 'cobranza';
+  const contactadoHoy = vistaAsesor ? x => resultadoBarraCobranza(x)[0] === 'contactado' : x => !!estadoHoy(x) || (llam[x.id]?.llamadas || 0) > 0;
   L.general = abiertos;
   L.guias = GUIAS.filter((g) => !g.guia_enviada_at);
   L.lista = ordinarios.filter((x) => x.nivel !== 'automatico').sort((a, b) => contactadoHoy(a) - contactadoHoy(b) || porPuntaje(a, b));
+  if (vistaAsesor) L.lista.push(...mios.filter(x => x.nivel === 'cerrado' && diaLima(x.cobrado_at) === hoy && estadoBarraCobranza(x) === 'pagado'));
   L.lista.contactadoHoy = contactadoHoy;
   L.cerrado = mios.filter((x) => x.nivel === 'cerrado').sort((a, b) => String(b.cobrado_at || b.entregado_at).localeCompare(String(a.cobrado_at || a.entregado_at)));
   const urgentes = ordinarios.filter((x) => x.nivel === 'se_pierde' || x.nivel === 'cobrar_hoy');
@@ -491,28 +508,118 @@ async function buscar() {
 }
 
 function tel(x) { const d = String(x.celular || '').replace(/\D/g, ''); return d ? (d.length === 9 ? '51' + d : d) : ''; }
+// Contactos y pagos verificados del día. Una llamada sin respuesta no es un contacto.
+const UUID_COB_LISTA = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+function estadoBarraCobranza(x) {
+  const s = x.saldo == null || x.saldo === '' ? NaN : Math.round(Number(x.saldo)*100);
+  const p = Math.round(Number(EXTRA[x.id]?.pagado_cobranza ?? x.pagado_cobranza ?? 0)*100);
+  const d = Math.max(0,Math.round(Number(EXTRA[x.id]?.descuento ?? x.descuento ?? 0)*100));
+  const excluido = x.nivel === 'rescate' || /^(rechazado|cancelado|anulado|devuelto|retorno)$/.test(x.estado_envio || '');
+  if (!excluido && (x.cobrado_at || (Number.isFinite(s) && s >= 0 && p > 0 && p + d >= s))) return 'pagado';
+  const r = estadoHoy(x);
+  if (r === 'contesto' || r === 'promete' || llam[x.id]?.contesto_hoy || (diaContactosLista === hoyLima() && contactosHoyLista.has(x.id))) return 'contactado';
+  return 'pendiente';
+}
+async function cargarContactosLista(filas) {
+  const dia = hoyLima(), actor = yo.id, desde = dia + 'T05:00:00Z';
+  if (diaContactosLista !== dia) { diaContactosLista = dia; contactosHoyLista = new Set(); ultimasGestionesLista = new Map(); }
+  const nuevos = new Set(), resultados = new Map(), vinculos = new Map(), porId = new Map(filas.map(x => [x.id,x]));
+  for (let i = 0; i < filas.length; i += 80) {
+    const lote = filas.slice(i,i+80), ids = lote.map(x => x.id);
+    const r = await sb.from('cobranza_gestiones').select('caso_id,accion,created_at').in('caso_id',ids)
+      .or('accion.in.(contesto,no_contesta,promete,rechaza,retorno),and(accion.eq.whatsapp,nota.like.WhatsApp enviado:*)')
+      .gte('created_at',desde).order('created_at',{ascending:false}).limit(1000);
+    if (r.error) { for (const id of ids) if (ultimasGestionesLista.has(id)) resultados.set(id,ultimasGestionesLista.get(id)); }
+    else for (const g of r.data || []) if (ids.includes(g.caso_id) && !resultados.has(g.caso_id)) resultados.set(g.caso_id,g);
+    const pedido = lote.map(x => EXTRA[x.id]?.pedido_id || x.pedido_id).filter(id => UUID_COB_LISTA.test(id || ''));
+    const erp = lote.map(x => EXTRA[x.id]?.erp_id || x.erp_id).filter(id => UUID_COB_LISTA.test(id || ''));
+    const f = [pedido.length && ('id.in.('+pedido.join(',')+')'),erp.length && ('erp_pedido_id.in.('+erp.join(',')+')')].filter(Boolean);
+    if (!f.length) continue;
+    const q = await sb.from('pedidos').select('id,erp_pedido_id,conversacion_id').or(f.join(','));
+    if (q.error) continue;
+    for (const x of lote) {
+      const pid = EXTRA[x.id]?.pedido_id || x.pedido_id, eid = EXTRA[x.id]?.erp_id || x.erp_id;
+      const chats = [...new Set((q.data || []).filter(p => (pid && p.id === pid) || (eid && p.erp_pedido_id === eid)).map(p => p.conversacion_id).filter(id => UUID_COB_LISTA.test(id || '')))];
+      for (const chat of chats) {
+        const v = vinculos.get(chat) || new Set(); v.add(x.id); if (chats.length > 1) v.add(null);
+        vinculos.set(chat,v);
+      }
+    }
+  }
+  const chats = [...vinculos.keys()].filter(id => vinculos.get(id).size === 1 && !vinculos.get(id).has(null));
+  for (let i = 0; i < chats.length; i += 80) {
+    const lote = chats.slice(i,i+80);
+    const r = await sb.from('mensajes').select('conversacion_id,autor_id,created_at').in('conversacion_id',lote).in('autor_id',[...new Set(lote.map(chat => porId.get([...vinculos.get(chat)][0])?.cobrador_id || actor))]).eq('direccion','saliente').in('estado_envio',['sent','delivered','read']).gte('created_at',desde).limit(1000);
+    if (r.error) continue;
+    for (const m of r.data || []) if (lote.includes(m.conversacion_id)) {
+      const id = [...vinculos.get(m.conversacion_id)][0];
+      if (m.autor_id === (porId.get(id)?.cobrador_id || actor)) {
+        nuevos.add(id);
+        const ts = Date.parse(m.created_at);
+        if (Number.isFinite(ts) && ts > (Date.parse(resultados.get(id)?.created_at) || 0)) resultados.set(id,{accion:'whatsapp',created_at:m.created_at});
+      }
+    }
+  }
+  if (yo?.id === actor && hoyLima() === dia) {
+    contactosHoyLista = nuevos;
+    for (const [id,r] of ultimasGestionesLista) if (porId.has(id) && Date.parse(r.created_at) > (Date.parse(resultados.get(id)?.created_at) || 0)) resultados.set(id,r);
+    ultimasGestionesLista = resultados;
+  }
+}
+function resultadoBarraCobranza(x) {
+  const estado = estadoBarraCobranza(x), r = (diaContactosLista === hoyLima() ? ultimasGestionesLista.get(x.id)?.accion : null) || estadoHoy(x);
+  if (estado === 'pagado') return ['pagado','Ya pagó'];
+  if (r === 'retorno' || marca[x.id] === 'retorno' || EXTRA[x.id]?.retorno_at || x.retorno_at) return ['retorno','Marcado para retorno'];
+  if (marca[x.id] === 'rechaza' || x.nivel === 'rescate' || x.etapa === 'rechaza' || r === 'rechaza') return ['rechaza','No recogerá'];
+  if (fechaCompromiso(x)) return ['compromiso','Compromiso'];
+  if (r === 'no_contesta') return ['no-responde','No responde'];
+  if (r === 'whatsapp' || r === 'contesto') return ['contactado','Contactado'];
+  return estado === 'contactado' ? ['contactado','Contactado'] : ['pendiente','Por contactar'];
+}
+function barraCobranza(x, soloTexto = false) {
+  const [estado,texto] = resultadoBarraCobranza(x);
+  const clase = 'estado-cob ' + estado;
+  return soloTexto ? `<span class="${clase}">${texto}</span>` : `<button type="button" class="${clase}" data-a="detalle-lista" aria-label="${texto}: ver detalle del pedido">${texto}</button>`;
+}
+const OPCIONES_GESTION = {
+  contesto:'Contactado', no_contesta:'No responde', promete:'Agendar compromiso',
+  rechaza:'No recogerá', retorno:'Marcar para retorno', recogio:'Recogió y pagó'
+};
+function selectorGestion(x) {
+  return `<div class="gestion-caso"><select aria-label="Resultado de la gestión" data-resultado-gestion><option value="">Registrar resultado…</option>${Object.entries(OPCIONES_GESTION).map(([a,t])=>`<option value="${a}">${t}</option>`).join('')}</select><button type="button" class="btn sm" data-a="guardar-resultado">Guardar</button></div>`;
+}
+function detalleLista(id) {
+  if (yo?.rol !== 'cobranza') return;
+  const x = casoPorId(id);
+  if (!x || x.cobrador_id !== yo.id) return;
+  const pagado = estadoBarraCobranza(x) === 'pagado';
+  abrirModal(`<div class="card"><div class="entre"><b>Pedido #${esc(x.numero || '')}</b><button type="button" class="btn sm" data-cerrar>Cerrar</button></div>${tarjeta(pagado ? {...x,nivel:'cerrado',saldo:0} : x,0,false)}</div>`);
+}
 // Lista del día: a quién ya contactó cada cobrador hoy y a quién le falta
 function vistaLista(l) {
-  const ok = l.contactadoHoy, hechos = l.filter(ok), faltan = l.filter((x) => !ok(x));
-  const pct = l.length ? Math.round(hechos.length / l.length * 100) : 100;
-  const ver = filtroLista === 'faltan' ? faltan : filtroLista === 'hechos' ? hechos : l;
-  const RES = { contesto: ['✅ Contestó', '#067647'], no_contesta: ['📵 No contesta', '#B42318'], promete: ['📅 Compromiso', '#B54708'] };
+  const simple = yo.rol === 'cobranza';
+  const ok = l.contactadoHoy, hechos = l.filter(ok), pagados = simple ? l.filter(x => estadoBarraCobranza(x) === 'pagado') : [];
+  const faltan = l.filter(x => !ok(x) && (!simple || ['pendiente','no-responde'].includes(resultadoBarraCobranza(x)[0])));
+  const porCobrar = hechos.length + faltan.length;
+  const pct = porCobrar ? Math.round(hechos.length / porCobrar * 100) : 100;
+  const ver = filtroLista === 'faltan' ? faltan : filtroLista === 'hechos' ? hechos : filtroLista === 'pagados' && simple ? pagados : l;
+
   const envio = (x) => x.estado_envio === 'en_agencia' ? textoAgencia(x) : x.estado_envio === 'en_camino' ? '🚚 En camino' : esc(x.estado_envio || '');
   const th = 'padding:8px 10px;text-align:left;font-size:12px;color:var(--mu);border-bottom:1px solid var(--bd);white-space:nowrap';
   const td = 'padding:8px 10px;border-bottom:1px solid var(--bd);vertical-align:middle';
-  return `<div class="card resumen" style="flex-wrap:wrap;gap:14px"><span>👥 <b>${l.length}</b> clientes por cobrar</span><span style="color:#067647">✅ <b>${hechos.length}</b> contactados hoy</span><span style="color:#B42318">⏳ <b>${faltan.length}</b> te faltan</span><span><b>${pct}%</b> avanzado</span>
+  return `<div class="card resumen" style="flex-wrap:wrap;gap:14px"><span>👥 <b>${porCobrar}</b> clientes por cobrar</span><span style="color:#067647">✅ <b>${hechos.length}</b> contactados hoy</span><span style="color:#B42318">⏳ <b>${faltan.length}</b> te faltan</span><span><b>${pct}%</b> avanzado</span>
       <div class="bar" style="flex-basis:100%"><i style="width:${pct}%"></i></div></div>
-    <div class="fila" style="gap:6px;margin:10px 0">${[['faltan', `⏳ Me faltan (${faltan.length})`], ['hechos', `✅ Ya contacté (${hechos.length})`], ['todos', `Todos (${l.length})`]].map(([k, t]) => `<button type="button" class="btn sm ${filtroLista === k ? 'pri' : ''}" data-fl="${k}">${t}</button>`).join('')}</div>
+    <div class="fila" style="gap:6px;margin:10px 0">${[['faltan', `⏳ Me faltan (${faltan.length})`], ['hechos', `✅ Ya contacté (${hechos.length})`], ...(simple ? [['pagados', `Ya pagó (${pagados.length})`]] : []), ['todos', `Todos (${l.length})`]].map(([k, t]) => `<button type="button" class="btn sm ${filtroLista === k ? 'pri' : ''}" data-fl="${k}">${t}</button>`).join('')}</div>
     <div class="card" style="padding:0;overflow:auto"><table style="width:100%;border-collapse:collapse;font-size:13.5px"><thead><tr>
-      <th style="${th}">#</th><th style="${th}">Cliente</th><th style="${th}">Pedido</th><th style="${th}">Saldo</th><th style="${th}">Envío</th><th style="${th}">Llamadas hoy</th><th style="${th}">Resultado de hoy</th><th style="${th}">Acciones</th></tr></thead><tbody>
-      ${ver.map((x, i) => { const st = estadoHoy(x), r = RES[st], ll = llam[x.id]?.llamadas || 0, t = tel(x);
-        return `<tr data-id="${x.id}" style="${ok(x) ? 'opacity:.75' : ''}"><td style="${td};color:var(--mu)">${i + 1}</td>
+      <th style="${th}">#</th><th style="${th}">Cliente</th><th style="${th}">Pedido</th><th style="${th}">Saldo</th><th style="${th}">Envío</th><th style="${th}">Llamadas hoy</th>${simple ? '' : `<th style="${th}">Resultado de hoy</th>`}<th style="${th}">${simple ? 'Estado' : 'Acciones'}</th></tr></thead><tbody>
+      ${ver.map((x, i) => { const ll = llam[x.id]?.llamadas || 0, t = tel(x);
+        return `<tr data-id="${x.id}" style="${!simple && ok(x) ? 'opacity:.75' : ''}"><td style="${td};color:var(--mu)">${i + 1}</td>
           <td style="${td}"><b>${esc(x.cliente || 'Cliente')}</b><div class="muted" style="font-size:12px">${esc(t || 'sin celular')}${x.cobrador_nombre ? ` · ${esc(x.cobrador_nombre)}` : ''}</div></td>
           <td style="${td}">#${esc(x.numero || '')}<div class="muted" style="font-size:12px">${esc(String(x.producto || '').slice(0, 40))}</div></td>
-          <td style="${td};font-weight:800">${soles(x.saldo)}</td><td style="${td};white-space:nowrap">${envio(x)}</td>
+          <td style="${td};font-weight:800">${soles(simple ? (estadoBarraCobranza(x) === 'pagado' ? 0 : Math.max(0,saldoReal(x) - Number(EXTRA[x.id]?.descuento || 0))) : x.saldo)}</td><td style="${td};white-space:nowrap">${envio(x)}</td>
           <td style="${td};text-align:center;font-weight:700;color:${ll >= META_LL ? '#067647' : ll ? '#B54708' : '#B42318'}">${ll} / ${META_LL}</td>
-          <td style="${td};white-space:nowrap">${r ? `<b style="color:${r[1]}">${r[0]}</b><div class="muted" style="font-size:12px">${horaLima(x.gestion_at || x.ultima_gestion_at)}${x.promesa_fecha && st === 'promete' ? ' · recoge ' + esc(x.promesa_fecha) : ''}</div>` : ll ? '<span style="color:#B54708">Llamado, sin resultado</span>' : '<span style="color:#B42318;font-weight:700">⏳ Falta</span>'}</td>
-          <td style="${td};white-space:nowrap">${t ? '<button type="button" class="btn sm b-ll" data-a="llamar">📞</button> <button type="button" class="btn sm b-wa" data-a="wa">💬</button> ' : ''}<button type="button" class="btn sm b-ok" data-a="contesto" title="Contestó">✅</button> <button type="button" class="btn sm b-no" data-a="no_contesta" title="No contesta">📵</button> <button type="button" class="btn sm b-pr" data-a="promete" title="Promete">📅</button> <button type="button" class="btn sm b-ok" data-a="recogio" title="Recogió">💰</button> <button type="button" class="btn sm b-pago" data-a="pago" title="Registrar pago en Unbox System">💳</button></td></tr>`; }).join('') || `<tr><td colspan="8" style="${td};text-align:center;padding:24px" class="muted">${filtroLista === 'faltan' ? '🎉 ¡Ya contactaste a todos tus clientes de hoy!' : 'No hay clientes aquí.'}</td></tr>`}
+          ${simple ? '' : `<td style="${td};white-space:nowrap">${barraCobranza(x,true)}</td>`}
+          <td style="${td};white-space:nowrap">${simple ? barraCobranza(x) : `${t ? '<button type="button" class="btn sm b-ll" data-a="llamar">📞</button> <button type="button" class="btn sm b-wa" data-a="wa">💬</button> ' : ''}<button type="button" class="btn sm b-ok" data-a="contesto" title="Contestó">✅</button> <button type="button" class="btn sm b-no" data-a="no_contesta" title="No contesta">📵</button> <button type="button" class="btn sm b-pr" data-a="promete" title="Promete">📅</button> <button type="button" class="btn sm b-ok" data-a="recogio" title="Recogió">💰</button> <button type="button" class="btn sm b-pago" data-a="pago" title="Registrar pago en Unbox System">💳</button>`}</td></tr>`; }).join('') || `<tr><td colspan="${simple ? 7 : 8}" style="${td};text-align:center;padding:24px" class="muted">${filtroLista === 'faltan' ? '🎉 ¡Ya contactaste a todos tus clientes de hoy!' : 'No hay clientes aquí.'}</td></tr>`}
     </tbody></table></div>`;
 }
 
@@ -521,7 +628,7 @@ let EXTRA = {}, AVISOS_HOY = [];
 async function cargarExtras(ids) {
   EXTRA = {};
   for (let i = 0; i < ids.length; i += 150) {
-    const { data } = await sb.from('cobranza_casos').select('id, retorno_at, pagado_cobranza, descuento, llego_agencia_at').in('id', ids.slice(i, i + 150));
+    const { data } = await sb.from('cobranza_casos').select('id, pedido_id, erp_id, retorno_at, pagado_cobranza, descuento, llego_agencia_at').in('id', ids.slice(i, i + 150));
     for (const r of data || []) EXTRA[r.id] = r;
   }
   const { data: av } = await sb.from('cobranza_avisos').select('caso_id, hito, via, created_at').gte('created_at', hoyLima() + 'T05:00:00Z').not('via', 'in', '(saltado,enviando)');
@@ -770,6 +877,9 @@ document.head.insertAdjacentHTML('beforeend', `<style>
 .btn.b-pago{background:#EEF4FF;color:#3538CD;border-color:#C7D7FE}
 </style>`);
 setInterval(async () => { try { await cargar(); } catch (e) {} }, 60 * 1000);
+window.addEventListener('focus', () => {
+  if (yo?.rol === 'cobranza' && tab === 'lista') void cargar().catch(() => {});
+});
 
 const DIAS_C = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
 // Fecha en que el cliente prometió recoger: "HOY (mié 9/12)", "mañana jue 10/12", "el vie 11/12", "lun 7/12 · VENCIDO hace 2 días"
@@ -791,22 +901,19 @@ function tarjeta(x, n, busq) {
       <div style="font-weight:800;font-size:15px">${esc(x.cliente || 'Pedido ' + x.numero)}</div>
       <div class="muted" style="font-size:12.5px">${'#' + esc(x.numero)} · ${esc(x.courier || '')}${x.agencia_nombre ? ' · ' + esc(x.agencia_nombre) : ''} · ${esc([x.provincia, x.departamento].filter(Boolean).join(', '))}</div></div></div>
       <div style="text-align:right"><div class="saldo">${soles(x.saldo)}</div>${!cerrado && !agendado ? `<span class="pts" title="Puntaje de prioridad">${x.puntaje}</span>` : ''}</div></div>
-    <div class="fila">${cerrado ? `<span class="tag cerrado">${logro}</span>` : agendado ? '' : `<span class="tag ${x.nivel}">${NIVELES[x.nivel]?.t || x.nivel}</span>`}${st && !(st === 'promete' && x.promesa_fecha) ? `<span class="tag ${st}">${ESTADOS[st]}</span>` : ''}${cerrado ? '' : insigniaPromesa(x)}<span class="motivo">${cerrado || agendado ? '' : esc(x.motivo)}</span>${dias && !cerrado ? `<span class="muted">· ${dias}</span>` : ''}${cerrado || agendado ? '' : insigniaLlamadas(x)}${x.nivel === 'rescate' ? (uds > 2 ? `<span class="ret si">🔁 Mandar a retorno (${uds} uds)</span>` : `<span class="ret no">⛔ No retornar (${uds} ud${uds > 1 ? 's' : ''})</span>`) : ''}</div>
+    <div class="fila">${cerrado ? `<span class="tag cerrado">${logro}</span>` : agendado ? '' : `<span class="tag ${x.nivel}">${NIVELES[x.nivel]?.t || x.nivel}</span>`}${cerrado ? '' : insigniaPromesa(x)}<span class="motivo">${cerrado || agendado ? '' : esc(x.motivo)}</span>${dias && !cerrado ? `<span class="muted">· ${dias}</span>` : ''}${cerrado || agendado ? '' : insigniaLlamadas(x)}${x.nivel === 'rescate' ? (uds > 2 ? `<span class="ret si">🔁 Mandar a retorno (${uds} uds)</span>` : `<span class="ret no">⛔ No retornar (${uds} ud${uds > 1 ? 's' : ''})</span>`) : ''}</div>
     <div class="muted" style="font-size:12.5px">${esc(x.producto || '')}${x.adelanto > 0 ? ` · adelantó ${soles(x.adelanto)}` : ' · sin adelanto'}${x.intentos ? ` · ${x.intentos} intento(s)` : ''}${(esFiltroTodos() || busq) && x.cobrador ? ` · <b>${esc(x.cobrador)}</b>` : ''}</div>
+    ${barraCobranza(x,true)}
     ${cajaClave(x)}
     ${x.ultima_nota ? `<div style="font-size:12.5px;background:#FFFFFFB3;border-radius:8px;padding:6px 9px">📝 ${esc(x.ultima_nota)}</div>` : ''}
     ${x.nota_zentro && x.nota_zentro !== x.ultima_nota ? `<div class="muted" style="font-size:12px">Zentro: ${esc(x.nota_zentro)}</div>` : ''}
     ${cerrado ? '' : agendado ? `<div class="acciones"><span class="muted">Contactar a partir de la fecha acordada.</span><button type="button" class="btn b-pr" data-a="promete">📅 Cambiar compromiso</button>${t ? '<button type="button" class="btn b-chat" data-a="chat">🗨️ Ver conversación</button>' : ''}</div>` : `<div class="acciones">
       ${t ? `<button type="button" class="btn b-ll" data-a="llamar">📞 Llamar</button><button type="button" class="btn b-wa" data-a="wa">💬 WhatsApp</button><button type="button" class="btn b-chat" data-a="chat">🗨️ Ver conversación</button>` : '<span class="muted" style="font-size:12px">Sin celular todavía (llega en la próxima sincronización)</span>'}
-    </div><div class="acciones">
-      <button type="button" class="btn b-ok" data-a="contesto">✅ Contestó</button>
-      <button type="button" class="btn b-no" data-a="no_contesta">📵 No contesta</button>
-      <button type="button" class="btn b-pr" data-a="promete">📅 Compromiso</button>
-      <button type="button" class="btn b-ok" data-a="recogio">💰 Recogió</button>
-      <button type="button" class="btn" data-a="rechaza">✖ Rechaza</button>
-      <button type="button" class="btn b-pago" data-a="pago">💳 Registrar pago</button>
-      <button type="button" class="btn" data-a="retorno">🔁 Retorno</button>
-      <button type="button" class="btn" data-a="nota">📝</button>
+    </div>
+      ${selectorGestion(x)}
+      <div class="acciones">
+        <button type="button" class="btn b-pago" data-a="pago">💳 Registrar pago</button>
+        <button type="button" class="btn" data-a="nota">📝 Agregar nota</button>
     </div>`}</div>`;
 }
 const esFiltroTodos = () => esJefe() && !filtroCob;
@@ -848,14 +955,22 @@ function insigniaLlamadas(x) {
 document.addEventListener('click', async (e) => {
   const b = e.target.closest('[data-a]'); if (!b) return;
   const card = b.closest('[data-id]'); if (!card) return;
-  const id = card.dataset.id, a = b.dataset.a;
+  const id = card.dataset.id;
+  let a = b.dataset.a;
+  if (a === 'guardar-resultado') {
+    const selector = card.querySelector('[data-resultado-gestion]');
+    if (!selector || !Object.hasOwn(OPCIONES_GESTION,selector.value)) return toast('Elige un resultado antes de guardar.');
+    a = selector.value;
+    if (a === 'recogio' && !confirm('¿Confirmas que el cliente recogió el pedido y pagó el saldo?')) return;
+  }
+  if (a === 'detalle-lista') return detalleLista(id);
   if (['llamar', 'wa'].includes(a) && estadoCompromiso(casoPorId(id) || {}) === 'futuro') return toast('Contactar a partir de la fecha acordada');
   if (a === 'llamar') return verLlamada(id);
   if (a === 'wa') return verMensajes(id);
   if (a === 'chat') { irAlChat(id, b); return; }
   if (a === 'promete' || a === 'nota' || a === 'rechaza') return preguntar(id, a);
   if (a === 'pago') return registrarPago(id);
-  if (a === 'retorno') { if (confirm('¿Mandar este pedido a RETORNO (devolución)?')) registrar(id, 'retorno', '🔁 Mandado a retorno'); return; }
+  if (a === 'retorno') { if (confirm('¿Marcar este pedido para retorno (devolución)?')) registrar(id, 'retorno', '🔁 Mandado a retorno'); return; }
   registrar(id, a, null);
 });
 
@@ -883,7 +998,7 @@ function verLlamada(id) {
       <button type="button" class="btn b-ok" data-r="contesto">✅ Contestó</button>
       <button type="button" class="btn b-no" data-r="no_contesta">📵 No contesta</button>
       <button type="button" class="btn b-pr" data-r="promete">📅 Compromiso</button>
-      <button type="button" class="btn b-ok" data-r="recogio">💰 Recogió</button>
+      <button type="button" class="btn b-ok" data-r="recogio">💰 Recogió y pagó</button>
       <button type="button" class="btn" data-r="rechaza">✖ Rechaza</button>
       <button type="button" class="btn" data-r="nota">📝 Solo nota</button>
     </div>
@@ -904,6 +1019,7 @@ function verLlamada(id) {
   $('#m-guardar').onclick = () => {
     const nota = $('#m-nota').value.trim() || null, fecha = $('#m-fecha').value || null;
     if (!r) { toast('Toca primero cómo te fue (Contestó, No contesta, Compromiso…)'); return; }
+    if (r === 'recogio' && !confirm('¿Confirmas que el cliente recogió el pedido y pagó el saldo?')) return;
     if ((r === 'nota' || r === 'rechaza') && !nota) { toast('Escribe la nota primero'); $('#m-nota').focus(); return; }
     if (r === 'promete' && (!fecha || fecha < hoyLima())) { toast('Elige la fecha acordada, desde hoy'); return; }
     const detalle = r === 'promete' ? notaCompromiso($('#m-tipo').value, nota) : nota;
@@ -937,8 +1053,10 @@ function verMensajes(id) {
     ${L.map((p, i) => `<button type="button" class="btn plantilla" data-p="${i}"><b>${p.t}</b><span style="white-space:pre-line">${esc(p.m)}</span></button>`).join('')}
     <button type="button" class="btn" data-cerrar>Cerrar</button></div>`);
   $('#modal').querySelectorAll('[data-p]').forEach((b) => b.onclick = () => {
-    const p = L[+b.dataset.p]; window.open(`https://wa.me/${tel(x)}?text=${encodeURIComponent(p.m)}`, '_blank');
-    cerrarModal(); registrar(id, 'whatsapp', 'WhatsApp: ' + p.t.replace(/^\S+\s/, ''));
+    const p = L[+b.dataset.p];
+    window.open(`https://wa.me/${tel(x)}?text=${encodeURIComponent(p.m)}`, '_blank', 'noopener,noreferrer');
+    abrirModal('<div class="card col"><b>Confirma el envío en WhatsApp</b><div class="muted">Abrir el texto no lo envía. Cuando lo hayas enviado, confírmalo aquí para actualizar el pedido.</div><div class="fila"><button type="button" class="btn" data-cerrar>Todavía no</button><button type="button" class="btn pri" id="wa-enviado">Ya lo envié</button></div></div>');
+    $('#wa-enviado').onclick = () => { cerrarModal(); registrar(id,'whatsapp','WhatsApp enviado: '+p.t.replace(/^\S+\s/,'')); };
   });
 }
 
@@ -967,7 +1085,7 @@ function preguntar(id, a) {
   const x = casoPorId(id);
   if (!x) return;
   const hoy = hoyLima(), fecha = fechaCompromiso(x), promesa = a === 'promete';
-  const t = { promete: '📅 Registrar compromiso', nota: '📝 Agregar nota', rechaza: '✖ ¿Por qué rechaza?' }[a];
+  const t = { promete: '📅 Registrar compromiso', nota: '📝 Agregar nota', rechaza: 'No recogerá: registra el motivo' }[a];
   abrirModal(`<form class="card" id="f-modal"><div style="font-weight:800;font-size:16px">${t}</div>
     ${promesa ? `<label>Tipo de compromiso <select name="tipo">${opcionesCompromiso}</select></label><label>Fecha acordada <input type="date" name="fecha" min="${hoy}" value="${fecha >= hoy ? fecha : ''}" required></label>` : ''}
     <textarea name="nota" rows="3" placeholder="${a === 'rechaza' ? 'Motivo (no tiene dinero, ya no lo quiere, viajó…)' : 'Nota (opcional)'}" ${!promesa ? 'required' : ''}></textarea>
@@ -986,7 +1104,15 @@ async function registrar(caso_id, accion, nota, promesa_fecha) {
   const { error } = await sb.from('cobranza_gestiones').insert({ caso_id, accion, nota, promesa_fecha, usuario_id: yo.id });
   if (error) { toast('No se pudo guardar: ' + error.message); return; }
   if (promesa_fecha) { const x = casoPorId(caso_id); if (x) { x.promesa_fecha = promesa_fecha; x.ultima_nota = nota; } }
-  if (ESTADOS[accion]) { marca[caso_id] = accion; pintar(); if ($('#q').value.trim()) buscar(); }
+  if (accion === 'whatsapp' && String(nota || '').startsWith('WhatsApp enviado:')) {
+    if (diaContactosLista !== hoyLima()) { diaContactosLista = hoyLima(); contactosHoyLista = new Set(); }
+    contactosHoyLista.add(caso_id);
+    ultimasGestionesLista.set(caso_id,{accion,created_at:new Date().toISOString()}); pintar();
+  }
+  if (ESTADOS[accion] || ['rechaza','retorno'].includes(accion)) {
+    if (diaContactosLista !== hoyLima()) { diaContactosLista = hoyLima(); contactosHoyLista = new Set(); ultimasGestionesLista = new Map(); }
+    ultimasGestionesLista.set(caso_id,{accion,created_at:new Date().toISOString()});
+    marca[caso_id] = accion; pintar(); if ($('#q').value.trim()) buscar(); }
   toast({ contesto: 'Pasó a ✅ Contestó', no_contesta: 'Pasó a 📵 No contesta', promete: 'Pasó a 📅 Compromiso', recogio: '💰 ¡Cobrado! Suma a tu meta', retorno: '🔁 Marcado para retorno', pago: '💳 Pago registrado', rechaza: 'Pasa a ✖ Rechazados', nota: 'Nota guardada', whatsapp: 'WhatsApp registrado' }[accion]);
   const m = { ...marca }; if (cargaEnCurso) await cargaEnCurso; await cargar(); Object.assign(marca, m); pintar();
 }

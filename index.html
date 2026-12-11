@@ -1119,6 +1119,7 @@ async function abrir(id) {
   $('#chat').innerHTML = `<div id="chat-head"></div><div id="banner"></div><div id="msgs" tabindex="0" aria-label="Historial de mensajes"><div class="muted">Cargando…</div></div>
     <div id="sug" class="hidden"></div>
     <div id="composer" style="position:relative">
+      <div id="mensaje-chat-cerrado">CHAT CERRADO · ENVÍA PLANTILLA</div>
       <textarea id="txt" placeholder="Escribe un mensaje… (Enter envía · Shift+Enter salto · / para respuestas rápidas)" aria-label="Mensaje"></textarea>
       <div class="entre"><div class="herr">
         <button class="btn ico" id="b-rapidas" title="Respuestas rápidas">${ic('rapidas')}</button>
@@ -3479,21 +3480,19 @@ function fmtWA(t) {
 }
 
 /* ---------- modo Responder / Nota interna (más claro que el check) ---------- */
-// Plantillas nuevas de ventas a la mano, al costado de «Nota interna»
-const TPL_RAPIDAS = [['unbox_ultimo_mensaje', '🔔 Último mensaje'], ['unbox_habilitar_conversacion', '💬 Habilitar conversación'], ['unbox_recuperacion', '🎁 Recuperación'], ['unbox_adelanto_pendiente', '💚 Adelanto pendiente'], ['unbox_mensaje_carrito', '🛒 Carrito']];
-document.head.insertAdjacentHTML('beforeend', '<style>#modo-comp{flex-wrap:wrap}#modo-comp .tpl-rap{background:var(--p3,#f2f4f7);border:1px dashed var(--marca,#0FA968);color:var(--marca,#0FA968);font-weight:700}#modo-comp .tpl-rap:hover{background:var(--marca,#0FA968);color:#fff}#modo-comp .tpl-rap-sep{width:1px;align-self:stretch;background:var(--bd,#ddd);margin:0 4px}</style>');
+// Plantillas aprobadas que el equipo usa para iniciar conversaciones.
+const TPL_PREFERIDAS = ['unbox_ultimo_mensaje','unbox_habilitar_conversacion','unbox_recuperacion','unbox_adelanto_pendiente','unbox_mensaje_carrito'];
 const _abrirChat2 = abrir;
 abrir = async function (...a) {
   const r = await _abrirChat2.apply(this, a);
   const comp = $('#composer'), chk = $('#interna'); if (!comp || !chk || $('#modo-comp')) return r;
   chk.closest('label').style.display = 'none';
-  $('#txt').insertAdjacentHTML('beforebegin', '<div id="modo-comp"><button data-m="resp" class="on">💬 Responder al cliente</button><button data-m="nota">📝 Nota interna</button></div>');
+  $('#txt').insertAdjacentHTML('beforebegin', '<div id="modo-comp"><button data-m="resp" class="on">💬 Responder al cliente</button><button data-m="nota">📝 Nota interna</button><div id="tpl-chat-fila" role="group" aria-label="Plantillas aprobadas" tabindex="0"><button type="button" id="tpl-chat-todas">Todas las plantillas</button></div></div>');
   const ph = $('#txt').placeholder;
-  // Plantillas rápidas de ventas (asesoras y supervisora): un clic abre la plantilla ya elegida, lista para enviar
-  if (yo && ['asesora', 'supervisora', 'admin', 'rescatista'].includes(yo.rol)) {
-    $('#modo-comp').insertAdjacentHTML('beforeend', '<span class="tpl-rap-sep"></span>' + TPL_RAPIDAS.map(([n, t]) => `<button data-tpl="${n}" class="tpl-rap" title="Plantilla de Meta: sirve aunque la ventana de 24 h esté cerrada">${t}</button>`).join(''));
-  }
-  $('#modo-comp').onclick = (e) => { const tb = e.target.closest('button[data-tpl]'); if (tb) { enviarPlantillaChat(tb.dataset.tpl); return; } const b = e.target.closest('button[data-m]'); if (!b) return; const nota = b.dataset.m === 'nota'; chk.checked = nota; comp.classList.toggle('nota', nota);
+  $('#modo-comp').onclick = (e) => {
+    const plantilla = e.target.closest('#tpl-chat-fila button');
+    if (plantilla) { enviarPlantillaChat(plantilla.dataset.tpl || null); return; }
+ const b = e.target.closest('button[data-m]'); if (!b) return; const nota = b.dataset.m === 'nota'; chk.checked = nota; comp.classList.toggle('nota', nota);
     $$('#modo-comp button').forEach((x) => x.classList.toggle('on', x === b)); $('#txt').placeholder = nota ? 'Nota para tu equipo: el cliente NO la ve…' : ph; $('#enviar').innerHTML = nota ? '📝 Guardar nota' : `${ic('enviar')}Enviar`; $('#txt').focus(); };
   return r;
 };
@@ -4286,10 +4285,19 @@ iniciar();</script>
 #chat-head{padding:6px 14px;gap:6px}
 #chat.ventana-wa-cerrada #chat-head,#chat.ventana-wa-cerrada #composer,#chat .aviso-wa-cerrada{background:color-mix(in srgb, #e46b72 15%, var(--p1));border-color:color-mix(in srgb, #e46b72 56%, var(--bd))}
 #chat .aviso-wa-cerrada{color:var(--tx);padding:8px 12px;border-top:1px solid}
-#chat.ventana-wa-cerrada :is(#chips-rr,#rec-bar,#txt,#enviar,#sug-cob,#sug,#pop,#pop-emo,[data-listo],#modo-comp button[data-m],#modo-comp .tpl-rap-sep),
+#chat.ventana-wa-cerrada :is(#chips-rr,#rec-bar,#txt,#enviar,#sug-cob,#sug,#pop,#pop-emo,[data-listo],#modo-comp button[data-m],#composer > .entre),
 #chat.ventana-wa-cerrada #composer .herr > :not(#b-tpl),
 #ficha.ventana-wa-cerrada :is(#ficha-tabs button[data-t="r"],#ficha-r){display:none!important}
-#chat.ventana-wa-cerrada #composer .entre{min-height:0}
+#mensaje-chat-cerrado{display:none}
+#chat.ventana-wa-cerrada #mensaje-chat-cerrado{display:block;text-align:center;color:#b4232f;font-size:clamp(16px,2vw,21px);font-weight:900;letter-spacing:.015em;padding:4px 0;order:2}
+[data-tema=oscuro] #chat.ventana-wa-cerrada #mensaje-chat-cerrado,[data-tema=suave] #chat.ventana-wa-cerrada #mensaje-chat-cerrado{color:#ffabb5}
+#modo-comp{min-width:0;align-items:center;flex-wrap:nowrap}
+#tpl-chat-fila{display:flex;flex:1 1 auto;min-width:0;max-width:100%;gap:7px;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin;padding:2px 1px 7px}
+#tpl-chat-fila button{flex:none;white-space:nowrap;border:1px solid var(--marca);border-radius:999px;color:var(--tx);background:var(--p3);padding:5px 11px}
+#tpl-chat-fila button:hover{background:var(--marca);color:#fff}
+#chat.ventana-wa-cerrada #modo-comp{width:100%}
+#composer.nota #tpl-chat-fila{display:none}
+#chat.ventana-wa-cerrada #composer.nota #tpl-chat-fila{display:flex}
 #chat.ventana-wa-cerrada #estado-ventana{font-weight:700}
 .banner{padding:3px 10px;font-size:12px}
 #sug{margin:0 12px 6px;padding:8px 12px;gap:6px;max-height:34vh;overflow:auto;flex-shrink:0;min-height:fit-content}
@@ -4455,24 +4463,29 @@ function gestionarOcultas(volver) {
     cerrarModal(); toast('Listo ✅'); PLANTILLAS = null; pintarChipsTpl(true); volver && volver();
   };
 }
-let _chipsTpl = null;
+function accesosPlantillasChat(lista, rol, ocultas) {
+  const disponibles = (lista || []).filter(t => t.nombre && t.estado === 'APPROVED'
+    && (rol === 'cobranza' ? TPL_COBRANZA.test(t.nombre) : !ocultas.includes(t.nombre)));
+  const orden = rol === 'cobranza' ? disponibles : [
+    ...TPL_PREFERIDAS.map(n => disponibles.find(t => t.nombre === n)).filter(Boolean), ...disponibles
+  ];
+  const unicas = new Map();
+  for (const t of orden) if (!unicas.has(t.nombre)) unicas.set(t.nombre,t);
+  return [...unicas.values()].slice(0,12);
+}
 async function pintarChipsTpl(forzar) {
-  const mc = $('#modo-comp'); if (!mc) return;
-  try { if (!_chipsTpl || forzar) { await cargarPlantillas(true); _chipsTpl = PLANTILLAS.filter((t) => t.estado === 'APPROVED' && t.uso > 0).slice(0, 6); } } catch { return; }
-  mc.querySelector('.tpl-rap')?.remove();
-  if (!_chipsTpl.length) return;
-  mc.insertAdjacentHTML('beforeend', `<div class="tpl-rap">${_chipsTpl.map((t) => `<button type="button" data-tpl="${esc(t.nombre)}" title="${esc(String(t.texto).slice(0, 200))}">📋 ${esc(nombreTpl(t.nombre))}</button>`).join('')}</div>`);
-  $$('.tpl-rap [data-tpl]', mc).forEach((b) => b.onclick = (e) => { e.stopPropagation(); enviarPlantillaChat(b.dataset.tpl); });
+  const fila = $('#tpl-chat-fila'), chat = sel?.id, rol = rolVista();
+  if (!fila || !chat) return;
+  try { await cargarPlantillas(!!forzar); } catch { return; }
+  if ($('#tpl-chat-fila') !== fila || sel?.id !== chat || rolVista() !== rol) return;
+  const izquierda = fila.scrollLeft;
+  fila.innerHTML = accesosPlantillasChat(PLANTILLAS_TODAS,rol,TPL_OCULTAS).map(t =>
+    `<button type="button" data-tpl="${esc(t.nombre)}" title="${esc(String(t.texto || '').slice(0,200))}">📋 ${esc(nombreTpl(t.nombre))}</button>`).join('')
+    + '<button type="button" id="tpl-chat-todas">Todas las plantillas</button>';
+  fila.scrollLeft = izquierda;
 }
 const _abrirTplRap = abrir;
 abrir = async function (...a) { const r = await _abrirTplRap.apply(this, a); pintarChipsTpl(); return r; };
-document.head.insertAdjacentHTML('beforeend', `<style>
-#modo-comp{flex-wrap:nowrap;align-items:center}
-#modo-comp .tpl-rap{display:flex;gap:6px;margin-left:10px;overflow-x:auto;flex:1;min-width:0;scrollbar-width:thin}
-#modo-comp .tpl-rap button{white-space:nowrap;border:1px solid var(--marca);background:transparent;color:var(--marca);border-radius:999px;padding:4px 10px;font-size:12px;font-weight:600}
-#modo-comp .tpl-rap button:hover{background:var(--marca);color:#fff}
-#composer.nota #modo-comp .tpl-rap{display:none}
-</style>`);
 </script>
 <script>
 /* ---------- anchos a gusto: arrastra el borde de la lista de chats y del panel del cliente ---------- */
