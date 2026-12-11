@@ -8,7 +8,7 @@ function entorno(rol='admin'){
  const ctx={yo:{id:'j',rol},equipo:[{id:'A',nombre:'Ana',rol:'asesora',activo:true},{id:'B',nombre:'Belén',rol:'asesora',activo:true}],convs:[
   {id:'1',asignada_a:'A',no_leidos:3},{id:'2',asignada_a:'B',no_leidos:1},{id:'3',asignada_a:null,no_leidos:2},
  ],sel:{id:'2'},historialChat:null,intentoAbrirChat:0,_pvAt:0,carpeta:'todo',tabModo:'todos',POSTVENTA:new Set(),COBRO_IDS:new Set(),CARPETAS:[],
-  $:campo,$$:()=>[],esJefa:()=>rol==='admin',visiblesBase(){return ctx.convs;},visibles(){return ctx.convs;},cargarPostventa:async()=>{},cargarConvs:async()=>{lecturas++;},contarNoLeidos(){},ocultaPostventa:()=>false,pintarCarpetas(){},pintarLista(){},
+  $:campo,$$:()=>[],esJefa:()=>rol==='admin',visiblesBase(){return ctx.convs;},visibles(){return ctx.convs;},cargarPostventa:async()=>{},cargarConvs:async()=>{lecturas++;},contarNoLeidos(){},ocultaPostventa:()=>false,pintarCarpetas(){},pintarLista(){},aplicarPermisoComposer(){campo('#composer').inert=!!vm.runInContext('VER_COMO',ctx);},
   prioridadAsesora:null,chatsPendientes:[],pendientesListos:false,window:{},quienVista:()=>vm.runInContext("VER_COMO",ctx)||ctx.yo,cerrarModal(){},cerrarPop(){},actualizarVentanaChat(){},filtrarEtiquetas(){},
   setInterval(fn){boot=fn;return 1;},clearInterval(){},Option:function(text,value){this.text=text;this.value=value;},
   sb:{from(){assert.fail('Cambiar de bandeja no escribe');},rpc(){assert.fail('No marca como leído');}},
@@ -55,6 +55,7 @@ test('la supervisora recorre el chat y la ficha, y abre datos sin poder guardarl
     '<details><summary>Historial de pagos</summary><p>Adelanto ficticio</p></details>'+Array.from({length:55},(_,i)=>'<div style="min-height:42px">Dato '+i+'</div>').join('')+'</div></div></div>');
   const ini=html.indexOf('function accionPermitidaFicha('),fin=html.indexOf('{\n  const _vb =',ini);
   await page.addScriptTag({content:`const $=(s)=>document.querySelector(s), $$=(s)=>[...document.querySelectorAll(s)];let VER_COMO={id:'A'};${html.slice(ini,fin)}
+    function aplicarPermisoComposer(){document.querySelector('#composer').inert=!!VER_COMO;}
     window.escrituras=0;window.leido=0;
     document.querySelector('#ec-tabs button').onclick=()=>{window.leido++;};
     for(const b of document.querySelectorAll('#c-guardar,[data-pago-caso],[data-env-guia],#composer button'))b.onclick=()=>{window.escrituras++;};
