@@ -4049,7 +4049,7 @@ pintarFicha = async function (...a) {
 /* ---------- plantillas de WhatsApp ---------- */
 let PLANTILLAS = null, PLANTILLAS_TODAS = [], TPL_USO = [], TPL_OCULTAS = [];
 // Cobranza solo ve las plantillas de su trabajo: agencia, descuento, destino, clave, guía y la de "responde OK" para reabrir el chat
-const TPL_COBRANZA = /unbox_agencia|envio_destino|envio_transito|clave_recojo|gu[ií]a|despach|abrir_conversacion|habilitar_conversacion|medios_de_pago|intentando/i;
+const TPL_COBRANZA = /unbox_agencia|envio_destino|envio_transito|clave_recojo|gu[ií]a|despach|abrir_conversacion|habilitar_conversacion|medios_de_pago|intentando|cobranza|recojo|unbox_pedido_/i;
 // Nombre legible: sin el código de Meta ni el prefijo del bot
 const nombreTpl = (n) => { const x = String(n).replace(/_mv[a-z0-9]{6,}$/, '').replace(/^unbox_/, '').replace(/_/g, ' ').trim(); return x.charAt(0).toUpperCase() + x.slice(1); };
 async function datosTpl() {
