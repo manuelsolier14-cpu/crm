@@ -986,10 +986,13 @@ async function cargarPostventa() {
   _pvAt = Date.now();
   try { const { data, error } = await sb.rpc('chats_postventa'); if (!error) POSTVENTA = new Set((data || []).map((x) => typeof x === 'string' ? x : x.chats_postventa)); } catch (e) { /* si falla, se ve la lista completa */ }
 }
+// Un cliente con venta cerrada sigue en la lista de su asesora mientras haya movimiento reciente
+// (escribió, tiene mensajes sin leer o la asesora le escribió en los últimos 3 días). Si vuelve a escribir, reaparece solo.
+const postventaReciente = (c) => c.no_leidos > 0 || (Date.now() - new Date(c.ultima_actividad || c.ultimo_entrante || 0).getTime()) < 3 * 864e5;
 function visibles() {
   const b = visiblesBase();
   if (!ocultaPostventa() || carpeta === 'postventa' || !POSTVENTA.size) return b;
-  return b.filter((c) => !POSTVENTA.has(c.id) || (sel && sel.id === c.id));
+  return b.filter((c) => !POSTVENTA.has(c.id) || (sel && sel.id === c.id) || postventaReciente(c));
 }
 // Cobranza: los chats de los clientes que cada cobrador tiene por cobrar (aunque el chat sea de una asesora o sea antiguo)
 let COBRO_IDS = new Set(), COBRO_MIOS = new Set(), _cobroExtra = [], _cobroAt = 0;
@@ -4412,7 +4415,7 @@ function aplicarVistaBandeja() {
   visibles = function () {
     const b = visiblesBase(), oculta = VER_COMO ? VER_COMO.rol === 'asesora' : ocultaPostventa();
     if (!oculta || carpeta === 'postventa' || !POSTVENTA.size) return b;
-    return b.filter((c) => !POSTVENTA.has(c.id) || (sel && sel.id === c.id));
+    return b.filter((c) => !POSTVENTA.has(c.id) || (sel && sel.id === c.id) || postventaReciente(c));
   };
   cargarPostventa = async function () {
     if (!VER_COMO) return _cpv();
