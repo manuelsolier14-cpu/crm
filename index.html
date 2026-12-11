@@ -321,7 +321,7 @@ tr:last-child td{border-bottom:0}
         <div id="vercomo-nota" class="muted hidden" role="status" style="font-size:12px">Solo revisión. No cambia asignaciones ni marca chats como leídos.</div>
         <div class="fila" style="gap:6px;flex-wrap:nowrap"><input id="buscar" placeholder="Buscar nombre o número…" aria-label="Buscar" style="flex:1;min-width:0"><button class="btn ok" id="b-nuevo-chat" title="Nuevo chat: escribir o enviar plantilla a un número" style="flex:none;font-weight:800;font-size:18px;padding:0 13px">＋</button></div>
         <div class="fila" style="gap:6px;flex-wrap:nowrap"><select id="carpeta" style="flex:1"></select></div>
-        <div class="tabs" id="tab-modo"><button data-m="todos" class="on">Todos</button><button data-m="humano">Humano</button><button data-m="bot">Bot</button></div>
+        <div class="tabs" id="tab-modo"><button data-m="todos" class="on">Todos</button><button data-m="humano">Humano</button><button data-m="bot">Bot</button><button data-m="pendientes" class="hidden">Pendientes <span id="n-pendientes" aria-live="polite">—</span></button></div>
       </div><section id="prioridad-asesora" class="hidden" aria-label="Mis prioridades"></section><div id="chats"></div></section>
       <section id="chat" class="vacio-m"><div class="vacio"><div style="font-size:40px">💬</div>Elige una conversación para empezar.</div></section>
       <aside id="ficha"><div class="vacio">La ficha del cliente aparece aquí.</div></aside>
@@ -469,7 +469,7 @@ function filtrarEtiquetas() {
   const jefa = q === yo ? esJefa() : ['admin', 'supervisora'].includes(q.rol);
   etiquetas = ETIQ_TODAS.filter((t) => jefa || (!t.solo_supervisora && (!t.asesora_id || t.asesora_id === q.id)));
 }
-let prioridadAsesora = null;
+let prioridadAsesora = null, chatsPendientes = [], pendientesListos = false;
 let yo = null, equipo = [], convs = [], sel = null, rapidas = [], canal = null, productos = [];
 let carpeta = 'todo', tabModo = 'todos', vistaActual = 'chats';
 const esJefa = () => yo && (yo.rol === 'admin' || yo.rol === 'supervisora');
@@ -853,7 +853,7 @@ function coincide(c, q) {
 let tBuscar;
 $('#buscar').addEventListener('input', () => { pintarLista(); clearTimeout(tBuscar); tBuscar = setTimeout(buscarServidor, 450); });
 async function buscarServidor() {
-  const q = $('#buscar').value.trim(); if (q.length < 3) return;
+  const q = $('#buscar').value.trim(); if (q.length < 3 || tabModo === 'pendientes') return;
   const d = q.replace(/\D/g, ''), esNum = d.length >= 3 && d.length >= q.replace(/[\s+\-().]/g, '').length;
   const d9 = esNum && d.length > 9 && d.startsWith('51') ? d.slice(2) : d;
   const lim = q.replace(/[%_,()]/g, ' ');
@@ -865,6 +865,13 @@ async function buscarServidor() {
 }
 function pintarLista() {
   const q = $('#buscar').value.trim();
+  if (tabModo === 'pendientes') {
+    const porId = new Map(visiblesBase().map(c=>[c.id,c]));
+    const activos = chatsPendientes.filter(e=>!q || coincide(porId.get(e.chat)||{contactos:{nombre:e.nombre}},q) || String(e.pedido||'').toLowerCase().includes(q.toLowerCase()));
+    $('#chats').innerHTML = activos.length ? activos.map(e => `<button class="it pend ${sel?.id===e.chat?'sel':''}" data-id="${esc(e.chat)}"><div class="av">${esc(iniciales(e.nombre))}</div><div class="info" style="min-width:0"><b>${esc(e.nombre)}</b><div class="muted">${esc(e.titulo)}${e.pedido?' · #'+esc(e.pedido):''}</div></div></button>`).join('') :
+      '<div class="vacio" style="padding:30px 16px">'+(!pendientesListos?'Todavía no se pudo verificar la lista de pendientes.':q?'No hay pendientes que coincidan con la búsqueda.':'No hay adelantos ni confirmaciones pendientes.')+'</div>';
+    return;
+  }
   const k = CARPETAS.find((x) => x.id === carpeta);
   let l = (q ? visiblesBase() : visibles()).filter((c) => {
     if (q) return coincide(c, q); // al buscar se busca en todos los chats que puede ver, sin importar carpeta ni pestaña
@@ -4076,11 +4083,23 @@ function enBandejaSeleccionada(c, vista) {
   if (c.asignada_a === vista.id) return true;
   return vista.rol === 'cobranza' ? COBRO_IDS.has(c.id) : vista.rol !== 'asesora' && !c.asignada_a;
 }
+function actualizarNumeroPendientes(){
+  const n = $('#n-pendientes');
+  if(n)n.textContent = pendientesListos ? String(chatsPendientes.length) : '—';
+}
 function configurarPrioridadBandeja(){
   prioridadAsesora?.detener();
   const p = quienVista(), vista = VER_COMO;
+  chatsPendientes = []; pendientesListos = false;
+  $('#tab-modo [data-m="pendientes"]')?.classList.toggle('hidden',p?.rol!=='asesora');
+  actualizarNumeroPendientes();
   prioridadAsesora = p?.rol !== 'asesora' ? null : window.BOXY_PRIORIDAD?.iniciar({
-    sb, elemento: $('#prioridad-asesora'), obtenerYo: quienVista, soloLectura: !!vista,
+    sb, elemento: $('#prioridad-asesora'), obtenerYo: quienVista,
+    alActualizar: (eventos, listo) => {
+      if(VER_COMO!==vista || quienVista()?.id!==p.id)return;
+      chatsPendientes = eventos; pendientesListos = listo; actualizarNumeroPendientes();
+      if(tabModo==='pendientes')pintarLista();
+    },
     abrirChat: async (id) => {
       const actor = yo?.id;
       const {data,error} = await sb.from('conversaciones').select('id').eq('id',id).eq('asignada_a',p.id).maybeSingle();

@@ -5,13 +5,28 @@ const A=id(1),B=id(2),NOW=Date.parse('2026-12-11T16:00:00Z');
 const fecha=n=>new Date(NOW-n*60000).toISOString();
 const pedido=(n,o={})=>({id:id(100+n),numero:String(n),estado:'confirmado',adelanto:30,asesora_id:A,conversacion_id:id(200+n),confirmado_at:fecha(30),conversaciones:{id:id(200+n),asignada_a:A,contactos:{nombre:'Prueba '+n}},...o});
 const pago=(n,p,o={})=>({id:id(300+n),pedido_id:p.id,conversacion_id:p.conversacion_id,monto:30,validado:false,created_at:fecha(40),...o});
-test('prioriza comprobantes pendientes solo de chats propios, sin contar el saldo como adelanto',()=>{
- const propio=pedido(1),ajeno=pedido(2,{asesora_id:B}),transferido=pedido(3,{conversaciones:{id:id(203),asignada_a:B}}),bot=pedido(4,{asesora_id:null}),sin=pedido(5,{adelanto:0}),viejo=pedido(6,{confirmado_at:fecha(11520)}),pendiente=pedido(7,{estado:'por_adelantar',confirmado_at:null});
- const eventos=armarEventos([propio,ajeno,transferido,bot,sin,viejo,pendiente],[pago(1,propio),pago(1,propio),pago(2,ajeno),pago(3,transferido),pago(4,bot,{validado:true}),pago(5,sin),pago(6,propio,{created_at:fecha(3)}),pago(7,pendiente),pago(8,pendiente,{conversacion_id:transferido.conversacion_id})],A,NOW);
- assert.equal(eventos.length,6);
- assert.deepEqual(eventos.slice(0,2).map(x=>x.titulo),['Comprobante por validar','Comprobante por validar']);
- assert.deepEqual(new Set(eventos.map(x=>x.pedido)),new Set(['1','4','5','7']));
- assert.equal(eventos.filter(e=>e.key.startsWith('p:'+id(301)+':')).length,1);
+test('muestra solo pendientes, distingue subir el adelanto y cuenta una vez por chat',()=>{
+ const uno=pedido(1,{estado:'por_adelantar',confirmado_at:null});
+ const confirmado=pedido(2,{erp_pedido_id:id(902),erp_sync_at:fecha(10)});
+ const sube=pedido(3,{erp_pedido_id:id(903),erp_sync_error:'falló',conversacion_id:uno.conversacion_id,conversaciones:uno.conversaciones});
+ const sinSync=pedido(4,{erp_pedido_id:id(904)}), ajeno=pedido(5,{asesora_id:B,erp_pedido_id:id(905)}), contra=pedido(6,{adelanto:0,erp_pedido_id:id(906),erp_sync_at:fecha(2)});
+ const porValidar=pedido(7,{estado:'por_adelantar',confirmado_at:null}), pagoSinConfirmar=pedido(8,{estado:'pendiente',confirmado_at:null}), sinPrueba=pedido(9,{estado:'pendiente',confirmado_at:null});
+ const pagos=[pago(1,uno),pago(2,confirmado),pago(3,sube,{validado:true}),pago(4,porValidar),pago(4,porValidar),pago(5,pagoSinConfirmar,{validado:true})];
+ const espejo=[{id:id(902),estado:'confirmado',adelanto:30},{id:id(904),estado:'contactado',adelanto:0}];
+ const eventos=armarEventos([uno,confirmado,sube,sinSync,ajeno,contra,porValidar,pagoSinConfirmar,sinPrueba],pagos,A,NOW,espejo);
+ assert.deepEqual(new Set(eventos.map(e=>e.pedido)),new Set(['3','4','7','8']));
+ assert.deepEqual(new Set(eventos.map(e=>e.titulo)),new Set(['Adelanto pendiente de subir','Falta confirmar en Unbox','Adelanto por validar','Falta confirmar el pedido']));
+ assert.equal(eventos.length,4);
+ assert.equal(new Set(eventos.map(e=>e.chat)).size,4);
+});
+test('el pendiente desaparece cuando el pedido y adelanto constan en Unbox',()=>{
+ const p=pedido(1,{erp_pedido_id:id(901),erp_sync_at:fecha(1)}),pagos=[pago(1,p,{validado:true})];
+ assert.equal(armarEventos([p],pagos,A,NOW,[{id:id(901),estado:'contactado',adelanto:0}]).length,1);
+ assert.equal(armarEventos([p],pagos,A,NOW,[{id:id(901),estado:'confirmado',adelanto:30}]).length,0);
+});
+test('no clasifica un abono de saldo posterior como adelanto',()=>{
+ const p=pedido(1,{erp_pedido_id:id(901),erp_sync_at:fecha(1)});
+ assert.deepEqual(armarEventos([p],[pago(1,p,{created_at:fecha(4)})],A,NOW,[{id:id(901),estado:'confirmado',adelanto:30}]),[]);
 });
 test('consulta pagos exclusivamente por IDs de pedidos confirmados como propios',async()=>{
  const mi=pedido(1,{estado:'por_adelantar',confirmado_at:null}),ajeno=pedido(2,{asesora_id:B}),llamadas=[];
@@ -25,4 +40,12 @@ test('consulta pagos exclusivamente por IDs de pedidos confirmados como propios'
  const solicitud=llamadas.find(([t])=>t==='pagos')[1];
  assert.deepEqual(solicitud.pedido_id,[mi.id]);assert.doesNotMatch(solicitud.select,/comprobante|operacion/);
  assert.equal(llamadas[0][1]['conversaciones.asignada_a'],A);
+});
+test('el adelanto marcado sin registro aparece solo con pedido activo',()=>{
+ const p=pedido(10,{estado:'por_adelantar',confirmado_at:null});
+ p.conversaciones.conversacion_etiquetas=[{etiquetas:{nombre:'💰 Adelanto enviado'}}];
+ const r=armarEventos([p],[],A,NOW);
+ assert.equal(r[0]?.titulo,'Adelanto marcado, falta registrar');
+ const terminado={...p,estado:'confirmado',erp_pedido_id:id(910),erp_sync_at:fecha(2)};
+ assert.equal(armarEventos([terminado],[],A,NOW,[{id:id(910),estado:'confirmado',adelanto:30}]).length,0);
 });
