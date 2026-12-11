@@ -4049,7 +4049,9 @@ pintarFicha = async function (...a) {
 /* ---------- plantillas de WhatsApp ---------- */
 let PLANTILLAS = null, PLANTILLAS_TODAS = [], TPL_USO = [], TPL_OCULTAS = [];
 // Cobranza solo ve las plantillas de su trabajo: agencia, descuento, destino, clave, guía y la de "responde OK" para reabrir el chat
-const TPL_COBRANZA = /unbox_agencia|envio_destino|envio_transito|clave_recojo|gu[ií]a|despach|abrir_conversacion|habilitar_conversacion|medios_de_pago|intentando|cobranza|recojo|unbox_pedido_/i;
+const TPL_COBRANZA = /unbox_agencia|envio_destino|envio_transito|clave_recojo|gu[ií]a|despach|abrir_conversacion|habilitar_conversacion|medios_de_pago|intentando|cobranza|recojo|unbox_pedido_|llego_shalom|llego_olva|transito_shalom|transito_olva/i;
+// Principales de cobranza: salen primero en la lista y en los botones rápidos
+const TPL_COB_PRINCIPALES = ['llego_shalom', 'llego_olva', 'transito_shalom', 'transito_olva', 'recordatorio_recojo_shalom', 'recordatorio_recojo_olva', 'unbox_pedido_pago_pendiente', 'unbox_pedido_estado', 'unbox_pedido_datos'];
 // Nombre legible: sin el código de Meta ni el prefijo del bot
 const nombreTpl = (n) => { const x = String(n).replace(/_mv[a-z0-9]{6,}$/, '').replace(/^unbox_/, '').replace(/_/g, ' ').trim(); return x.charAt(0).toUpperCase() + x.slice(1); };
 async function datosTpl() {
@@ -4069,7 +4071,8 @@ async function cargarPlantillas(forzar) {
   await datosTpl(true);
   PLANTILLAS_TODAS = (r.plantillas || []).map((t) => ({ ...t, uso: usoDe(t) }));
   // Cobranza ve SIEMPRE sus plantillas (agencia, tránsito, destino, guía, pagos…) aunque estén ocultas para ventas, menos las rechazadas por Meta
-  PLANTILLAS = (rolVista() === 'cobranza' ? PLANTILLAS_TODAS.filter((t) => TPL_COBRANZA.test(t.nombre) && t.estado !== 'REJECTED') : PLANTILLAS_TODAS.filter((t) => !TPL_OCULTAS.includes(t.nombre))).sort((a, b) => b.uso - a.uso);
+  const prin = (t) => rolVista() === 'cobranza' ? (TPL_COB_PRINCIPALES.indexOf(t.nombre) + 1 || 99) : 99;
+  PLANTILLAS = (rolVista() === 'cobranza' ? PLANTILLAS_TODAS.filter((t) => TPL_COBRANZA.test(t.nombre) && t.estado !== 'REJECTED') : PLANTILLAS_TODAS.filter((t) => !TPL_OCULTAS.includes(t.nombre))).sort((a, b) => prin(a) - prin(b) || b.uso - a.uso);
   return PLANTILLAS;
 }
 const ESTADO_TPL = { APPROVED: ['✅ Aprobada', 'var(--ok)'], PENDING: ['⏳ En revisión', 'var(--am)'], REJECTED: ['❌ Rechazada', 'var(--rd)'], PAUSED: ['⏸ Pausada', 'var(--am)'], DISABLED: ['⛔ Desactivada', 'var(--rd)'] };
@@ -4712,7 +4715,7 @@ function activarDesplazamientoPlantillas(rail) {
 function accesosPlantillasChat(lista, rol, ocultas) {
   const disponibles = (lista || []).filter(t => t.nombre && t.estado === 'APPROVED'
     && (rol === 'cobranza' ? TPL_COBRANZA.test(t.nombre) : !ocultas.includes(t.nombre)));
-  const orden = rol === 'cobranza' ? disponibles : [
+  const orden = rol === 'cobranza' ? [...TPL_COB_PRINCIPALES.map(n => disponibles.find(t => t.nombre === n)).filter(Boolean), ...disponibles] : [
     ...TPL_PREFERIDAS.map(n => disponibles.find(t => t.nombre === n)).filter(Boolean), ...disponibles
   ];
   const unicas = new Map();
