@@ -49,10 +49,11 @@
     }
     return armarEventos(pedidos,pagos,uid,ahora);
   }
-  function iniciar({sb,elemento,obtenerYo,abrirChat}){
+  function iniciar({sb,elemento,obtenerYo,abrirChat,soloLectura=false}){
     if(!elemento)return null;
     let eventos=[],uid='',error=false,cargando=null,firma='',vistos={},detenido=false,ultima=0;
     function cargarVistos(){
+      if(soloLectura)return {};
       try{return Object.fromEntries(Object.entries(JSON.parse(localStorage.getItem('boxy_prioridad:'+uid)||'{}')).filter(([,t])=>t>=Date.now()-VENTANA));}
       catch{return vistos;}
     }
@@ -61,14 +62,14 @@
       elemento.classList.toggle('hidden',!uid);
       if(!uid){elemento.innerHTML='';return;}
       const abiertos=eventos.filter(e=>!vistos[e.key]),abierto=elemento.querySelector('details')?.open??true;
-      const avisos=abiertos.map(e=>`<div class="prioridad-item"><button type="button" class="btn sm" data-prioridad="${esc(e.key)}" data-abrir-prioridad><b>${esc(e.nombre)}</b> · ${esc(e.titulo)}${e.pedido?' · #'+esc(e.pedido):''} <small>${esc(hora.format(e.ts))}</small></button><button type="button" class="btn sm" data-prioridad="${esc(e.key)}" data-revisar-prioridad aria-label="Marcar aviso como revisado" title="Marcar aviso como revisado">✓</button></div>`).join('');
+      const avisos=abiertos.map(e=>`<div class="prioridad-item"><button type="button" class="btn sm" data-prioridad="${esc(e.key)}" data-abrir-prioridad><b>${esc(e.nombre)}</b> · ${esc(e.titulo)}${e.pedido?' · #'+esc(e.pedido):''} <small>${esc(hora.format(e.ts))}</small></button>${soloLectura?'':`<button type="button" class="btn sm" data-prioridad="${esc(e.key)}" data-revisar-prioridad aria-label="Marcar aviso como revisado" title="Marcar aviso como revisado">✓</button>`}</div>`).join('');
       elemento.innerHTML=`<details ${abierto?'open':''}><summary>🔔 <b>Mis prioridades</b> <span aria-live="polite">(${abiertos.length})</span></summary><div class="prioridad-items">${error?'<p>No se pudo actualizar. Mostrando lo último disponible.</p>':''}${avisos||'<p>No hay avisos pendientes de los últimos 7 días.</p>'}</div></details>`;
     }
     const click=(ev)=>{
       const b=ev.target.closest('button[data-prioridad]'),e=b&&eventos.find(x=>x.key===b.dataset.prioridad);
       if(!e||obtenerYo()?.id!==uid||obtenerYo()?.rol!=='asesora')return;
       if(b.hasAttribute('data-abrir-prioridad')){void Promise.resolve(abrirChat(e.chat)).catch(()=>{});return;}
-      if(b.hasAttribute('data-revisar-prioridad')){
+      if(!soloLectura&&b.hasAttribute('data-revisar-prioridad')){
         vistos={...cargarVistos(),[e.key]:Date.now()};try{localStorage.setItem('boxy_prioridad:'+uid,JSON.stringify(vistos));}catch{}pintar();
       }
     };

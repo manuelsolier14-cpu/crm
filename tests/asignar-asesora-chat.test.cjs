@@ -4,7 +4,7 @@ const start=html.indexOf('const asignacionesPendientes ='),end=html.indexOf('asy
 function fixture({rol='admin',asignada='ana'}={}){
  const a={id:'A',asignada_a:asignada}, b={id:'B',asignada_a:'carla'},calls=[],mensajes=[],refrescos=[],pintados=[];
  let resolver;
- const caja={yo:{id:'super',rol},sel:a,convs:[a,b],equipo:[{id:'ana',activo:true},{id:'belen',activo:true},{id:'off',activo:false}],
+ const caja={VER_COMO:null,yo:{id:'super',rol},sel:a,convs:[a,b],equipo:[{id:'ana',activo:true},{id:'belen',activo:true},{id:'off',activo:false}],
   toast:x=>mensajes.push(x),esJefa:()=>['admin','supervisora'].includes(caja.yo.rol),pintarCabecera:()=>pintados.push(caja.sel.id),pintarCarpetas(){},pintarLista(){},contarNoLeidos(){},recargar:()=>refrescos.push(1),
   sb:{from(tabla){const paso={tabla,filtros:[]};calls.push(paso);const q={update(v){paso.cambio=v;return q;},eq(...v){paso.filtros.push(['eq',...v]);return q;},is(...v){paso.filtros.push(['is',...v]);return q;},select(s){paso.cols=s;return q;},maybeSingle:()=>new Promise(r=>{resolver=r})};return q;}}};
  vm.createContext(caja);vm.runInContext(html.slice(start,end),caja);

@@ -315,6 +315,10 @@ tr:last-child td{border-bottom:0}
       <section id="lista"><div class="top">
         <div class="entre"><div class="logo"><div class="u marca-letra" style="width:30px;height:30px;font-size:15px">U</div><b class="marca-nombre" style="font-size:15px">CRM</b></div><div class="fila" style="gap:4px"><button class="btn ico" id="tema2" title="Cambiar modo: claro · suave · oscuro"></button><button class="btn ico" id="salir2" title="Salir"></button></div></div>
         <div class="atajos" id="atajos"></div>
+        <label id="vercomo-wrap" class="hidden" style="font-weight:700;font-size:12px;color:var(--mu)">Ver bandeja de
+          <select id="vercomo" aria-label="Ver bandeja de" style="margin-top:4px"></select>
+        </label>
+        <div id="vercomo-nota" class="muted hidden" role="status" style="font-size:12px">Solo revisión. No cambia asignaciones ni marca chats como leídos.</div>
         <div class="fila" style="gap:6px;flex-wrap:nowrap"><input id="buscar" placeholder="Buscar nombre o número…" aria-label="Buscar" style="flex:1;min-width:0"><button class="btn ok" id="b-nuevo-chat" title="Nuevo chat: escribir o enviar plantilla a un número" style="flex:none;font-weight:800;font-size:18px;padding:0 13px">＋</button></div>
         <div class="fila" style="gap:6px;flex-wrap:nowrap"><select id="carpeta" style="flex:1"></select></div>
         <div class="tabs" id="tab-modo"><button data-m="todos" class="on">Todos</button><button data-m="humano">Humano</button><button data-m="bot">Bot</button></div>
@@ -694,14 +698,7 @@ async function entrar() {
   const { data: p } = await sb.from('perfiles').select('*').eq('id', user?.id).single();
   if (!p || !p.activo) { await sb.auth.signOut(); mostrar('vista-login'); $('#e-login').textContent = 'Tu usuario no tiene acceso. Habla con el administrador.'; return; }
   yo = p; mostrar('app'); window.__paso = 'perfil';
-  prioridadAsesora?.detener();
-  prioridadAsesora = p.rol === 'asesora' ? window.BOXY_PRIORIDAD?.iniciar({ sb, elemento: $('#prioridad-asesora'), obtenerYo: () => yo, abrirChat: async (id) => {
-    const uid = yo?.id;
-    const { data, error } = await sb.from('conversaciones').select('id').eq('id', id).eq('asignada_a', uid).maybeSingle();
-    if (yo?.id !== uid || vistaActual !== 'chats') return;
-    if (error || data?.id !== id) { toast('Este aviso ya no está disponible para tu usuario.'); prioridadAsesora?.refrescar(true); return; }
-    await abrir(id);
-  } }) : null;
+  configurarPrioridadBandeja();
   $('#yo-nombre').textContent = p.nombre; $('#yo-rol').textContent = CONFIG.roles[p.rol]; $('#yo-av').textContent = iniciales(p.nombre);
   const [{ data: eq }, { data: pr }] = await Promise.all([sb.from('perfiles').select('id,nombre,usuario,rol,activo,erp_perfil_id'), sb.from('productos').select('id,nombre,precio,imagen_url,vende_ia,activo').order('nombre')]);
   equipo = eq || []; productos = pr || [];
@@ -774,13 +771,16 @@ const CARPETAS = [
   { id: 'postventa', t: '📦 Postventa (lo sigue cobranza / logística)', i: 'bandeja', f: (c) => POSTVENTA.has(c.id), solo: () => ocultaPostventa() },
 ];
 async function cargarConvs() {
-  const revision = revisionAsignacionChat;
-  const { data, error } = await sb.from('conversaciones').select('*, contactos(id,nombre,telefono,dni,riesgo,notas,created_at), conversacion_etiquetas(etiqueta_id)').order('ultima_actividad', { ascending: false }).limit(500);
-  if (revision !== revisionAsignacionChat) return; // Una lectura vieja no revierte una asignación ya confirmada.
+  const revision = revisionAsignacionChat, vista = VER_COMO;
+  let consulta = sb.from('conversaciones').select('*, contactos(id,nombre,telefono,dni,riesgo,notas,created_at), conversacion_etiquetas(etiqueta_id)');
+  if (vista?.rol === 'asesora') consulta = consulta.eq('asignada_a', vista.id);
+  const { data, error } = await consulta.order('ultima_actividad', { ascending: false }).limit(500);
+  if (vista !== VER_COMO || revision !== revisionAsignacionChat) return; // Una lectura vieja no revierte una asignación ya confirmada.
   if (error) { toast('No pude cargar los chats: ' + error.message); return; }
   convs = data || [];
-  await Promise.all([mezclarCobro(), cargarPostventa()]);
-  if (sel && vistaActual === 'chats' && !document.hidden) { const n = convs.find((c) => c.id === sel.id); if (n && n.no_leidos) { n.no_leidos = 0; sb.rpc('marcar_leido', { p_conv: n.id }); } }
+  await Promise.all([vista?.rol === 'asesora' ? Promise.resolve() : mezclarCobro(), cargarPostventa()]);
+  if (vista !== VER_COMO) return;
+  if (!VER_COMO && sel && vistaActual === 'chats' && !document.hidden) { const n = convs.find((c) => c.id === sel.id); if (n && n.no_leidos) { n.no_leidos = 0; sb.rpc('marcar_leido', { p_conv: n.id }); } }
   if (sel) { const n = convs.find((c) => c.id === sel.id); if (n) { const cambioModo = n.modo_ia !== sel.modo_ia; sel = n; pintarCabecera(); if (cambioModo) pintarBanner(); pintarSugerencia(); } }
   pintarCarpetas(); pintarLista();
   contarNoLeidos(); prioridadAsesora?.refrescar();
@@ -789,7 +789,7 @@ function contarNoLeidos() {
   const nl = convs.filter((c) => c.no_leidos > 0 && (esJefa() || c.asignada_a === yo.id || !c.asignada_a) && !(ocultaPostventa() && POSTVENTA.has(c.id))).length;
   const n = $('#n-chats'); if (n) { n.textContent = nl; n.classList.toggle('hidden', !nl); }
 }
-document.addEventListener('visibilitychange', () => { if (!document.hidden && sel && sel.no_leidos && vistaActual === 'chats') { sel.no_leidos = 0; sb.rpc('marcar_leido', { p_conv: sel.id }); pintarLista(); contarNoLeidos(); } });
+document.addEventListener('visibilitychange', () => { if (!VER_COMO && !document.hidden && sel && sel.no_leidos && vistaActual === 'chats') { sel.no_leidos = 0; sb.rpc('marcar_leido', { p_conv: sel.id }); pintarLista(); contarNoLeidos(); } });
 function visiblesBase() { return veTodosLosChats() ? convs : convs.filter((c) => !c.asignada_a || c.asignada_a === yo.id || COBRO_IDS.has(c.id)); }
 // Asesoras: los clientes con pedido ya confirmado / en camino / entregado (sin venta nueva en curso) los siguen Cobranza y Logística.
 // No salen en su lista (solo en la bandeja «📦 Postventa»), salvo el chat que tiene abierto en ese momento.
@@ -1044,8 +1044,9 @@ async function abrir(id) {
     c = convs.find((x) => x.id === id) || data;
     if (c === data) convs.unshift(data);
   }
+  if (VER_COMO && !enBandejaSeleccionada(c, VER_COMO)) return;
   sel = c;
-  const teniaNL = sel.no_leidos; sel.no_leidos = 0;
+  const teniaNL = !VER_COMO && sel.no_leidos; if (!VER_COMO) sel.no_leidos = 0;
   pintarLista(); contarNoLeidos();
   $('#chat').classList.remove('vacio-m');
   $('#chat').innerHTML = `<div id="chat-head"></div><div id="banner"></div><div id="msgs"><div class="muted">Cargando…</div></div>
@@ -1060,7 +1061,7 @@ async function abrir(id) {
         <label class="fila" style="flex-direction:row;gap:6px;margin-left:6px;font-size:12px"><input type="checkbox" id="interna">Nota interna</label>
       </div><button class="btn pri" id="enviar">${ic('enviar')}Enviar</button></div>
     </div>`;
-  const historial = comenzarHistorialChat(id, $('#msgs'));
+  const historial = comenzarHistorialChat(id, $('#msgs')); aplicarVistaBandeja();
   pintarCabecera(); pintarBanner(); pintarSugerencia();
   if (teniaNL) sb.rpc('marcar_leido', { p_conv: id });
   $('#enviar').onclick = enviar;
@@ -1085,8 +1086,8 @@ function pintarCabecera() {
   if (!sel || !$('#chat-head')) return;
   const c = sel, a = equipo.find((e) => e.id === c.asignada_a);
   const guardandoAsig = asignacionesPendientes.has(c.id);
-  const asig = esJefa()
-    ? `<select id="asig" style="width:auto" aria-label="Asignar asesora del chat" ${guardandoAsig ? 'disabled aria-busy="true"' : ''}><option value="">Sin asignar</option>${equipo.filter((e) => e.activo || e.id === c.asignada_a).map((e) => `<option value="${esc(e.id)}" ${e.id === c.asignada_a ? 'selected' : ''} ${!e.activo ? 'disabled' : ''}>${esc(e.nombre)}</option>`).join('')}</select>`
+  const nombreAsig = a?.nombre || (c.asignada_a ? 'Asesora asignada' : 'Sin asignar');
+  const asig = esJefa() ? `<span class="chip">Atiende: ${esc(nombreAsig)}</span>${VER_COMO ? '' : `<button type="button" class="btn sm" id="reasignar-chat" ${guardandoAsig ? 'disabled' : ''}>Reasignar chat</button>`}`
     : (c.asignada_a === yo.id ? `<span class="chip">Es tuyo</span>` : c.asignada_a ? `<span class="chip">Lo atiende ${esc(a?.nombre || '')}</span>` : `<button class="btn sm pri" id="tomar" ${guardandoAsig ? 'disabled' : ''}>Tomar este chat</button>`);
   const bot = c.modo_ia !== 'copiloto';
   $('#chat-head').innerHTML = `<button class="btn ico" id="volver" title="Volver" style="display:none">←</button>
@@ -1099,8 +1100,9 @@ function pintarCabecera() {
     <div class="fila" style="width:100%;gap:5px">${tagsDe(c).map((t) => `<span class="chip" style="color:#fff;background:${esc(t.color)};border-color:${esc(t.color)};cursor:pointer" data-quitar-tag="${t.id}" title="Quitar etiqueta">${esc(t.nombre)} ✕</span>`).join('')}<button class="chip" id="add-tag" style="cursor:pointer">+ Etiqueta</button></div>`;
   $$('[data-quitar-tag]').forEach((b) => b.onclick = async () => { await sb.from('conversacion_etiquetas').delete().eq('conversacion_id', c.id).eq('etiqueta_id', b.dataset.quitarTag); c.conversacion_etiquetas = (c.conversacion_etiquetas || []).filter((x) => x.etiqueta_id !== b.dataset.quitarTag); pintarCabecera(); pintarLista(); });
   $('#add-tag').onclick = () => elegirEtiqueta(c);
-  $('#bot-on').onchange = (e) => actualizarConv({ modo_ia: e.target.checked ? 'piloto' : 'copiloto' });
-  if ($('#asig')) $('#asig').onchange = (e) => guardarAsesoraChat(c, e.target.value || null);
+  $('#bot-on').onchange = (e) => { if (!VER_COMO) actualizarConv({ modo_ia: e.target.checked ? 'piloto' : 'copiloto' }); };
+  if ($('#reasignar-chat')) $('#reasignar-chat').onclick = () => confirmarReasignacionChat(c);
+  aplicarVistaBandeja();
   if ($('#tomar')) $('#tomar').onclick = () => guardarAsesoraChat(c, yo.id);
   $('#ver-ficha').onclick = () => { $('#ficha').classList.toggle('cerrada'); guardarLocal('crm_ficha', $('#ficha').classList.contains('cerrada') ? 'no' : 'si'); };
   if (innerWidth <= 760) { $('#volver').style.display = ''; $('#volver').onclick = () => { $('#chat').classList.add('vacio-m'); sel = null; }; }
@@ -1111,11 +1113,20 @@ function pintarBanner() {
     ? `<div class="banner bot">${ic('bot')} El bot está activo: responde solo en este chat</div>`
     : `<div class="banner hum">${ic('usuario')} Atiende una persona: el bot solo sugiere respuestas</div>`;
 }
+function confirmarReasignacionChat(chat) {
+  if (VER_COMO || !esJefa() || sel?.id !== chat?.id) return;
+  const modal = abrirModal(`<h3>Reasignar este chat</h3><p>Solo cambia quién atiende la conversación, no la asesora del pedido.</p><label>Nueva asesora<select id="asig"><option value="">Sin asignar</option>${equipo.filter(e=>e.activo || e.id===chat.asignada_a).map(e=>`<option value="${esc(e.id)}" ${e.id===chat.asignada_a?'selected':''} ${!e.activo?'disabled':''}>${esc(e.nombre)}</option>`).join('')}</select></label><div class="fila"><button type="button" class="btn" data-cerrar>Cancelar</button><button type="button" class="btn pri" id="confirmar-asig">Confirmar reasignación</button></div>`);
+  $('#confirmar-asig',modal).onclick = async () => {
+    if (!modal.isConnected || sel?.id!==chat.id || VER_COMO) return;
+    const nueva = $('#asig',modal).value || null;
+    cerrarModal(); await guardarAsesoraChat(chat,nueva);
+  };
+}
 const asignacionesPendientes = new Set();
 let revisionAsignacionChat = 0;
 async function guardarAsesoraChat(chat, nueva) {
   const id = chat?.id, actor = yo?.id;
-  if (!id || !actor || sel?.id !== id || asignacionesPendientes.has(id)) return false;
+  if (!id || !actor || sel?.id !== id || asignacionesPendientes.has(id) || VER_COMO) return false;
   const antes = chat.asignada_a ?? null;
   if (antes === nueva) return true;
   if (!esJefa() && !(antes === null && nueva === actor)) { toast('Solo una supervisora puede reasignar un chat.'); pintarCabecera(); return false; }
@@ -1245,6 +1256,7 @@ function actualizarMensaje(m) {
   const cb = el.querySelector('[data-corr]'); if (cb) cb.onclick = () => corregirBot(m);
 }
 async function enviar(extra) {
+  if (VER_COMO) return;
   const cajaEl = $('#txt'); const t = cajaEl.value.trim(); if ((!t && !extra) || !sel) return;
   const conv = sel, esInterna = $('#interna').checked && !extra;
   // Se vacía y se deja enfocada la caja ANTES de esperar la red: así se puede seguir escribiendo al instante
@@ -3133,7 +3145,7 @@ function rellenar(t, cliente = (sel?.contactos?.nombre || '').split(' ')[0], ase
 let sesionRapidaCerrando = false;
 function destinoRapida() {
   const editor = $('#composer');
-  if (!sel?.id || !yo?.id || sesionRapidaCerrando || !editor || vistaActual !== 'chats') return null;
+  if (VER_COMO || !sel?.id || !yo?.id || sesionRapidaCerrando || !editor || vistaActual !== 'chats') return null;
   return { id: sel.id, editor, usuario: yo?.id,
     cliente: (sel.contactos?.nombre || '').split(' ')[0], asesora: (yo?.nombre || '').split(' ')[0] };
 }
@@ -3854,6 +3866,7 @@ function enviarPlantillaChat(pre) {
 }
 // Nuevo chat: buscar un número (con o sin 51) y escribirle o mandarle una plantilla, como en SendyPro
 function nuevoChat(tel0 = '') {
+  if (VER_COMO) return;
   const m = abrirModal(`<div class="entre"><h3>＋ Nuevo chat</h3><button class="btn ico sm" data-cerrar>✕</button></div>
     <div class="muted" style="font-size:13px">Escribe el celular del cliente (con o sin 51). Si ya existe, se abre su chat.</div>
     <label>Celular<input id="nc-tel" inputmode="tel" placeholder="987 654 321" value="${esc(tel0)}"></label>
@@ -4058,9 +4071,34 @@ pintarEmbudo = function (...a) {
 /* ======================= SUPERVISIÓN: «Ver como» una asesora ======================= */
 // La supervisora (o admin) elige una asesora y ve la lista de chats tal cual la ve ella: sus chats, los libres y sin los de postventa.
 let VER_COMO = null;
+function enBandejaSeleccionada(c, vista) {
+  if (!vista) return true;
+  if (c.asignada_a === vista.id) return true;
+  return vista.rol === 'cobranza' ? COBRO_IDS.has(c.id) : vista.rol !== 'asesora' && !c.asignada_a;
+}
+function configurarPrioridadBandeja(){
+  prioridadAsesora?.detener();
+  const p = quienVista(), vista = VER_COMO;
+  prioridadAsesora = p?.rol !== 'asesora' ? null : window.BOXY_PRIORIDAD?.iniciar({
+    sb, elemento: $('#prioridad-asesora'), obtenerYo: quienVista, soloLectura: !!vista,
+    abrirChat: async (id) => {
+      const actor = yo?.id;
+      const {data,error} = await sb.from('conversaciones').select('id').eq('id',id).eq('asignada_a',p.id).maybeSingle();
+      if(yo?.id!==actor || VER_COMO!==vista || vistaActual!=='chats')return;
+      if(error||data?.id!==id){toast('Este aviso ya no está disponible.');prioridadAsesora?.refrescar(true);return;}
+      await abrir(id);
+    }
+  });
+}
+function aplicarVistaBandeja() {
+  for (const id of ['#composer','#sug','#ficha','#bot-on','#add-tag','#b-nuevo-chat','#asig','#b-nc-desde']) {
+    const e=$(id); if(e) e.inert=!!VER_COMO;
+  }
+  $$('[data-quitar-tag]').forEach(e=>{e.inert=!!VER_COMO;});
+}
 {
   const _vb = visiblesBase, _cpv = cargarPostventa, _cnl = contarNoLeidos;
-  visiblesBase = function () { return VER_COMO ? convs.filter((c) => c.asignada_a === VER_COMO.id || (VER_COMO.rol === 'cobranza' ? COBRO_IDS.has(c.id) : !c.asignada_a)) : _vb(); };
+  visiblesBase = function () { return VER_COMO ? convs.filter((c) => enBandejaSeleccionada(c, VER_COMO)) : _vb(); };
   visibles = function () {
     const b = visiblesBase(), oculta = VER_COMO ? VER_COMO.rol === 'asesora' : ocultaPostventa();
     if (!oculta || carpeta === 'postventa' || !POSTVENTA.size) return b;
@@ -4081,26 +4119,33 @@ let VER_COMO = null;
     if (k.id === 'cobro_eq') { const s0 = k.solo; k.solo = () => (VER_COMO ? VER_COMO.rol === 'cobranza' : (!s0 || s0())); }
   }
   async function verComo(id) {
-    VER_COMO = id ? (equipo.find((e) => e.id === id) || null) : null;
-    _pvAt = 0; carpeta = VER_COMO?.rol === 'cobranza' ? 'cobro_eq' : 'todo';
-    try { filtrarEtiquetas(); await cargarRapidas(); if (typeof cargarPlantillas === 'function') await cargarPlantillas(true); } catch (e) { /* */ }
-    $('#vercomo-banda')?.remove();
-    if (VER_COMO) document.body.insertAdjacentHTML('afterbegin', `<div id="vercomo-banda" style="position:fixed;top:0;left:50%;transform:translateX(-50%);z-index:9998;background:#7C3AED;color:#fff;padding:6px 14px;border-radius:0 0 12px 12px;font-size:13px;font-weight:700;box-shadow:0 4px 14px #0003;display:flex;gap:10px;align-items:center">👁 Estás viendo el CRM como <u>${esc(VER_COMO.nombre)}</u> · solo para revisar <button type="button" id="vercomo-salir" style="background:#fff;color:#7C3AED;border:0;border-radius:8px;padding:3px 10px;font-weight:800;cursor:pointer">Salir</button></div>`);
-    const b = $('#vercomo-salir'); if (b) b.onclick = () => { $('#vercomo').value = ''; verComo(''); };
-    if (typeof ir === 'function') ir('chats');
-    await cargarPostventa(); pintarCarpetas(); pintarLista(); contarNoLeidos();
-    if (VER_COMO) toast('Viendo la lista de ' + VER_COMO.nombre.split(' ')[0] + ' tal como ella la ve');
+    if (!esJefa()) return;
+    const siguiente = id ? equipo.find(e => e.id === id && e.activo && ['asesora','rescatista','cobranza','despacho'].includes(e.rol)) : null;
+    if (id && !siguiente) { $('#vercomo').value = VER_COMO?.id || ''; return; }
+    VER_COMO = siguiente || null;
+    intentoAbrirChat++; historialChat?.abortar?.abort(); historialChat = null; sel = null;
+    $('#chat').classList.add('vacio-m');
+    $('#chat').innerHTML = '<div class="vacio">Elige una conversación para empezar.</div>';
+    $('#ficha').innerHTML = '<div class="vacio">La ficha del cliente aparece aquí.</div>';
+    cerrarModal(); cerrarPop();
+    _pvAt = 0; carpeta = VER_COMO?.rol === 'cobranza' ? 'cobro_eq' : 'todo'; tabModo = 'todos';
+    $('#buscar').value = '';
+    $$('#tab-modo button').forEach(x => x.classList.toggle('on', x.dataset.m === 'todos'));
+    $('#vercomo-nota').classList.toggle('hidden', !VER_COMO);
+    aplicarVistaBandeja(); configurarPrioridadBandeja();
+    filtrarEtiquetas(); pintarCarpetas(); pintarLista(); contarNoLeidos();
+    await cargarConvs();
   }
   const poner = () => {
     if (!yo || !esJefa() || !equipo?.length) return false;
-    if ($('#vercomo')) return true;
-    const ancla = $('#yo-av')?.closest('.fila'); if (!ancla) return false;
-    const ases = equipo.filter((e) => e.activo && ['asesora', 'rescatista', 'cobranza', 'despacho'].includes(e.rol)).sort((a, b) => a.nombre.localeCompare(b.nombre));
-    ancla.insertAdjacentHTML('beforebegin', `<select id="vercomo" title="Ver la pantalla de chats como la ve cada asesora" style="margin-right:8px;border:1px solid #7C3AED;color:#7C3AED;font-weight:700;border-radius:8px;padding:4px 8px;background:transparent;max-width:210px"><option value="">👁 Ver como asesora…</option>${ases.map((e) => `<option value="${e.id}">${esc(e.nombre)}${e.rol === 'cobranza' ? ' · cobranza' : e.rol === 'despacho' ? ' · logística' : ''}</option>`).join('')}</select>`);
-    $('#vercomo').onchange = (e) => verComo(e.target.value);
+    const ases = equipo.filter(e => e.activo && ['asesora', 'rescatista', 'cobranza', 'despacho'].includes(e.rol)).sort((a,b)=>a.nombre.localeCompare(b.nombre));
+    const campo = $('#vercomo');
+    campo.replaceChildren(new Option('Todas las conversaciones', ''), ...ases.map(e=>new Option(e.nombre + (e.rol==='cobranza'?' · cobranza':e.rol==='despacho'?' · logística':''),e.id)));
+    campo.onchange = (e) => verComo(e.target.value);
+    $('#vercomo-wrap').classList.remove('hidden');
     return true;
   };
-  const t = setInterval(() => { if (poner()) clearInterval(t); }, 1000);
+  const t = setInterval(() => { if (poner() || (yo && !esJefa())) clearInterval(t); }, 1000);
 }
 </script>
 <script>

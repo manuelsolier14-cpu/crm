@@ -6,7 +6,7 @@ const pausita=()=>new Promise(r=>setImmediate(r));
 function entorno(){
  const sent=[],timers=[],notes=[];let con,finish;
  const query={select:()=>query,eq:()=>query,in:()=>query,gte:()=>query,order:()=>query,limit:()=>new Promise(r=>{finish=r})};
- con=vm.createContext({sel:{id:'A',contactos:{nombre:'Ana Uno'}},editor:{},yo:{id:'u1',nombre:'Mila Dos'},vistaActual:'chats',$:()=>con.editor,toast:t=>notes.push(t),setTimeout:(fn,ms)=>timers.push({fn,ms}),pintarChipsRR(){},usoRapida(){},llamar:async(_,p)=>sent.push({...p}),sb:{from:()=>query}});
+ con=vm.createContext({VER_COMO:null,sel:{id:'A',contactos:{nombre:'Ana Uno'}},editor:{},yo:{id:'u1',nombre:'Mila Dos'},vistaActual:'chats',$:()=>con.editor,toast:t=>notes.push(t),setTimeout:(fn,ms)=>timers.push({fn,ms}),pintarChipsRR(){},usoRapida(){},llamar:async(_,p)=>sent.push({...p}),sb:{from:()=>query}});
  vm.runInContext(codigo,con);
  return {con,sent,notes,timers,resolver:(r)=>finish(r),cambiar:(id,nombre)=>{con.sel={id,contactos:{nombre}};con.editor={}}};
 }

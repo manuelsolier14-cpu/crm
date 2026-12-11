@@ -47,6 +47,7 @@ function escena() {
     return b;
   } };
   const contexto = vm.createContext({
+    VER_COMO:null, aplicarVistaBandeja() {},
     sb, Date, AbortController, setTimeout, clearTimeout,
     setInterval(fn, ms) { scripts.push({ fn, ms }); return 1; },
     document: { hidden: false, addEventListener: (t, fn) => { eventosDocumento[t] = fn; } },
