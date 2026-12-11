@@ -503,6 +503,17 @@ async function llamar(fn, body) {
 function mostrar(id) { ['vista-cargando', 'vista-activar', 'vista-login', 'app'].forEach((v) => $('#' + v).classList.toggle('hidden', v !== id)); }
 function abrirModal(html, ancho) { $('#modal').innerHTML = `<div class="card ${ancho ? 'ancho' : ''}">${html}</div>`; $('#modal').classList.remove('hidden'); $$('#modal [data-cerrar]').forEach((b) => b.onclick = cerrarModal); return $('#modal .card'); }
 function cerrarModal() { $('#modal').classList.add('hidden'); $('#modal').innerHTML = ''; }
+// Con una ventana abierta que pide foto (comprobante de pago), Ctrl + V pega la imagen copiada: no hay que descargarla
+document.addEventListener('paste', (e) => {
+  const input = document.querySelector('#modal:not(.hidden) input[type=file][accept*="image"]');
+  if (!input) return;
+  const f = [...(e.clipboardData?.items || [])].find((it) => it.kind === 'file' && it.type.startsWith('image/'))?.getAsFile();
+  if (!f) return;
+  e.preventDefault(); e.stopImmediatePropagation();
+  const dt = new DataTransfer(); dt.items.add(new File([f], `comprobante-${Date.now()}.${(f.type.split('/')[1] || 'png').replace('jpeg', 'jpg')}`, { type: f.type }));
+  input.files = dt.files; input.dispatchEvent(new Event('change', { bubbles: true }));
+  try { toast('📋 Comprobante pegado'); } catch (x) {}
+}, true);
 $('#modal').addEventListener('mousedown', (e) => { if (e.target.id === 'modal') cerrarModal(); });
 function ver(url, tipo) {
   const vid = tipo === 'video';
@@ -715,7 +726,7 @@ async function entrar() {
   window.__paso = 'meta'; revisarRegresoMeta();
   window.__paso = 'menu'; pintarMenu();
   window.__paso = 'convs'; setTimeout(() => { if (window.__paso !== 'listo') window.__reportar && window.__reportar('entrar() sigue en paso ' + window.__paso + ' tras 20 s', ''); }, 20000);
-  if (yo.rol === 'cobranza') carpeta = 'cobro'; // cobranza abre directo en sus clientes
+  if (yo.rol === 'cobranza') carpeta = 'cobro_eq'; // cobranza trabaja en equipo: abre en la lista común
   await cargarConvs(); window.__paso = 'listo';
   // Rendimiento: cada pantalla escucha solo lo suyo (la asesora, sus chats) y al cambiar un chat se trae solo ese chat,
   // no la lista entera. Los mensajes en vivo se escuchan solo del chat abierto (ver escucharChatAbierto).
@@ -873,8 +884,7 @@ const sinResponder = (c) => c.no_leidos > 0 && c.ultimo_entrante && new Date(c.u
 const CARPETAS = [
   { id: 'todo', t: 'Todo', i: 'todo', f: () => true },
   { id: 'mios', t: 'Mi bandeja', i: 'bandeja', f: (c) => c.asignada_a === yo.id },
-  { id: 'cobro', t: '💰 Mis clientes de cobranza', i: 'bandeja', f: (c) => COBRO_MIOS.has(c.id), solo: () => veCobranza() },
-  { id: 'cobro_eq', t: '👥 Cobranza del equipo', i: 'bandeja', f: (c) => COBRO_IDS.has(c.id), solo: () => veCobranza() },
+  { id: 'cobro_eq', t: '💰 Clientes de cobranza (equipo)', i: 'bandeja', f: (c) => COBRO_IDS.has(c.id), solo: () => veCobranza() },
   { id: 'redes', t: 'Messenger / Instagram', i: 'todo', f: (c) => ['messenger', 'instagram'].includes(c.canal) },
   { id: 'redes_mios', t: 'Mis Messenger / Instagram', i: 'bandeja', f: (c) => ['messenger', 'instagram'].includes(c.canal) && c.asignada_a === yo.id },
   { id: 'libres', t: 'Sin asignar', i: 'sinasig', f: (c) => !c.asignada_a },
@@ -1338,7 +1348,7 @@ async function guardarAsesoraChat(chat, nueva) {
   asignacionesPendientes.add(id); pintarCabecera();
   const mismaSesion = () => yo?.id === actor;
   try {
-    let q = sb.from('conversaciones').update({ asignada_a: nueva }).eq('id', id);
+    let q = sb.from('conversaciones').update({ asignada_a: nueva, asignacion_manual_at: new Date().toISOString() }).eq('id', id);
     q = antes === null ? q.is('asignada_a', null) : q.eq('asignada_a', antes);
     const { data, error } = await q.select('id,asignada_a').maybeSingle();
     if (!mismaSesion()) return false;
@@ -1814,7 +1824,7 @@ function modalPagoCobranza({ casoId, erpId, numero, conversacionId, saldo } = {}
     <label>Monto (${CONFIG.moneda})<input id="uc-pago-monto" type="number" step="0.01" min="0.01" value="${saldoVista}"></label>
     <label>Método<select><option>Yape</option><option>Plin</option><option>Transferencia</option><option>Efectivo</option></select></label>
     <label>N.º de operación<input autocomplete="off" maxlength="80"></label>
-    <label>Foto del comprobante<input id="uc-pago-foto" type="file" accept="image/jpeg,image/png,image/webp"></label>
+    <label>Foto del comprobante <small class="muted">(o cópiala y pégala aquí con Ctrl + V)</small><input id="uc-pago-foto" type="file" accept="image/jpeg,image/png,image/webp"></label>
     <img id="uc-pago-vista" alt="Vista previa del comprobante" hidden style="max-height:165px;max-width:100%;object-fit:contain">
     <div id="uc-pago-estado" class="muted" role="status">La foto se puede revisar aquí. Todavía no se sube ni se registra un pago.</div>
     <div class="fila" style="justify-content:flex-end"><button type="button" class="btn" data-cerrar>Cerrar</button><button type="button" class="btn pri" disabled>Registrar en Unbox System</button></div>
@@ -4449,6 +4459,35 @@ function aplicarVistaBandeja() {
 <script>
 // Sugerencias de cobranza al abrir un chat (va aquí, cuando abrir() ya existe)
 { const _abrirCobranza = abrir; abrir = async function (id) { await _abrirCobranza(id); if (!VER_COMO) sugerenciasCobranza(); }; }
+/* ===== Cobranza en equipo: si otra persona de cobranza ya tiene abierto este cliente, se avisa "lo está atendiendo X" ===== */
+{
+  let latido = null;
+  const MIN_ATIENDE = 10 * 60e3;
+  async function marcarAtencion(id) {
+    clearInterval(latido); document.getElementById('aviso-atiende')?.remove();
+    if (VER_COMO || !yo || yo.rol !== 'cobranza' || !id) return;
+    const { data: c } = await sb.from('conversaciones').select('atendiendo_por, atendiendo_at').eq('id', id).maybeSingle();
+    if (sel?.id !== id) return;
+    const otro = c?.atendiendo_por && c.atendiendo_por !== yo.id && Date.now() - new Date(c.atendiendo_at).getTime() < MIN_ATIENDE;
+    if (otro) {
+      const nombre = equipo.find((e) => e.id === c.atendiendo_por)?.nombre || 'otra persona de cobranza';
+      const div = document.createElement('div'); div.id = 'aviso-atiende';
+      div.style.cssText = 'background:#FEF0C7;color:#7A2E0E;border-bottom:2px solid #F79009;padding:9px 14px;font-weight:800;font-size:13.5px;display:flex;gap:10px;align-items:center';
+      div.innerHTML = `👤 Este cliente está siendo atendido por ${esc(nombre)}. <button type="button" class="btn sm" style="margin-left:auto">Atenderlo yo</button>`;
+      div.querySelector('button').onclick = async () => { await sb.from('conversaciones').update({ atendiendo_por: yo.id, atendiendo_at: new Date().toISOString() }).eq('id', id); div.remove(); iniciarLatido(id); };
+      $('#banner')?.before(div);
+      return;
+    }
+    await sb.from('conversaciones').update({ atendiendo_por: yo.id, atendiendo_at: new Date().toISOString() }).eq('id', id);
+    iniciarLatido(id);
+  }
+  function iniciarLatido(id) {
+    clearInterval(latido);
+    latido = setInterval(() => { if (sel?.id !== id || document.hidden) return; sb.from('conversaciones').update({ atendiendo_por: yo.id, atendiendo_at: new Date().toISOString() }).eq('id', id); }, 2 * 60e3);
+  }
+  const _abrirAtiende = abrir;
+  abrir = async function (id) { await _abrirAtiende(id); marcarAtencion(id); };
+}
 iniciar();</script>
 <style>
 /* Chat más alto: todo lo de arriba y abajo de los mensajes ocupa menos espacio */
@@ -4758,8 +4797,19 @@ body.redim iframe{pointer-events:none}
   function sonar() { try { const C = new (window.AudioContext || window.webkitAudioContext)(); [0, .2, .4, .8, 1, 1.2].forEach((t) => { const o = C.createOscillator(), g = C.createGain(); o.type = 'square'; o.frequency.value = t < .7 ? 988 : 1319; g.gain.value = .12; o.connect(g); g.connect(C.destination); o.start(C.currentTime + t); o.stop(C.currentTime + t + .14); }); } catch (x) {} }
   const usuario = () => (typeof yo !== 'undefined' && yo) ? yo : null;
   const puede = () => { const u = usuario(); return u && ['cobranza', 'admin', 'supervisora'].includes(u.rol); };
-  function abrirChat(a) {
+  // Al abrir la alerta queda tomada por quien la abrió: desaparece para el resto del equipo
+  async function tomar(a) {
+    const u = usuario(); if (!u) return true;
+    const { data } = await sb.from('cobranza_alertas_pago').update({ atendida_at: new Date().toISOString(), atendida_por: u.id }).eq('id', a.id).is('atendida_at', null).select('id');
+    if (data?.length) return true;
+    const { data: r } = await sb.from('cobranza_alertas_pago').select('atendida_por').eq('id', a.id).maybeSingle();
+    const quien = r?.atendida_por ? (await sb.from('perfiles').select('nombre').eq('id', r.atendida_por).maybeSingle()).data?.nombre : null;
+    if (r?.atendida_por && r.atendida_por !== u.id) { try { toast(`Este cliente ya lo está atendiendo ${quien || 'otra persona de cobranza'}`); } catch (x) {} }
+    return true;
+  }
+  async function abrirChat(a) {
     if (!a.conversacion_id) return;
+    await tomar(a);
     if (typeof abrir === 'function' && typeof ir === 'function' && document.getElementById('chat')) { ir('chats'); abrir(a.conversacion_id); }
     else location.href = `./?chat=${a.conversacion_id}&desde=cobranza`;
   }
@@ -4792,11 +4842,13 @@ body.redim iframe{pointer-events:none}
       if (b.dataset.x === 'min') { minim = !minim; revisar(); return; }
       if (b.dataset.x === 'todo') { b.disabled = true; await sb.from('cobranza_alertas_pago').update({ atendida_at: new Date().toISOString(), atendida_por: usuario()?.id }).in('id', l.map((x) => x.id)); revisar(); return; }
       const a = l.find((x) => String(x.id) === (b.dataset.c || b.dataset.ok)); if (!a) return;
-      if (b.dataset.c) abrirChat(a);
+      if (b.dataset.c) { b.disabled = true; await abrirChat(a); revisar(); return; }
       if (b.dataset.ok) { b.disabled = true; await sb.from('cobranza_alertas_pago').update({ atendida_at: new Date().toISOString(), atendida_por: usuario()?.id }).eq('id', a.id); revisar(); }
     };
   }
   document.addEventListener('click', () => { if (window.Notification && Notification.permission === 'default') Notification.requestPermission(); }, { once: true });
   setTimeout(revisar, 3000); setInterval(revisar, 15000);
+  // En vivo: cuando otra persona toma una alerta, se quita aquí al instante
+  setTimeout(() => { try { if (puede()) sb.channel('ap-alertas').on('postgres_changes', { event: '*', schema: 'public', table: 'cobranza_alertas_pago' }, () => revisar()).subscribe(); } catch (x) {} }, 4000);
 })();
 </script>

@@ -13,7 +13,7 @@ function fixture({rol='admin',asignada='ana'}={}){
 test('confirma el guardado del chat exacto antes de actualizar la interfaz',async()=>{
  const f=fixture(),p=f.caja.guardarAsesoraChat(f.a,'belen');
  assert.equal(f.a.asignada_a,'ana');assert.equal(f.calls[0].tabla,'conversaciones');
- assert.deepEqual({...f.calls[0].cambio},{asignada_a:'belen'});
+ assert.equal(f.calls[0].cambio.asignada_a,'belen');assert.ok(f.calls[0].cambio.asignacion_manual_at);
  assert.deepEqual(f.calls[0].filtros,[['eq','id','A'],['eq','asignada_a','ana']]);
  f.recibir({id:'A',asignada_a:'belen'});assert.equal(await p,true);assert.equal(f.a.asignada_a,'belen');assert.match(f.mensajes.at(-1),/actualizada/);
 });

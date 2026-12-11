@@ -111,7 +111,7 @@ test('Cobranza: compromisos, avisos, cambio de día en Lima y cierre (sin servic
     assert.equal(await alertas.locator('[data-al="c:2:2026-12-11"]').count(), 0);
     assert.equal(await alertas.locator('[data-al="a27"]').count(), 0);
 
-    await card('1').locator('.estado-cob').click();
+    await card('1').locator('[data-a="menu-estado"]').click();
     await page.locator('#modal [data-a="pago"]').click();
     await page.getByRole('button', { name: /Guardar pago/ }).click();
     await page.locator('#p-err').getByText(/N.º de operación/).waitFor();
@@ -134,10 +134,10 @@ test('Cobranza: compromisos, avisos, cambio de día en Lima y cierre (sin servic
     await card('3').waitFor();
     await alertas.locator('[data-al="c:3:2026-12-10"]').waitFor({ state: 'detached' });
     assert.equal(await alertas.locator('[data-al="c:4:2026-12-08"]').count(), 1);
-    assert.equal(await contenido.getByRole('heading', { name: 'Acordados para hoy · 12', exact: true }).count(), 1);
+    assert.equal(await contenido.getByRole('heading', { name: 'Acordados para hoy · 13', exact: true }).count(), 1);
     assert.equal(await contenido.getByRole('heading', { name: 'Vencidos que siguen abiertos · 1', exact: true }).count(), 1);
     assert.equal(await card('5').count(), 0);
-    assert.equal(await card('6').count(), 0);
+    assert.equal(await card('6').count(), 1); // cobranza en equipo: se ve la cartera de la otra gestora;
     assert.equal(await card('7').count(), 0);
 
     // Reprogramar desde la interfaz guarda el tipo y la fecha, y quita el aviso de hoy.
@@ -173,8 +173,8 @@ test('Cobranza: compromisos, avisos, cambio de día en Lima y cierre (sin servic
     // La vista del asesor solo tiene una barra; abrir WhatsApp no equivale a enviar.
     await page.locator('button[data-tab="lista"]').click();
     await page.locator('button[data-fl="todos"]').click();
-    const barra=card('1').locator('.estado-cob');
-    assert.equal(await barra.textContent(),'Por contactar');
+    const barra=card('1').locator('[data-a="menu-estado"]');
+    assert.equal(await barra.textContent(),'Por contactar ▾');
     assert.equal(await card('1').locator('[data-a]').count(),1);
     // Guardado desde la tarjeta se refleja en el pedido de la otra vista.
     await page.locator('button[data-tab="caliente"]').click();
@@ -182,37 +182,33 @@ test('Cobranza: compromisos, avisos, cambio de día en Lima y cierre (sin servic
     await casoTarjeta.locator('[data-resultado-gestion]').selectOption('no_contesta');
     await casoTarjeta.locator('[data-a="guardar-resultado"]').click();
     await page.locator('button[data-tab="lista"]').click();
-    await card('1').getByRole('button',{name:'No responde: ver detalle del pedido'}).waitFor();
+    await card('1').getByRole('button',{name:'No contesta ▾'}).waitFor();
     await barra.click();
     await page.locator('#modal [data-a="wa"]').click();
     await page.locator('#modal [data-p]').first().click();
-    assert.equal(await barra.textContent(),'No responde');
+    assert.equal(await barra.textContent(),'No contesta ▾');
     assert.equal(await page.evaluate(()=>window.__prueba.inserts.filter(x=>x.accion==='whatsapp').length),0);
     await page.getByRole('button',{name:'Ya lo envié',exact:true}).click();
-    await card('1').getByRole('button',{name:'Contactado: ver detalle del pedido'}).waitFor();
-    assert.equal(await barra.evaluate(b=>b.classList.contains('contactado')),true);
+    await card('1').getByRole('button',{name:'Contactado ▾'}).waitFor();
     await page.evaluate(()=>{window.__prueba.pagoOk=true;});
     await barra.click();
     await page.locator('#modal [data-a="pago"]').click();
     await page.locator('#f-pago input[name="op"]').fill('456789');
     await page.locator('#p-ok').click();
-    await card('1').getByRole('button',{name:'Ya pagó: ver detalle del pedido'}).waitFor();
-    assert.equal(await barra.evaluate(b=>b.classList.contains('pagado')),true);
+    await card('1').getByRole('button',{name:'Ya pagó ▾'}).waitFor();
     await page.locator('button[data-fl="faltan"]').click();
     assert.equal(await card('1').count(),0);
     await page.locator('button[data-fl="pagados"]').click();
     assert.equal(await card('1').count(),1);
     await page.locator('button[data-fl="todos"]').click();
     const rechazado=card('7');
-    await rechazado.getByRole('button',{name:'No recogerá: ver detalle del pedido'}).click();
-    await page.locator('#modal [data-resultado-gestion]').selectOption('retorno');
+    await rechazado.getByRole('button',{name:'No recogerá ▾'}).click();
     page.once('dialog',d=>d.dismiss());
-    await page.locator('#modal [data-a="guardar-resultado"]').click();
+    await page.locator('#modal [data-e="retornar"]').click();
     assert.equal(await page.evaluate(()=>window.__prueba.inserts.filter(x=>x.accion==='retorno').length),0);
     page.once('dialog',d=>d.accept());
-    await page.locator('#modal [data-a="guardar-resultado"]').click();
-    await page.locator('#modal').getByRole('button',{name:'Cerrar',exact:true}).click();
-    await rechazado.getByRole('button',{name:'Marcado para retorno: ver detalle del pedido'}).waitFor();
+    await page.locator('#modal [data-e="retornar"]').click();
+    await rechazado.getByRole('button',{name:'Retornar ▾'}).waitFor();
     assert.equal(await page.evaluate(()=>window.__prueba.inserts.filter(x=>x.accion==='retorno').length),1);
     // En Mi lista del día, el calendario filtra días locales de forma inclusiva.
     await page.evaluate(async()=>{
