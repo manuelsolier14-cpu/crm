@@ -249,12 +249,13 @@ const TABS = {
   sin_llamar: { t: '📵 Faltan llamadas', a: 'Clientes urgentes que todavía no tienen sus 2 llamadas de hoy' },
   contesto: { t: '✅ Contestó', a: 'Gestionados hoy: contestaron' },
   no_contesta: { t: '📵 No contesta', a: 'Gestionados hoy: no contestaron (vuelve a llamar o manda WhatsApp)' },
+  rellamar: { t: '📞 Volver a llamar', a: 'No contestaron en días anteriores. Siguen aquí hasta que contesten o les agendes un compromiso, para que no se pierdan al cambiar el día.' },
   preparar: { t: '🟠 Preparar', a: 'Mandar WhatsApp de aviso; llamar si no responde' },
   rescate: { t: '✖ Rechazados / retorno', a: 'Lista del día de rechazados: solo se manda a retorno (devolución) si el pedido tiene MÁS de 2 unidades' },
   automatico: { t: '🔵 Automático', a: 'Lo atiende el WhatsApp; no gastes llamadas aquí' },
   cerrado: { t: '💰 Cobrados y entregados hoy', a: 'Todo lo que se logró hoy' },
 };
-const GRUPOS_TABS = [['Mi lista', ['general', 'lista', 'guias']], ['Compromisos', ['top', 'promete']], ['Prioridad', ['caliente', 'tibio', 'frio', 'sin_llamar']], ['Gestionados hoy', ['contesto', 'no_contesta']], ['Otros', ['preparar', 'automatico', 'rescate', 'cerrado']]];
+const GRUPOS_TABS = [['Mi lista', ['general', 'lista', 'guias']], ['Compromisos', ['top', 'promete', 'rellamar']], ['Prioridad', ['caliente', 'tibio', 'frio', 'sin_llamar']], ['Gestionados hoy', ['contesto', 'no_contesta']], ['Otros', ['preparar', 'automatico', 'rescate', 'cerrado']]];
 const ESTADOS = { contesto: '✅ Contestó hoy', no_contesta: '📵 No contesta hoy', promete: '📅 Compromiso' };
 let llam = {}, META_LL = 2, marca = {}, extra = {};
 let filtroLista = 'faltan';
@@ -406,7 +407,9 @@ function grupos(mios) {
   const hoy = hoyLima();
   const abiertos = mios.filter((x) => x.nivel !== 'cerrado');
   const ordinarios = abiertos.filter((x) => !fechaCompromiso(x));
-  const libres = ordinarios.filter((x) => !estadoHoy(x));
+  // «No contesta» de días anteriores: no vuelven sin marca a las listas de prioridad, quedan en «Volver a llamar» hasta que se gestionen.
+  const porRellamar = ordinarios.filter((x) => !estadoHoy(x) && x.etapa === 'no_contesta' && x.nivel !== 'automatico' && x.nivel !== 'rescate');
+  const libres = ordinarios.filter((x) => !estadoHoy(x) && !porRellamar.includes(x));
   const porPuntaje = (a, b) => a.nivel_orden - b.nivel_orden || b.puntaje - a.puntaje;
   const porFecha = (a, b) => fechaCompromiso(a).localeCompare(fechaCompromiso(b)) || porPuntaje(a, b);
   const L = {};
@@ -418,6 +421,7 @@ function grupos(mios) {
   L.tibio = libres.filter((x) => x.nivel === 'cobrar_hoy' && !L.caliente.includes(x)).sort((a, b) => (a.dias_en_agencia ?? 0) - (b.dias_en_agencia ?? 0) || b.puntaje - a.puntaje);
   L.frio = libres.filter((x) => x.nivel === 'se_pierde').sort((a, b) => (b.dias_en_agencia ?? 0) - (a.dias_en_agencia ?? 0) || b.puntaje - a.puntaje);
   for (const k of ['contesto', 'no_contesta']) L[k] = ordinarios.filter((x) => estadoHoy(x) === k).sort(porPuntaje);
+  L.rellamar = porRellamar.sort((a, b) => String(a.ultima_gestion_at || '').localeCompare(String(b.ultima_gestion_at || '')) || porPuntaje(a, b));
   L.preparar = libres.filter((x) => x.nivel === 'preparar');
   L.rescate = ordinarios.filter((x) => x.nivel === 'rescate').sort((a, b) => unidades(b) - unidades(a) || b.saldo - a.saldo);
   L.automatico = libres.filter((x) => x.nivel === 'automatico');
@@ -489,7 +493,7 @@ function pintar() {
   <section class="contenido">
   ${TABS[tab].a ? `<div class="ayuda"><b>${TABS[tab].t}</b> · ${TABS[tab].a}</div>` : ''}
   ${tab === 'cerrado' && listas.cerrado.length ? `<div class="card resumen"><span>💰 ${listas.cerrado.filter((x) => x.cobrado_at && diaLima(x.cobrado_at) === hoy).length} cobrados</span><span>📦 ${listas.cerrado.filter((x) => x.entregado_at && diaLima(x.entregado_at) === hoy).length} entregados</span><span style="color:#067647">Total ${soles(S(listas.cerrado))}</span></div>` : ''}
-  ${tab === 'guias' ? vistaGuias() : tab === 'general' ? vistaGeneral(listas.general, mios) : tab === 'lista' ? vistaLista(listas.lista) : tab === 'rescate' ? vistaRescate(listas.rescate) : tab === 'top' ? vistaSeguimientos(hoyAcordado, vencidos) : `<div class="lista">${listas[tab].map((x) => tarjeta(x)).join('') || `<div class="card vacio">${tab === 'sin_llamar' ? '🎉 ¡Todos los clientes urgentes tienen su seguimiento de hoy!' : tab === 'promete' ? 'No hay compromisos futuros.' : 'No hay clientes aquí.'}</div>`}</div>`}</section></div>`;
+  ${tab === 'guias' ? vistaGuias() : tab === 'general' ? vistaGeneral(listas.general, mios) : tab === 'lista' ? vistaLista(listas.lista) : tab === 'rescate' ? vistaRescate(listas.rescate) : tab === 'top' ? vistaSeguimientos(hoyAcordado, vencidos) : `<div class="lista">${listas[tab].map((x) => tarjeta(x)).join('') || `<div class="card vacio">${tab === 'sin_llamar' ? '🎉 ¡Todos los clientes urgentes tienen su seguimiento de hoy!' : tab === 'promete' ? 'No hay compromisos futuros.' : tab === 'rellamar' ? 'No hay clientes pendientes de volver a llamar.' : 'No hay clientes aquí.'}</div>`}</div>`}</section></div>`;
   document.querySelectorAll('[data-tab]').forEach((b) => b.onclick = () => { tab = b.dataset.tab; pintar(); });
   document.querySelectorAll('[data-fl]').forEach((b) => b.onclick = () => { filtroLista = b.dataset.fl; pintar(); });
   if (tab === 'lista') conectarCalendarioLista();
@@ -983,7 +987,7 @@ function tarjeta(x, n, busq) {
       <div style="font-weight:800;font-size:15px">${esc(x.cliente || 'Pedido ' + x.numero)}</div>
       <div class="muted" style="font-size:12.5px">${'#' + esc(x.numero)} · ${esc(x.courier || '')}${x.agencia_nombre ? ' · ' + esc(x.agencia_nombre) : ''} · ${esc([x.provincia, x.departamento].filter(Boolean).join(', '))}</div></div></div>
       <div style="text-align:right"><div class="saldo">${soles(x.saldo)}</div>${!cerrado && !agendado ? `<span class="pts" title="Puntaje de prioridad">${x.puntaje}</span>` : ''}</div></div>
-    <div class="fila">${cerrado ? `<span class="tag cerrado">${logro}</span>` : agendado ? '' : `<span class="tag ${x.nivel}">${NIVELES[x.nivel]?.t || x.nivel}</span>`}${cerrado ? '' : insigniaPromesa(x)}<span class="motivo">${cerrado || agendado ? '' : esc(x.motivo)}</span>${dias && !cerrado ? `<span class="muted">· ${dias}</span>` : ''}${cerrado || agendado ? '' : insigniaLlamadas(x)}${x.nivel === 'rescate' ? (uds > 2 ? `<span class="ret si">🔁 Mandar a retorno (${uds} uds)</span>` : `<span class="ret no">⛔ No retornar (${uds} ud${uds > 1 ? 's' : ''})</span>`) : ''}</div>
+    <div class="fila">${cerrado ? `<span class="tag cerrado">${logro}</span>` : agendado ? '' : `<span class="tag ${x.nivel}">${NIVELES[x.nivel]?.t || x.nivel}</span>`}${cerrado ? '' : insigniaPromesa(x)}${!cerrado && !st && x.etapa === 'no_contesta' && x.ultima_gestion_at ? `<span class="tag no_contesta">📵 No contestó el ${new Date(x.ultima_gestion_at).toLocaleDateString('es-PE', { day: '2-digit', month: '2-digit', timeZone: 'America/Lima' })}</span>` : ''}<span class="motivo">${cerrado || agendado ? '' : esc(x.motivo)}</span>${dias && !cerrado ? `<span class="muted">· ${dias}</span>` : ''}${cerrado || agendado ? '' : insigniaLlamadas(x)}${x.nivel === 'rescate' ? (uds > 2 ? `<span class="ret si">🔁 Mandar a retorno (${uds} uds)</span>` : `<span class="ret no">⛔ No retornar (${uds} ud${uds > 1 ? 's' : ''})</span>`) : ''}</div>
     <div class="muted" style="font-size:12.5px">${esc(x.producto || '')}${x.adelanto > 0 ? ` · adelantó ${soles(x.adelanto)}` : ' · sin adelanto'}${x.intentos ? ` · ${x.intentos} intento(s)` : ''}${(esFiltroTodos() || busq) && x.cobrador ? ` · <b>${esc(x.cobrador)}</b>` : ''}</div>
     ${barraCobranza(x,true)}
     ${cajaClave(x)}
