@@ -119,7 +119,7 @@ svg.i{width:18px;height:18px;flex:0 0 18px;stroke:currentColor;fill:none;stroke-
 #tour-caja .k{font-size:11px;font-weight:700;color:#0284C7;letter-spacing:.06em;text-transform:uppercase}
 td.dens-s{padding:5px 10px}
 .av{width:34px;height:34px;border-radius:50%;background:var(--p3);border:1px solid var(--bd);display:flex;align-items:center;justify-content:center;font-weight:600;font-size:12px;flex:0 0 34px;position:relative}
-.av .wa{position:absolute;right:-3px;bottom:-3px;width:14px;height:14px;border-radius:50%;background:#25D366;border:2px solid var(--p1)}.av .wa.messenger{background:#0084FF}.av .wa.instagram{background:linear-gradient(45deg,#f58529,#dd2a7b,#8134af)}.canal-tag{font-size:10.5px;font-weight:700;border-radius:6px;padding:1px 6px;color:#fff;white-space:nowrap}.canal-tag.messenger{background:#0084FF}.canal-tag.instagram{background:linear-gradient(45deg,#f58529,#dd2a7b,#8134af)}
+.av .wa{position:absolute;right:-3px;bottom:-3px;width:14px;height:14px;border-radius:50%;background:#25D366;border:2px solid var(--p1)}.av .wa.messenger{background:#0084FF}.av .wa.instagram{background:linear-gradient(45deg,#f58529,#dd2a7b,#8134af)}.av .wa.tiktok{background:#101828}.canal-tag{font-size:10.5px;font-weight:700;border-radius:6px;padding:1px 6px;color:#fff;white-space:nowrap}.canal-tag.messenger{background:#0084FF}.canal-tag.instagram{background:linear-gradient(45deg,#f58529,#dd2a7b,#8134af)}.canal-tag.tiktok{background:#101828}
 #main{flex:1;min-width:0;display:flex;flex-direction:column;min-height:0}
 .vista{flex:1;min-height:0;display:flex}
 .pagina{flex:1;overflow:auto;padding:22px 26px;display:flex;flex-direction:column;gap:18px}
@@ -478,14 +478,17 @@ const esJefa = () => yo && (yo.rol === 'admin' || yo.rol === 'supervisora');
 
 function toast(t) { const el = $('#toast'); el.textContent = t; el.classList.remove('hidden'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.add('hidden'), 3800); }
 let paginasMeta = {};
-const telVer = (t) => /^fb:/.test(t || '') ? 'Messenger' : /^ig:/.test(t || '') ? 'Instagram' : '+' + (t || '');
-const canalTag = (c) => c?.canal === 'messenger' || c?.canal === 'instagram' ? `<span class="canal-tag ${c.canal}">${c.canal === 'messenger' ? 'Messenger' : 'Instagram'}${paginasMeta[c.cuenta_id] ? ' · ' + esc(c.canal === 'instagram' && paginasMeta[c.cuenta_id].ig ? '@' + paginasMeta[c.cuenta_id].ig : paginasMeta[c.cuenta_id].nombre) : ''}</span>` : '';
+let cuentasTikTok = {};
+const telVer = (t) => /^fb:/.test(t || '') ? 'Messenger' : /^ig:/.test(t || '') ? 'Instagram' : /^tt:/.test(t || '') ? 'TikTok' : '+' + (t || '');
+const canalTag = (c) => c?.canal === 'tiktok' ? `<span class="canal-tag tiktok">TikTok${cuentasTikTok[c.cuenta_id] ? ' · @' + esc(cuentasTikTok[c.cuenta_id]) : ''}</span>` : c?.canal === 'messenger' || c?.canal === 'instagram' ? `<span class="canal-tag ${c.canal}">${c.canal === 'messenger' ? 'Messenger' : 'Instagram'}${paginasMeta[c.cuenta_id] ? ' · ' + esc(c.canal === 'instagram' && paginasMeta[c.cuenta_id].ig ? '@' + paginasMeta[c.cuenta_id].ig : paginasMeta[c.cuenta_id].nombre) : ''}</span>` : '';
+async function cargarCuentasTikTok() { try { const { data } = await sb.rpc('tiktok_cuentas_nombres'); cuentasTikTok = Object.fromEntries((data || []).map((x) => [x.business_id, x.usuario || x.nombre || ''])); } catch {} }
 async function cargarPaginasMeta() { try { const { data } = await sb.rpc('meta_paginas_nombres'); paginasMeta = Object.fromEntries((data || []).map((x) => [x.page_id, { nombre: x.nombre, ig: x.ig_usuario }])); } catch {} }
 async function llamar(fn, body) {
   // Los chats de Messenger e Instagram se responden por su propia conexión
   if (fn === 'whatsapp-enviar' && body?.conversacion_id) {
     const cc = sel?.id === body.conversacion_id ? sel : convs.find((x) => x.id === body.conversacion_id);
-    if (cc && !esChatWhatsApp(cc)) { fn = 'meta-mensajes'; body = { accion: 'enviar', ...body }; }
+    if (cc?.canal === 'tiktok') { if (ventanaTikTokCerrada(cc)) throw new Error('Pasaron 48 h desde su último mensaje: TikTok no deja responder hasta que el cliente vuelva a escribir.'); fn = 'tiktok-mensajes'; body = { accion: 'enviar', ...body }; }
+    else if (cc && !esChatWhatsApp(cc)) { fn = 'meta-mensajes'; body = { accion: 'enviar', ...body }; }
     else if (cc && ventanaWhatsAppCerrada(cc)) throw new Error('Ventana cerrada: elige una plantilla aprobada.');
   }
   const ir = async (tok) => fetch(`${CONFIG.supabaseUrl}/functions/v1/${fn}`, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: CONFIG.supabaseKey, Authorization: 'Bearer ' + (tok || CONFIG.supabaseKey) }, body: JSON.stringify(body) });
@@ -722,8 +725,8 @@ async function entrar() {
   try { const { data: aj } = await sb.from('ajustes').select('valor').eq('clave', 'etiquetas_cobranza').maybeSingle(); if (aj?.valor) ETIQ_COB = JSON.parse(aj.valor); } catch (e) { /* */ }
   filtrarEtiquetas();
   if (leerLocal('crm_ficha') === 'no' || innerWidth < 1250) $('#ficha').classList.add('cerrada');
-  window.__paso = 'rapidas'; await Promise.all([cargarRapidas(), cargarPaginasMeta()]);
-  window.__paso = 'meta'; revisarRegresoMeta();
+  window.__paso = 'rapidas'; await Promise.all([cargarRapidas(), cargarPaginasMeta(), cargarCuentasTikTok()]);
+  window.__paso = 'meta'; revisarRegresoMeta(); revisarRegresoTikTok();
   window.__paso = 'menu'; pintarMenu();
   window.__paso = 'convs'; setTimeout(() => { if (window.__paso !== 'listo') window.__reportar && window.__reportar('entrar() sigue en paso ' + window.__paso + ' tras 20 s', ''); }, 20000);
   if (yo.rol === 'cobranza') carpeta = 'cobro_eq'; // cobranza trabaja en equipo: abre en la lista común
@@ -817,7 +820,10 @@ async function cargarRapidas() { const { data } = await sb.from('respuestas_rapi
 <script>
 /* ======================= CHATS ======================= */
 const DURACION_VENTANA_WA = 24 * 3600e3;
-function esChatWhatsApp(c) { return !!c && !['messenger','instagram'].includes(c.canal); }
+function esChatWhatsApp(c) { return !!c && !['messenger','instagram','tiktok'].includes(c.canal); }
+const DURACION_VENTANA_TT = 48 * 3600e3;
+function ventanaTikTokCerrada(c, ahora = Date.now()) { const i = Date.parse(c?.ultimo_entrante); return c?.canal === 'tiktok' && (!Number.isFinite(i) || ahora - i >= DURACION_VENTANA_TT); }
+function textoVentanaTikTok(c) { const i = Date.parse(c?.ultimo_entrante); const r = Number.isFinite(i) ? DURACION_VENTANA_TT - (Date.now() - i) : -1; if (r <= 0) return 'Ventana de 48 h cerrada'; return `Ventana: ${Math.floor(r / 3600e3)} h ${Math.floor(r % 3600e3 / 60000)} min`; }
 function ventanaRestante(c, ahora = Date.now()) {
   const inicio = Date.parse(c?.ultimo_entrante);
   return Number.isFinite(inicio) ? DURACION_VENTANA_WA - (ahora - inicio) : -1;
@@ -887,6 +893,8 @@ const CARPETAS = [
   { id: 'cobro_eq', t: '💰 Clientes de cobranza (equipo)', i: 'bandeja', f: (c) => COBRO_IDS.has(c.id), solo: () => veCobranza() },
   { id: 'redes', t: 'Messenger / Instagram', i: 'todo', f: (c) => ['messenger', 'instagram'].includes(c.canal) },
   { id: 'redes_mios', t: 'Mis Messenger / Instagram', i: 'bandeja', f: (c) => ['messenger', 'instagram'].includes(c.canal) && c.asignada_a === yo.id },
+  { id: 'tiktok', t: 'TikTok', i: 'todo', f: (c) => c.canal === 'tiktok' },
+  { id: 'tiktok_mios', t: 'Mis TikTok', i: 'bandeja', f: (c) => c.canal === 'tiktok' && c.asignada_a === yo.id },
   { id: 'libres', t: 'Sin asignar', i: 'sinasig', f: (c) => !c.asignada_a },
   { id: 'sinresp', t: 'Sin responder', i: 'respuesta', f: sinResponder },
   { id: 'seguim', t: 'Seguimiento', i: 'estrella', f: (c) => (c.seguimientos || 0) > 0 && !['venta', 'perdido'].includes(c.etapa) },
@@ -1305,7 +1313,7 @@ function pintarCabecera() {
   $('#chat-head').innerHTML = `<button class="btn ico" id="volver" title="Volver" style="display:none">←</button>
     <div class="av">${esc(iniciales(c.contactos?.nombre || c.contactos?.telefono))}<span class="wa ${c.canal || ''}"></span></div>
     <div style="flex:1;min-width:150px"><div style="font-weight:700;font-size:15px">${esc(c.contactos?.nombre || telVer(c.contactos?.telefono))}</div>
-      <div class="muted" style="font-size:12px">${canalTag(c) || '+' + esc(c.contactos?.telefono)}${esChatWhatsApp(c) ? ' · <span id="estado-ventana">' + textoVentana(c) + '</span>' : ''}</div></div>
+      <div class="muted" style="font-size:12px">${canalTag(c) || '+' + esc(c.contactos?.telefono)}${esChatWhatsApp(c) ? ' · <span id="estado-ventana">' + textoVentana(c) + '</span>' : c.canal === 'tiktok' ? ' · ' + textoVentanaTikTok(c) : ''}</div></div>
     ${asig}
     <label class="fila" style="flex-direction:row;gap:8px;font-size:13px;color:var(--tx);font-weight:600" title="Prende para que el bot responda solo">${ic('bot')}Bot <span class="sw"><input type="checkbox" id="bot-on" ${bot ? 'checked' : ''}><span></span></span></label>
     <button class="btn ico" id="ver-ficha" title="Mostrar u ocultar el panel del cliente">${ic('ficha')}</button>
@@ -2390,6 +2398,8 @@ async function vistaConexiones() {
       ${tarjeta('➕', 'Agregar WhatsApp', 'Otro número', 'Conecta otro número a la API oficial de Meta. Pídeselo a Claude: él hace todo, tú solo copias y pegas.', estado(false, 'Disponible'))}</div>
     <h3>Messenger e Instagram</h3>
     <div class="card col" style="gap:10px" id="cx-meta"><div class="muted">Cargando páginas…</div></div>
+    <h3>TikTok</h3>
+    <div class="card col" style="gap:10px" id="cx-tt"><div class="muted">Cargando cuentas…</div></div>
     <h3>Integraciones</h3>
     <div class="conx">
       ${tarjeta('🛍️', 'Shopify', 'Pedidos y productos', `Tienda: ${esc(x.shopify?.dominio || '—')}<br>${x.shopify?.ultima_sincronizacion ? 'Productos actualizados ' + horaLarga(x.shopify.ultima_sincronizacion) : 'Productos sin traer'}`, estado(x.shopify?.webhook_listo, x.shopify?.webhook_listo ? 'Recibe pedidos' : 'Falta webhook'), `<button class="btn sm" data-ir="confirmacion">Administrar</button>`)}
@@ -2397,11 +2407,10 @@ async function vistaConexiones() {
       ${tarjeta('📸', 'Instagram', 'Comentarios y mensajes', 'Responde comentarios y manda DM con palabras clave.', estado(x.instagram?.conectado))}
       ${tarjeta('📘', 'Facebook', 'Página y comentarios', 'Responde y oculta comentarios de tu página y tus anuncios.', estado(x.facebook?.conectado))}
       ${tarjeta('📦', 'Unbox System', 'ERP · pedidos, envíos y cobranza', 'Los pedidos del ERP llegan solos cada 3 minutos; cada venta confirmada aquí se crea o confirma en el ERP con su asesora. Cobranza se llena desde el ERP.', estado(true))}
-      ${tarjeta('🎵', 'TikTok', 'Mensajes y comentarios', 'Requiere aprobación de TikTok para desarrolladores.', estado(false, 'Muy pronto'))}
     </div>`;
   $('#cx-rec').onclick = vistaConexiones;
   $$('[data-ir]', cont).forEach((b) => b.onclick = () => ir(b.dataset.ir));
-  pintarMetaConexion();
+  pintarMetaConexion(); pintarTikTokConexion();
 }
 const META_REDIRECT = location.origin + location.pathname;
 async function pintarMetaConexion() {
@@ -2416,6 +2425,30 @@ async function pintarMetaConexion() {
       location.href = `https://www.facebook.com/v21.0/dialog/oauth?client_id=${cfg.app_id}&config_id=${cfg.config_id}&response_type=code&override_default_response_type=true&redirect_uri=${encodeURIComponent(META_REDIRECT)}&state=${st}`;
     } catch (e) { toast(e.message); } };
   $$('[data-mp]', box).forEach((x) => x.onchange = async () => { const { error } = await sb.rpc('meta_pagina_activar', { p_page: x.dataset.mp, p_activo: x.checked }); toast(error ? error.message : (x.checked ? 'Esta página entra al CRM' : 'Esta página ya no entra al CRM')); });
+}
+const TT_REDIRECT = location.origin + location.pathname;
+async function pintarTikTokConexion() {
+  const box = $('#cx-tt'); if (!box) return;
+  let cfg = {}; try { cfg = await llamar('tiktok-mensajes', { accion: 'config' }); } catch (e) { box.innerHTML = '<div class="muted">La conexión de TikTok aún no está instalada en el CRM.</div>'; return; }
+  const { data } = await sb.rpc('tiktok_cuentas_lista'); const l = data || [];
+  box.innerHTML = `<div class="entre"><div><b>Cuentas de TikTok</b><div class="muted" style="font-size:12.5px">Los mensajes directos de TikTok llegan a Chats con su etiqueta negra y el bot responde igual que en WhatsApp. TikTok solo deja responder hasta 48 h después del último mensaje del cliente, con texto o una imagen. ${cfg.activo ? '' : '<b>Recepción apagada.</b>'}</div></div>${esJefa() && cfg.listo ? `<button class="btn pri" id="cx-tt-con">🎵 ${l.length ? 'Agregar otra cuenta' : 'Conectar TikTok'}</button>` : ''}</div>
+    ${l.length ? `<div class="tabla"><table><thead><tr><th>Cuenta</th><th>Estado</th><th>Recibir</th></tr></thead><tbody>${l.map((t) => `<tr><td><div class="fila" style="gap:8px">${t.foto ? `<img src="${esc(t.foto)}" style="width:26px;height:26px;border-radius:50%">` : ''}<b>${t.usuario ? '@' + esc(t.usuario) : esc(t.nombre || t.business_id)}</b></div></td><td>${t.error ? `<span style="color:var(--er,#DC2626)">${esc(t.error)}</span>` : 'Conectada'}</td><td><span class="sw"><input type="checkbox" data-tt="${esc(t.business_id)}" ${t.activo ? 'checked' : ''}><span></span></span></td></tr>`).join('')}</tbody></table></div>` : `<div class="muted">${cfg.listo ? 'Aún no hay cuentas conectadas.' : 'Falta que TikTok apruebe la app del CRM.'}</div>`}`;
+  if ($('#cx-tt-con')) $('#cx-tt-con').onclick = () => {
+    const st = 'tt' + Math.random().toString(36).slice(2, 10); guardarLocal('crm_tt_state', st);
+    location.href = `https://www.tiktok.com/v2/auth/authorize?client_key=${encodeURIComponent(cfg.app_id)}&response_type=code&scope=${encodeURIComponent(cfg.alcances)}&redirect_uri=${encodeURIComponent(TT_REDIRECT)}&state=${st}`;
+  };
+  $$('[data-tt]', box).forEach((x) => x.onchange = async () => { const { error } = await sb.rpc('tiktok_cuenta_activar', { p_business_id: x.dataset.tt, p_activo: x.checked }); toast(error ? error.message : (x.checked ? 'Esta cuenta entra al CRM' : 'Esta cuenta ya no entra al CRM')); });
+}
+async function revisarRegresoTikTok() {
+  const u = new URL(location.href); const code = u.searchParams.get('code'), st = u.searchParams.get('state');
+  if (!st || !st.startsWith('tt')) return;
+  history.replaceState(null, '', TT_REDIRECT);
+  if (u.searchParams.get('error')) return toast('No se conectó TikTok: ' + (u.searchParams.get('error_description') || 'cancelado'));
+  if (!code || st !== leerLocal('crm_tt_state')) return toast('No se pudo verificar el regreso de TikTok. Inténtalo de nuevo.');
+  toast('Conectando tu cuenta de TikTok…');
+  try { const r = await llamar('tiktok-mensajes', { accion: 'conectar', code, redirect_uri: TT_REDIRECT });
+    toast(`✓ TikTok conectado${r.usuario ? ': @' + r.usuario : ''}`); await cargarCuentasTikTok(); ir('conexiones');
+  } catch (e) { toast(e.message); }
 }
 async function revisarRegresoMeta() {
   const u = new URL(location.href); const code = u.searchParams.get('code'), st = u.searchParams.get('state');
@@ -4427,6 +4460,7 @@ function aplicarVistaBandeja() {
   for (const k of CARPETAS) {
     if (k.id === 'mios') k.f = (c) => c.asignada_a === quien().id;
     if (k.id === 'redes_mios') k.f = (c) => ['messenger', 'instagram'].includes(c.canal) && c.asignada_a === quien().id;
+    if (k.id === 'tiktok_mios') k.f = (c) => c.canal === 'tiktok' && c.asignada_a === quien().id;
     if (k.id === 'postventa') k.solo = () => ocultaPostventa() || (VER_COMO && VER_COMO.rol === 'asesora');
     if (k.id === 'cobro') { const s0 = k.solo; k.solo = () => !VER_COMO && (!s0 || s0()); }
     if (k.id === 'cobro_eq') { const s0 = k.solo; k.solo = () => (VER_COMO ? VER_COMO.rol === 'cobranza' : (!s0 || s0())); }

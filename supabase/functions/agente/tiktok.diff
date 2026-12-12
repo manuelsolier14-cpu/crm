@@ -1,0 +1,23 @@
+248a249,255
+> // TikTok: lo envía la función tiktok-mensajes (solo texto o imagen, ventana de 48 h)
+> async function enviarTikTok(telefono: string, payload: any) {
+>   const r = await fetch(`${Deno.env.get("SUPABASE_URL")}/functions/v1/tiktok-mensajes`, { method: "POST", headers: { Authorization: `Bearer ${Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")}`, "Content-Type": "application/json" }, body: JSON.stringify({ accion: "enviar_bot", telefono, payload }) });
+>   const d = await r.json().catch(() => ({}));
+>   if (!r.ok) throw new Error(d?.error ?? "TikTok rechazó el mensaje");
+>   return d?.id ?? null;
+> }
+249a257
+>   if (/^tt:/.test(String(telefono ?? ""))) return await enviarTikTok(String(telefono), payload);
+451c459
+<     const datos = { contacto_id: conv.contacto_id, conversacion_id: conv.id, estado: lima ? "pendiente" : "por_adelantar", productos: input.productos, total: input.total, adelanto, metodo_pago: lima ? "contraentrega" : "adelanto", courier: input.tipo_entrega === "agencia" ? "shalom" : (lima ? "motorizado" : null), tipo_entrega: input.tipo_entrega, recibe: input.nombre_completo, celular: /^(fb|ig):/.test(String(conv.contactos?.telefono ?? "")) ? ((await sb.from("conversaciones").select("borrador").eq("id", conv.id).single()).data?.borrador?.celular ?? null) : (conv.contactos?.telefono ?? null), departamento: input.departamento, provincia: input.provincia, distrito: input.distrito, direccion: input.direccion, referencia: input.referencia ?? null };
+---
+>     const datos = { contacto_id: conv.contacto_id, conversacion_id: conv.id, estado: lima ? "pendiente" : "por_adelantar", productos: input.productos, total: input.total, adelanto, metodo_pago: lima ? "contraentrega" : "adelanto", courier: input.tipo_entrega === "agencia" ? "shalom" : (lima ? "motorizado" : null), tipo_entrega: input.tipo_entrega, recibe: input.nombre_completo, celular: /^(fb|ig|tt):/.test(String(conv.contactos?.telefono ?? "")) ? ((await sb.from("conversaciones").select("borrador").eq("id", conv.id).single()).data?.borrador?.celular ?? null) : (conv.contactos?.telefono ?? null), departamento: input.departamento, provincia: input.provincia, distrito: input.distrito, direccion: input.direccion, referencia: input.referencia ?? null };
+675c683
+<     if (!/^(fb|ig):/.test(String(ctx.conv.contactos?.telefono ?? ""))) extra += `\nCELULAR DEL CLIENTE (es el número de este WhatsApp, ya lo tienes, no lo pidas): ${String(ctx.conv.contactos?.telefono ?? "").replace(/^51/, "")}`;
+---
+>     if (!/^(fb|ig|tt):/.test(String(ctx.conv.contactos?.telefono ?? ""))) extra += `\nCELULAR DEL CLIENTE (es el número de este WhatsApp, ya lo tienes, no lo pidas): ${String(ctx.conv.contactos?.telefono ?? "").replace(/^51/, "")}`;
+679c687,688
+<   if (/^(fb|ig):/.test(String(ctx.conv?.contactos?.telefono ?? ""))) extra += `\n\nCANAL: este cliente escribe por ${String(ctx.conv.contactos.telefono).startsWith("ig:") ? "Instagram" : "Facebook Messenger"}, NO por WhatsApp, así que NO tienes su número de celular. Antes de registrar el pedido pídele su número de celular (9 dígitos) y anótalo con anotar_datos (campo celular). Los botones salen como respuestas rápidas.`;
+---
+>   if (/^tt:/.test(String(ctx.conv?.contactos?.telefono ?? ""))) extra += `\n\nCANAL: este cliente escribe por TikTok, NO por WhatsApp, así que NO tienes su número de celular. Antes de registrar el pedido pídele su número de celular (9 dígitos) y anótalo con anotar_datos (campo celular). En TikTok solo salen texto e imágenes (JPG o PNG): los botones llegan como opciones numeradas y los videos, audios o PDF no llegan, así que no los ofrezcas.`;
+>   else if (/^(fb|ig):/.test(String(ctx.conv?.contactos?.telefono ?? ""))) extra += `\n\nCANAL: este cliente escribe por ${String(ctx.conv.contactos.telefono).startsWith("ig:") ? "Instagram" : "Facebook Messenger"}, NO por WhatsApp, así que NO tienes su número de celular. Antes de registrar el pedido pídele su número de celular (9 dígitos) y anótalo con anotar_datos (campo celular). Los botones salen como respuestas rápidas.`;
