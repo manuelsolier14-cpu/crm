@@ -1218,7 +1218,7 @@ function verLlamada(id) {
       <button type="button" class="btn b-pr" data-r="promete">📅 Compromiso</button>
       <button type="button" class="btn b-ok" data-r="recogio">💰 Recogió y pagó</button>
       <button type="button" class="btn" data-r="rechaza">✖ Rechaza</button>
-      <button type="button" class="btn" data-r="nota">📝 Solo nota</button>
+      <button type="button" class="btn b-ok" data-r="recogera_hoy">📦 Recogerá hoy</button>
     </div>
     <div id="m-lfecha" class="hidden" style="display:flex;flex-direction:column;gap:6px;font-size:12px;font-weight:700;color:var(--mu)">
       <label>Tipo de compromiso <select id="m-tipo">${opcionesCompromiso}</select></label>
@@ -1238,10 +1238,16 @@ function verLlamada(id) {
     const nota = $('#m-nota').value.trim() || null, fecha = $('#m-fecha').value || null;
     if (!r) { toast('Toca primero cómo te fue (Contestó, No contesta, Compromiso…)'); return; }
     if (r === 'recogio' && !confirm('¿Confirmas que el cliente recogió el pedido y pagó el saldo?')) return;
-    if ((r === 'nota' || r === 'rechaza') && !nota) { toast('Escribe la nota primero'); $('#m-nota').focus(); return; }
+    if (r === 'rechaza' && !nota) { toast('Escribe la nota primero'); $('#m-nota').focus(); return; }
     if (r === 'promete' && (!fecha || fecha < hoyLima())) { toast('Elige la fecha acordada, desde hoy'); return; }
     const detalle = r === 'promete' ? notaCompromiso($('#m-tipo').value, nota) : nota;
-    cerrarModal(); registrar(id, r, detalle, r === 'promete' ? fecha : null);
+    cerrarModal();
+    if (r === 'recogera_hoy') {
+      if (EXTRA[id]) { EXTRA[id].estado_lista = 'recogera_hoy'; EXTRA[id].estado_lista_at = new Date().toISOString(); }
+      registrar(id, 'promete', notaCompromiso('recojo', nota ? 'Recogerá hoy · ' + nota : 'Recogerá hoy'), hoyLima(), 'recogera_hoy');
+      return;
+    }
+    registrar(id, r, detalle, r === 'promete' ? fecha : null);
   };
 }
 function plantillas(x) {
