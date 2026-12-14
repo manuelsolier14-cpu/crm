@@ -1119,7 +1119,7 @@ function tarjeta(x, n, busq) {
     <div class="muted" style="font-size:12.5px">${esc(x.producto || '')}${x.adelanto > 0 ? ` · adelantó ${soles(x.adelanto)}` : ' · sin adelanto'}${x.intentos ? ` · ${x.intentos} intento(s)` : ''}${(esFiltroTodos() || busq) && x.cobrador ? ` · <b>${esc(x.cobrador)}</b>` : ''}</div>
     ${barraCobranza(x,true)}
     ${cajaClave(x)}
-    ${x.ultima_nota ? `<div style="font-size:12.5px;background:#FFFFFFB3;border-radius:8px;padding:6px 9px">📝 ${esc(x.ultima_nota)}</div>` : ''}
+    ${cajaNotas(x)}
     ${x.nota_zentro && x.nota_zentro !== x.ultima_nota ? `<div class="muted" style="font-size:12px">Zentro: ${esc(x.nota_zentro)}</div>` : ''}
     ${cerrado ? '' : agendado ? `<div class="acciones"><span class="muted">Contactar a partir de la fecha acordada.</span><button type="button" class="btn b-pr" data-a="promete">📅 Cambiar compromiso</button>${t ? '<button type="button" class="btn b-chat" data-a="chat">🗨️ Ver conversación</button>' : ''}</div>` : `<div class="acciones">
       ${t ? `<button type="button" class="btn b-ll" data-a="llamar">📞 Llamar</button><button type="button" class="btn b-wa" data-a="wa">💬 WhatsApp</button><button type="button" class="btn b-chat" data-a="chat">🗨️ Ver conversación</button>` : '<span class="muted" style="font-size:12px">Sin celular todavía (llega en la próxima sincronización)</span>'}
@@ -1158,6 +1158,40 @@ function pedirDni(id) {
     x.dni = dni; cerrarModal(); toast('DNI guardado'); pintar(); if ($('#q').value.trim()) buscar();
   };
 }
+/* ===== 📝 Historial de notas por pedido ===== */
+const NOTAS_ABIERTAS = new Set(), NOTAS_CACHE = {}, NOMBRES_PERFIL = {};
+const ACCION_NOTA = { contesto: '✅ Contestó', no_contesta: '📵 No contesta', promete: '📅 Compromiso', recogio: '💰 Recogió y pagó', rechaza: '✖ Rechaza', nota: '📝 Nota', retorno: '🔁 Retorno', pago: '💳 Pago' };
+function listaNotas(id) {
+  const L = NOTAS_CACHE[id];
+  if (!L) return '<div class="muted" style="font-size:12px;padding:4px 2px">Cargando notas…</div>';
+  if (!L.length) return '<div class="muted" style="font-size:12px;padding:4px 2px">Todavía no hay notas.</div>';
+  return L.map((g) => {
+    const f = new Date(g.created_at).toLocaleString('es-PE', { timeZone: 'America/Lima', day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' });
+    const quien = NOMBRES_PERFIL[g.usuario_id] || '';
+    return `<div style="border-top:1px solid #EAECF0;padding:6px 2px;font-size:12.5px"><div class="muted" style="font-size:11.5px;font-weight:700">${esc(f)} · ${esc(ACCION_NOTA[g.accion] || g.accion || '')}${quien ? ' · ' + esc(quien) : ''}${g.promesa_fecha ? ' · fecha ' + esc(g.promesa_fecha) : ''}</div>${g.nota ? `<div>${esc(g.nota)}</div>` : ''}</div>`;
+  }).join('');
+}
+function cajaNotas(x) {
+  const abierta = NOTAS_ABIERTAS.has(String(x.id));
+  if (!x.ultima_nota && !abierta && !x.intentos) return '';
+  const n = NOTAS_CACHE[x.id]?.length;
+  return `<div style="font-size:12.5px;background:#FFFFFFB3;border-radius:8px;padding:6px 9px">
+    <button type="button" data-a="notas" style="all:unset;cursor:pointer;display:flex;justify-content:space-between;gap:8px;width:100%"><span>📝 ${esc(x.ultima_nota || 'Ver historial de notas')}</span><b style="white-space:nowrap;color:#175CD3">${abierta ? 'Ocultar ▴' : 'Ver todas' + (n ? ' (' + n + ')' : '') + ' ▾'}</b></button>
+    ${abierta ? `<div data-notas-lista style="margin-top:4px;max-height:260px;overflow:auto">${listaNotas(x.id)}</div>` : ''}</div>`;
+}
+async function verNotas(id, b) {
+  const k = String(id), card = b.closest('[data-id]');
+  if (NOTAS_ABIERTAS.has(k)) NOTAS_ABIERTAS.delete(k); else NOTAS_ABIERTAS.add(k);
+  const pintar = () => { const x = casoPorId(id); const caja = card?.querySelector('[data-a="notas"]')?.parentElement; if (x && caja) caja.outerHTML = cajaNotas(x); };
+  pintar();
+  if (!NOTAS_ABIERTAS.has(k)) return;
+  const { data, error } = await sb.from('cobranza_gestiones').select('accion,nota,promesa_fecha,usuario_id,created_at').eq('caso_id', id).order('created_at', { ascending: false }).limit(200);
+  if (error) { toast('No se pudieron cargar las notas'); return; }
+  NOTAS_CACHE[id] = data || [];
+  const faltan = [...new Set(NOTAS_CACHE[id].map((g) => g.usuario_id).filter((u) => u && !NOMBRES_PERFIL[u]))];
+  if (faltan.length) { const { data: ps } = await sb.from('perfiles').select('id,nombre').in('id', faltan); (ps || []).forEach((p) => { NOMBRES_PERFIL[p.id] = p.nombre; }); }
+  pintar();
+}
 function insigniaLlamadas(x) {
   const r = llam[x.id], n = r?.llamadas || 0;
   const hora = r?.ultima_llamada ? horaLima(r.ultima_llamada) : '';
@@ -1177,6 +1211,7 @@ document.addEventListener('click', async (e) => {
     a = selector.value;
     if (a === 'recogio' && !confirm('¿Confirmas que el cliente recogió el pedido y pagó el saldo?')) return;
   }
+  if (a === 'notas') return verNotas(id, b);
   if (a === 'detalle-lista') return detalleLista(id);
   if (a === 'menu-estado') return menuEstado(id, b);
   if (a === 'compromiso') return preguntar(id, 'promete', 'reprogramado');
@@ -1326,6 +1361,7 @@ function preguntar(id, a, estado = null) {
 
 async function registrar(caso_id, accion, nota, promesa_fecha, estado = null) {
   const { error } = await sb.from('cobranza_gestiones').insert({ caso_id, accion, nota, promesa_fecha, usuario_id: yo.id, ...(estado ? { estado } : {}) });
+  delete NOTAS_CACHE[caso_id]; NOTAS_ABIERTAS.delete(String(caso_id));
   if (error) { toast('No se pudo guardar: ' + error.message); return; }
   if (promesa_fecha) { const x = casoPorId(caso_id); if (x) { x.promesa_fecha = promesa_fecha; x.ultima_nota = nota; } }
   if (accion === 'whatsapp' && String(nota || '').startsWith('WhatsApp enviado:')) {
