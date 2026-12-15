@@ -484,7 +484,7 @@ const canalTagMeta = (c) => c?.canal === 'messenger' || c?.canal === 'instagram'
 async function cargarPaginasMeta() { try { const { data } = await sb.rpc('meta_paginas_nombres'); paginasMeta = Object.fromEntries((data || []).map((x) => [x.page_id, { nombre: x.nombre, ig: x.ig_usuario }])); } catch {} cargarNumerosWA(); }
 // Varios números de WhatsApp: etiqueta de la línea a la que escribió el cliente (el principal no lleva etiqueta)
 let numerosWA = {};
-async function cargarNumerosWA() { try { const { data } = await sb.from('wa_numeros').select('id,telefono,nombre,etiqueta,color,principal,activo,coexistencia,calidad,estado').order('created_at'); numerosWA = Object.fromEntries((data || []).map((x) => [x.id, x])); } catch {} }
+async function cargarNumerosWA() { try { const { data } = await sb.from('wa_numeros').select('id,telefono,nombre,etiqueta,color,principal,activo,coexistencia,calidad,estado,asesoras').order('created_at'); numerosWA = Object.fromEntries((data || []).map((x) => [x.id, x])); } catch {} }
 const numeroTag = (c) => { const n = c?.wa_numero_id && numerosWA[c.wa_numero_id]; if (!n || n.principal) return ''; const col = n.color || '#0FA968'; return `<span class="canal-tag" style="background:${col}1F;color:${col};border:1px solid ${col}55">📱 ${esc(n.etiqueta || n.telefono || 'Otra línea')}</span>`; };
 async function llamar(fn, body) {
   // Los chats de Messenger e Instagram se responden por su propia conexión
@@ -981,7 +981,9 @@ function contarNoLeidos() {
   const n = $('#n-chats'); if (n) { n.textContent = nl; n.classList.toggle('hidden', !nl); }
 }
 document.addEventListener('visibilitychange', () => { if (!VER_COMO && !document.hidden && sel && sel.no_leidos && vistaActual === 'chats') { sel.no_leidos = 0; sb.rpc('marcar_leido', { p_conv: sel.id }); pintarLista(); contarNoLeidos(); } });
-function visiblesBase() { return veTodosLosChats() ? convs : convs.filter((c) => !c.asignada_a || c.asignada_a === yo.id || COBRO_IDS.has(c.id)); }
+// Líneas de WhatsApp con asesoras fijas (ej. TikTok): un chat sin asignar de esa línea solo lo ven ellas
+const lineaAjena = (c) => { const n = c?.wa_numero_id && numerosWA[c.wa_numero_id]; return !!(n && (n.asesoras || []).length && !(n.asesoras || []).includes(yo.id)); };
+function visiblesBase() { return veTodosLosChats() ? convs : convs.filter((c) => (!c.asignada_a && !lineaAjena(c)) || c.asignada_a === yo.id || COBRO_IDS.has(c.id)); }
 // Asesoras: los clientes con pedido ya confirmado / en camino / entregado (sin venta nueva en curso) los siguen Cobranza y Logística.
 // No salen en su lista (solo en la bandeja «📦 Postventa»), salvo el chat que tiene abierto en ese momento.
 let POSTVENTA = new Set(), _pvAt = 0;
@@ -3724,12 +3726,15 @@ async function pintarNumerosWA(w) {
   const caja = $('#cx-wa'); if (!caja) return;
   await cargarNumerosWA();
   const L = Object.values(numerosWA);
-  const admin = yo?.rol === 'admin';
+  const admin = yo?.rol === 'admin', jefa = admin || yo?.rol === 'supervisora';
+  const ases = equipo.filter((p) => p.activo && p.rol === 'asesora').sort((a, b) => String(a.nombre).localeCompare(String(b.nombre)));
   const chip = (t, col) => `<span class="chip" style="color:${col};border-color:${col}55;background:${col}14">${t}</span>`;
   caja.innerHTML = L.map((n) => `<div class="card col" style="gap:8px;border-left:5px solid ${esc(n.color || '#0FA968')}">
       <div class="fila" style="gap:10px"><div style="width:42px;height:42px;border-radius:12px;background:var(--p3);display:flex;align-items:center;justify-content:center;font-size:22px">${n.coexistencia ? '🔳' : '🟢'}</div>
         <div style="min-width:0"><b>${esc(n.etiqueta || n.nombre || 'WhatsApp')}</b><div class="muted" style="font-size:12px">${esc(n.telefono || '')}${n.nombre && n.etiqueta ? ' · ' + esc(n.nombre) : ''}</div></div></div>
       <div class="fila" style="gap:6px;flex-wrap:wrap">${n.principal ? chip('⭐ Principal', '#0FA968') : ''}${n.coexistencia ? chip('WhatsApp Business por QR', '#2563EB') : chip('API oficial', '#475467')}${n.activo ? chip('Activo', '#16A34A') : chip('Apagado', '#B42318')}${n.calidad ? chip('Calidad ' + esc(n.calidad), n.calidad === 'GREEN' ? '#16A34A' : '#D97706') : ''}</div>
+      ${!n.principal && jefa ? `<div class="col" style="gap:6px"><div style="font-size:12.5px;font-weight:700">👩 Quién atiende esta línea hoy <span class="muted" style="font-weight:400">${(n.asesoras || []).length ? '(solo ellas ven estos chats)' : '(nadie fijo: se reparte entre todas)'}</span></div>
+        <div class="fila" style="gap:6px;flex-wrap:wrap">${ases.map((a) => { const on = (n.asesoras || []).includes(a.id); return `<button type="button" class="btn sm" data-wa-as="${n.id}" data-as="${a.id}" style="${on ? `background:${esc(n.color || '#7C3AED')};color:#fff;border-color:transparent` : ''}">${on ? '✓ ' : ''}${esc(String(a.nombre).split(' ')[0])}</button>`; }).join('')}</div></div>` : ''}
       ${admin ? `<div class="fila" style="justify-content:flex-end"><button class="btn sm" data-wa-ed="${n.id}">Editar</button></div>` : ''}</div>`).join('')
     + `<div class="card col" style="gap:10px"><div class="fila" style="gap:10px"><div style="width:42px;height:42px;border-radius:12px;background:var(--p3);display:flex;align-items:center;justify-content:center;font-size:22px">➕</div><div><b>Agregar WhatsApp</b><div class="muted" style="font-size:11px;text-transform:uppercase;letter-spacing:.05em">Otra línea</div></div></div>
       <div class="muted" style="font-size:12.5px">Todos los chats llegan a la misma bandeja con la etiqueta de su línea y se responden desde ese número. El bot atiende en todas.</div>
@@ -3737,6 +3742,14 @@ async function pintarNumerosWA(w) {
       <button class="btn" id="wa-con-qr">🔳 Conectar WhatsApp Business por QR</button>
       <button class="btn sm" id="wa-sync">🔄 Buscar números de mi cuenta</button>` : '<div class="muted" style="font-size:12px">Solo un administrador puede agregar números.</div>'}</div>`;
   $$('[data-wa-ed]', caja).forEach((b) => b.onclick = () => editarNumeroWA(numerosWA[b.dataset.waEd]));
+  $$('[data-wa-as]', caja).forEach((b) => b.onclick = async () => {
+    const n = numerosWA[b.dataset.waAs]; if (!n) return;
+    const set = new Set(n.asesoras || []); const id = b.dataset.as;
+    set.has(id) ? set.delete(id) : set.add(id);
+    b.disabled = true;
+    try { await llamar('wa-conectar', { accion: 'editar', id: n.id, asesoras: [...set] }); toast(set.has(id) ? `✓ ${b.textContent.replace('✓ ', '')} atiende la línea ${n.etiqueta || n.telefono}` : 'Quitada de la línea'); } catch (e) { toast(e.message); }
+    pintarNumerosWA();
+  });
   const api = $('#wa-con-api'), qr = $('#wa-con-qr'), sy = $('#wa-sync');
   if (api) api.onclick = () => conectarWA(false);
   if (qr) qr.onclick = () => conectarWA(true);
@@ -3746,10 +3759,12 @@ function editarNumeroWA(n) {
   if (!n) return;
   const c = abrirModal(`<div class="entre"><h3>📱 ${esc(n.telefono || 'Número')}</h3><button class="btn ico sm" data-cerrar>✕</button></div>
     <label>Nombre de la línea (lo ven las asesoras en cada chat)<input id="wn-et" value="${esc(n.etiqueta || '')}" placeholder="Ej.: Cobranza, Postventa, Tienda 2"></label>
+    <button type="button" class="btn sm" id="wn-tt" style="background:#7C3AED;color:#fff;align-self:flex-start">🎵 Usar como línea de TikTok</button>
     <label>Color<input id="wn-co" type="color" value="${esc(n.color || '#0FA968')}" style="height:42px;padding:4px"></label>
     <label class="fila" style="flex-direction:row;gap:8px"><input type="checkbox" id="wn-ac" ${n.activo ? 'checked' : ''}>Línea activa</label>
     ${n.principal ? '<div class="muted" style="font-size:12px">⭐ Es la línea principal: desde aquí salen los mensajes automáticos a clientes nuevos.</div>' : '<label class="fila" style="flex-direction:row;gap:8px"><input type="checkbox" id="wn-pr">Hacerla la línea principal</label>'}
     <div class="fila" style="justify-content:flex-end"><button class="btn" data-cerrar>Cancelar</button><button class="btn pri" id="wn-ok">Guardar</button></div>`);
+  $('#wn-tt', c).onclick = () => { $('#wn-et', c).value = 'TikTok'; $('#wn-co', c).value = '#7C3AED'; };
   $('#wn-ok', c).onclick = async () => {
     try {
       await llamar('wa-conectar', { accion: 'editar', id: n.id, etiqueta: $('#wn-et', c).value.trim() || null, color: $('#wn-co', c).value, activo: $('#wn-ac', c).checked, ...($('#wn-pr', c)?.checked ? { principal: true } : {}) });
