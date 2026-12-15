@@ -479,8 +479,13 @@ const esJefa = () => yo && (yo.rol === 'admin' || yo.rol === 'supervisora');
 function toast(t) { const el = $('#toast'); el.textContent = t; el.classList.remove('hidden'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.add('hidden'), 3800); }
 let paginasMeta = {};
 const telVer = (t) => /^fb:/.test(t || '') ? 'Messenger' : /^ig:/.test(t || '') ? 'Instagram' : '+' + (t || '');
-const canalTag = (c) => c?.canal === 'messenger' || c?.canal === 'instagram' ? `<span class="canal-tag ${c.canal}">${c.canal === 'messenger' ? 'Messenger' : 'Instagram'}${paginasMeta[c.cuenta_id] ? ' · ' + esc(c.canal === 'instagram' && paginasMeta[c.cuenta_id].ig ? '@' + paginasMeta[c.cuenta_id].ig : paginasMeta[c.cuenta_id].nombre) : ''}</span>` : '';
-async function cargarPaginasMeta() { try { const { data } = await sb.rpc('meta_paginas_nombres'); paginasMeta = Object.fromEntries((data || []).map((x) => [x.page_id, { nombre: x.nombre, ig: x.ig_usuario }])); } catch {} }
+const canalTag = (c) => c?.canal === 'messenger' || c?.canal === 'instagram' ? canalTagMeta(c) : numeroTag(c);
+const canalTagMeta = (c) => c?.canal === 'messenger' || c?.canal === 'instagram' ? `<span class="canal-tag ${c.canal}">${c.canal === 'messenger' ? 'Messenger' : 'Instagram'}${paginasMeta[c.cuenta_id] ? ' · ' + esc(c.canal === 'instagram' && paginasMeta[c.cuenta_id].ig ? '@' + paginasMeta[c.cuenta_id].ig : paginasMeta[c.cuenta_id].nombre) : ''}</span>` : '';
+async function cargarPaginasMeta() { try { const { data } = await sb.rpc('meta_paginas_nombres'); paginasMeta = Object.fromEntries((data || []).map((x) => [x.page_id, { nombre: x.nombre, ig: x.ig_usuario }])); } catch {} cargarNumerosWA(); }
+// Varios números de WhatsApp: etiqueta de la línea a la que escribió el cliente (el principal no lleva etiqueta)
+let numerosWA = {};
+async function cargarNumerosWA() { try { const { data } = await sb.from('wa_numeros').select('id,telefono,nombre,etiqueta,color,principal,activo,coexistencia,calidad,estado').order('created_at'); numerosWA = Object.fromEntries((data || []).map((x) => [x.id, x])); } catch {} }
+const numeroTag = (c) => { const n = c?.wa_numero_id && numerosWA[c.wa_numero_id]; if (!n || n.principal) return ''; const col = n.color || '#0FA968'; return `<span class="canal-tag" style="background:${col}1F;color:${col};border:1px solid ${col}55">📱 ${esc(n.etiqueta || n.telefono || 'Otra línea')}</span>`; };
 async function llamar(fn, body) {
   // Los chats de Messenger e Instagram se responden por su propia conexión
   if (fn === 'whatsapp-enviar' && body?.conversacion_id) {
@@ -1305,7 +1310,7 @@ function pintarCabecera() {
   $('#chat-head').innerHTML = `<button class="btn ico" id="volver" title="Volver" style="display:none">←</button>
     <div class="av">${esc(iniciales(c.contactos?.nombre || c.contactos?.telefono))}<span class="wa ${c.canal || ''}"></span></div>
     <div style="flex:1;min-width:150px"><div style="font-weight:700;font-size:15px">${esc(c.contactos?.nombre || telVer(c.contactos?.telefono))}</div>
-      <div class="muted" style="font-size:12px">${canalTag(c) || '+' + esc(c.contactos?.telefono)}${esChatWhatsApp(c) ? ' · <span id="estado-ventana">' + textoVentana(c) + '</span>' : ''}</div></div>
+      <div class="muted" style="font-size:12px">${canalTagMeta(c) || '+' + esc(c.contactos?.telefono) + ' ' + numeroTag(c)}${esChatWhatsApp(c) ? ' · <span id="estado-ventana">' + textoVentana(c) + '</span>' : ''}</div></div>
     ${asig}
     <label class="fila" style="flex-direction:row;gap:8px;font-size:13px;color:var(--tx);font-weight:600" title="Prende para que el bot responda solo">${ic('bot')}Bot <span class="sw"><input type="checkbox" id="bot-on" ${bot ? 'checked' : ''}><span></span></span></label>
     <button class="btn ico" id="ver-ficha" title="Mostrar u ocultar el panel del cliente">${ic('ficha')}</button>
@@ -2386,8 +2391,7 @@ async function vistaConexiones() {
   const w = x.whatsapp || {};
   cont.innerHTML = `<div class="cab"><div><h2>Conexiones</h2><p>Tus líneas de WhatsApp y las herramientas conectadas al CRM.</p></div><button class="btn" id="cx-rec">${ic('recargar')}Revisar</button></div>
     <h3>Líneas de WhatsApp</h3>
-    <div class="conx">${tarjeta('🟢', esc(w.nombre || 'WhatsApp'), 'Meta Cloud API', w.conectado ? `+${esc((w.numero || '').replace(/\D/g, ''))} · calidad ${esc(w.calidad || '—')} · límite ${esc(w.limite || '—')}<br>API oficial: sin riesgo de bloqueo por QR.` : esc(w.error || 'Aún no conectado.'), estado(w.conectado))}
-      ${tarjeta('➕', 'Agregar WhatsApp', 'Otro número', 'Conecta otro número a la API oficial de Meta. Pídeselo a Claude: él hace todo, tú solo copias y pegas.', estado(false, 'Disponible'))}</div>
+    <div class="conx" id="cx-wa"><div class="muted">Cargando números…</div></div>
     <h3>Messenger e Instagram</h3>
     <div class="card col" style="gap:10px" id="cx-meta"><div class="muted">Cargando páginas…</div></div>
     <h3>Integraciones</h3>
@@ -2401,6 +2405,7 @@ async function vistaConexiones() {
     </div>`;
   $('#cx-rec').onclick = vistaConexiones;
   $$('[data-ir]', cont).forEach((b) => b.onclick = () => ir(b.dataset.ir));
+  pintarNumerosWA(w);
   pintarMetaConexion();
 }
 const META_REDIRECT = location.origin + location.pathname;
@@ -3711,6 +3716,82 @@ const INTEG = {
     campos: [['pagina', 'Link o nombre de la página', 'facebook.com/unboxperu'], ['palabras', 'Palabras clave para mandar mensaje privado', 'precio, info, quiero']] },
   tiktok: { ico: '🎵', t: 'TikTok', pasos: ['TikTok pide aprobar una app de desarrollador para leer mensajes y comentarios (tarda unas semanas).', 'Deja tu @usuario y te aviso apenas TikTok lo permita.'], campos: [['usuario', '@usuario de TikTok', '@unboxperu']] },
 };
+
+/* ===== 📱 Varios números de WhatsApp: lista, editar y botón "Conectar WhatsApp" (registro insertado de Meta) ===== */
+const WA_APP_ID = '1165673909157622';
+const WA_CONFIG_ID = '';
+async function pintarNumerosWA(w) {
+  const caja = $('#cx-wa'); if (!caja) return;
+  await cargarNumerosWA();
+  const L = Object.values(numerosWA);
+  const admin = yo?.rol === 'admin';
+  const chip = (t, col) => `<span class="chip" style="color:${col};border-color:${col}55;background:${col}14">${t}</span>`;
+  caja.innerHTML = L.map((n) => `<div class="card col" style="gap:8px;border-left:5px solid ${esc(n.color || '#0FA968')}">
+      <div class="fila" style="gap:10px"><div style="width:42px;height:42px;border-radius:12px;background:var(--p3);display:flex;align-items:center;justify-content:center;font-size:22px">${n.coexistencia ? '🔳' : '🟢'}</div>
+        <div style="min-width:0"><b>${esc(n.etiqueta || n.nombre || 'WhatsApp')}</b><div class="muted" style="font-size:12px">${esc(n.telefono || '')}${n.nombre && n.etiqueta ? ' · ' + esc(n.nombre) : ''}</div></div></div>
+      <div class="fila" style="gap:6px;flex-wrap:wrap">${n.principal ? chip('⭐ Principal', '#0FA968') : ''}${n.coexistencia ? chip('WhatsApp Business por QR', '#2563EB') : chip('API oficial', '#475467')}${n.activo ? chip('Activo', '#16A34A') : chip('Apagado', '#B42318')}${n.calidad ? chip('Calidad ' + esc(n.calidad), n.calidad === 'GREEN' ? '#16A34A' : '#D97706') : ''}</div>
+      ${admin ? `<div class="fila" style="justify-content:flex-end"><button class="btn sm" data-wa-ed="${n.id}">Editar</button></div>` : ''}</div>`).join('')
+    + `<div class="card col" style="gap:10px"><div class="fila" style="gap:10px"><div style="width:42px;height:42px;border-radius:12px;background:var(--p3);display:flex;align-items:center;justify-content:center;font-size:22px">➕</div><div><b>Agregar WhatsApp</b><div class="muted" style="font-size:11px;text-transform:uppercase;letter-spacing:.05em">Otra línea</div></div></div>
+      <div class="muted" style="font-size:12.5px">Todos los chats llegan a la misma bandeja con la etiqueta de su línea y se responden desde ese número. El bot atiende en todas.</div>
+      ${admin ? `<button class="btn pri" id="wa-con-api">📲 Conectar número (API oficial)</button>
+      <button class="btn" id="wa-con-qr">🔳 Conectar WhatsApp Business por QR</button>
+      <button class="btn sm" id="wa-sync">🔄 Buscar números de mi cuenta</button>` : '<div class="muted" style="font-size:12px">Solo un administrador puede agregar números.</div>'}</div>`;
+  $$('[data-wa-ed]', caja).forEach((b) => b.onclick = () => editarNumeroWA(numerosWA[b.dataset.waEd]));
+  const api = $('#wa-con-api'), qr = $('#wa-con-qr'), sy = $('#wa-sync');
+  if (api) api.onclick = () => conectarWA(false);
+  if (qr) qr.onclick = () => conectarWA(true);
+  if (sy) sy.onclick = async () => { sy.disabled = true; try { const r = await llamar('wa-conectar', { accion: 'sincronizar' }); toast(`✓ ${(r.numeros || []).length} número(s) encontrados`); } catch (e) { toast(e.message); } pintarNumerosWA(); };
+}
+function editarNumeroWA(n) {
+  if (!n) return;
+  const c = abrirModal(`<div class="entre"><h3>📱 ${esc(n.telefono || 'Número')}</h3><button class="btn ico sm" data-cerrar>✕</button></div>
+    <label>Nombre de la línea (lo ven las asesoras en cada chat)<input id="wn-et" value="${esc(n.etiqueta || '')}" placeholder="Ej.: Cobranza, Postventa, Tienda 2"></label>
+    <label>Color<input id="wn-co" type="color" value="${esc(n.color || '#0FA968')}" style="height:42px;padding:4px"></label>
+    <label class="fila" style="flex-direction:row;gap:8px"><input type="checkbox" id="wn-ac" ${n.activo ? 'checked' : ''}>Línea activa</label>
+    ${n.principal ? '<div class="muted" style="font-size:12px">⭐ Es la línea principal: desde aquí salen los mensajes automáticos a clientes nuevos.</div>' : '<label class="fila" style="flex-direction:row;gap:8px"><input type="checkbox" id="wn-pr">Hacerla la línea principal</label>'}
+    <div class="fila" style="justify-content:flex-end"><button class="btn" data-cerrar>Cancelar</button><button class="btn pri" id="wn-ok">Guardar</button></div>`);
+  $('#wn-ok', c).onclick = async () => {
+    try {
+      await llamar('wa-conectar', { accion: 'editar', id: n.id, etiqueta: $('#wn-et', c).value.trim() || null, color: $('#wn-co', c).value, activo: $('#wn-ac', c).checked, ...($('#wn-pr', c)?.checked ? { principal: true } : {}) });
+      cerrarModal(); toast('Guardado'); pintarNumerosWA(); pintarLista();
+    } catch (e) { toast(e.message); }
+  };
+}
+function cargarSDKFacebook() {
+  return new Promise((res, rej) => {
+    if (window.FB) return res();
+    window.fbAsyncInit = () => { FB.init({ appId: WA_APP_ID, autoLogAppEvents: true, xfbml: false, version: 'v21.0' }); res(); };
+    const sc = document.createElement('script'); sc.src = 'https://connect.facebook.net/es_LA/sdk.js'; sc.async = true; sc.defer = true; sc.crossOrigin = 'anonymous';
+    sc.onerror = () => rej(new Error('No se pudo abrir la ventana de Meta (revisa bloqueadores de anuncios)'));
+    document.body.appendChild(sc);
+  });
+}
+async function conectarWA(porQR) {
+  if (!WA_CONFIG_ID) return toast('El botón todavía se está configurando en Meta. Pídeselo a Claude.');
+  try { await cargarSDKFacebook(); } catch (e) { return toast(e.message); }
+  let sesion = null;
+  const oyente = (ev) => {
+    try { if (!/(^|\.)facebook\.com$/.test(new URL(ev.origin).hostname)) return; } catch { return; }
+    try { const d = typeof ev.data === 'string' ? JSON.parse(ev.data) : ev.data; if (d?.type === 'WA_EMBEDDED_SIGNUP') sesion = { evento: d.event, ...(d.data || {}) }; } catch { /* */ }
+  };
+  window.addEventListener('message', oyente);
+  FB.login((resp) => {
+    (async () => {
+      const code = resp?.authResponse?.code;
+      for (let i = 0; i < 15 && !(sesion?.phone_number_id) && code; i++) await new Promise((r) => setTimeout(r, 200));
+      window.removeEventListener('message', oyente);
+      if (!code) return toast(sesion?.evento === 'CANCEL' ? 'Se canceló la conexión' : 'No se completó la conexión con Meta');
+      if (!sesion?.phone_number_id || !sesion?.waba_id) return toast('Meta no devolvió el número elegido. Intenta de nuevo.');
+      toast('Conectando el número…');
+      try {
+        const r = await llamar('wa-conectar', { accion: 'conectar', code, waba_id: sesion.waba_id, phone_number_id: sesion.phone_number_id, coexistencia: porQR });
+        toast(`✓ ${r.numero?.telefono || 'Número'} conectado al CRM`);
+        if (r.pin) abrirModal(`<div class="entre"><h3>✓ Número conectado</h3><button class="btn ico sm" data-cerrar>✕</button></div><div>Guarda este PIN de seguridad de WhatsApp para esta línea: <b style="font-size:20px">${esc(r.pin)}</b></div><div class="fila" style="justify-content:flex-end"><button class="btn pri" data-cerrar>Listo</button></div>`);
+      } catch (e) { toast(e.message); }
+      pintarNumerosWA(); pintarLista();
+    })();
+  }, { config_id: WA_CONFIG_ID, response_type: 'code', override_default_response_type: true, extras: { setup: {}, featureType: porQR ? 'whatsapp_business_app_onboarding' : '', sessionInfoVersion: '3' } });
+}
 const _vistaConexiones = vistaConexiones;
 vistaConexiones = async function (...a) {
   await _vistaConexiones.apply(this, a);
