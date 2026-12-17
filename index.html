@@ -1780,9 +1780,10 @@ async function pintarFicha() {
   }
   cargarResumenCobranzaFicha(c, peds || [], cargarGuiaFicha(k.telefono, c.id));
   $('#ficha-tabs').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; fichaTab = b.dataset.t; $$('#ficha-tabs button').forEach((x) => x.classList.toggle('on', x === b)); $('#ficha-c').classList.toggle('hidden', fichaTab !== 'c'); $('#ficha-r').classList.toggle('hidden', fichaTab !== 'r'); };
-  const pintarR = (q = '') => { $('#ficha-r').innerHTML = rrTabs() + `<input id="fr-q" placeholder="Buscar respuesta…" value="${esc(q)}">` + (rrLista(q).map((r) => `<div class="rr-mini"><div class="entre"><b>${esc(r.nombre || '/' + r.atajo)}</b><span>${esMia(r) ? '<span class="rr-pers">Mía</span> ' : ''}${iconosPasos(r)}${esMia(r) ? ` <button class="btn ico sm" data-fed="${r.id}" title="Editar" style="border:0">✏️</button>` : ''}</span></div><div class="muted" style="font-size:12px;white-space:pre-wrap">${esc(resumenRapida(r).slice(0, 140))}</div><div class="fila" style="gap:6px">${pasosDe(r).length === 1 && pasosDe(r)[0].tipo === 'texto' ? `<button class="btn sm" data-usar="${r.id}">Poner en el chat</button>` : ''}<button class="btn sm pri" data-env="${r.id}">${ic('enviar')}Enviar${pasosDe(r).length > 1 ? ` (${pasosDe(r).length})` : ''}</button></div></div>`).join('') || `<div class="muted" style="padding:12px;font-size:13px">${rrFiltro === 'mias' ? 'Aún no tienes respuestas propias. Toca ＋ para crear la tuya.' : 'No hay respuestas con ese texto.'}</div>`);
+  const pintarR = (q = '') => { $('#ficha-r').innerHTML = rrTabs() + `<input id="fr-q" placeholder="Buscar respuesta…" value="${esc(q)}">` + (rrLista(q).map((r) => `<div class="rr-mini"><div class="entre"><b>${esc(r.nombre || '/' + r.atajo)}</b><span>${esMia(r) ? '<span class="rr-pers">Mía</span> ' : ''}${iconosPasos(r)} <button class="btn ico sm" data-fmod="${r.id}" title="Modificar solo para este cliente" aria-label="Modificar solo para este cliente" style="border:0">✏️</button></span></div>${cuerpoRapidaFicha(r)}<div class="fila" style="gap:6px">${pasosDe(r).length === 1 && pasosDe(r)[0].tipo === 'texto' ? `<button class="btn sm" data-usar="${r.id}">Poner en el chat</button>` : ''}<button class="btn sm pri" data-env="${r.id}">${ic('enviar')}Enviar${pasosDe(r).length > 1 ? ` (${pasosDe(r).length})` : ''}</button></div></div>`).join('') || `<div class="muted" style="padding:12px;font-size:13px">${rrFiltro === 'mias' ? 'Aún no tienes respuestas propias. Toca ＋ para crear la tuya.' : 'No hay respuestas con ese texto.'}</div>`);
     rrTabsEventos($('#ficha-r'), () => pintarR($('#fr-q')?.value || ''));
-    $$('[data-fed]', $('#ficha-r')).forEach((b) => b.onclick = () => editarRapida(rapidas.find((x) => x.id === b.dataset.fed)));
+    $$('[data-fmod]', $('#ficha-r')).forEach((b) => b.onclick = () => modificarRapida(rapidas.find((x) => x.id === b.dataset.fmod)));
+    $$('[data-fver]', $('#ficha-r')).forEach((b) => b.onclick = () => { const id = b.dataset.fver; rrAbiertas.has(id) ? rrAbiertas.delete(id) : rrAbiertas.add(id); const y = $('#ficha-r').scrollTop; pintarR($('#fr-q')?.value || ''); $('#ficha-r').scrollTop = y; });
     $('#fr-q').oninput = (e) => { const v = e.target.value; pintarR(v); const i = $('#fr-q'); i.focus(); i.setSelectionRange(v.length, v.length); };
     $$('[data-usar]', $('#ficha-r')).forEach((b) => b.onclick = () => { const r = rapidas.find((x) => x.id === b.dataset.usar); $('#txt').value = rellenar(pasosDe(r)[0].texto); $('#txt').focus(); });
     $$('[data-env]', $('#ficha-r')).forEach((b) => b.onclick = () => enviarRapida(rapidas.find((x) => x.id === b.dataset.env)));
@@ -3376,6 +3377,10 @@ VISTA_TOUR.ia = [['#ia-tabs', 'Asistente IA', 'Tus dos agentes', 'Resumen, el ag
 .rr-menu button:hover{background:var(--p3)}
 .rr-mini{border:1px solid var(--bd);border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:6px}
 .rr-mini b{color:var(--ok);font-size:13px;text-transform:uppercase}
+.rr-txt{font-size:12.5px;white-space:pre-wrap;overflow-wrap:anywhere}
+.rr-todo{display:flex;flex-direction:column;gap:8px}
+.rr-p{display:flex;flex-direction:column;gap:4px}.rr-p img,.rr-p video{max-width:100%;max-height:200px;border-radius:8px;object-fit:contain;align-self:flex-start}.rr-p audio{width:100%}
+.rr-ver{align-self:flex-start;border:0;background:none;padding:2px 0;color:var(--marca);font-size:12.5px;font-weight:700;cursor:pointer}
 .rr-add{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;background:var(--p3);border-radius:12px;padding:10px}
 .rr-add button{border:1px solid var(--bd);background:var(--p1);border-radius:10px;padding:10px 4px;display:flex;flex-direction:column;align-items:center;gap:4px;font-size:11.5px;font-weight:700;color:var(--tx)}
 .rr-add button span{font-size:20px}
@@ -3413,6 +3418,55 @@ const TIPOS_RR = { texto: ['💬', 'TEXTO'], imagen: ['🖼️', 'IMAGEN'], audi
 const ACEPTA_RR = { imagen: 'image/*', audio: 'audio/*', video: 'video/*', documento: 'application/pdf,.pdf,.doc,.docx,.xls,.xlsx' };
 function pasosDe(r) { if (Array.isArray(r?.pasos) && r.pasos.length) return r.pasos; if (r?.media_url) return [{ tipo: r.media_tipo, url: r.media_url, nombre: r.media_nombre, texto: r.texto || '' }]; return r?.texto ? [{ tipo: 'texto', texto: r.texto }] : []; }
 function resumenRapida(r) { const ps = pasosDe(r); const t = ps.find((p) => p.tipo === 'texto')?.texto || ps.find((p) => p.texto)?.texto; return t || (ps.length ? '(Multimedia)' : ''); }
+// Ficha del chat: respuesta resumida o completa (todos los pasos, archivos y botones)
+const rrAbiertas = new Set();
+function vistaPaso(p) {
+  const u = esc(p.url || '');
+  const archivo = !p.url ? '' : p.tipo === 'imagen' ? `<img src="${u}" alt="" loading="lazy">` : p.tipo === 'video' ? `<video src="${u}" controls preload="none"></video>` : p.tipo === 'audio' ? `<audio src="${u}" controls preload="none"></audio>` : `<a href="${u}" target="_blank" rel="noopener noreferrer">📄 ${esc(p.nombre || 'Ver archivo')}</a>`;
+  return archivo;
+}
+function cuerpoRapidaFicha(r) {
+  const ps = pasosDe(r), resumen = resumenRapida(r), botones = (r.botones || []).filter(Boolean);
+  const hayMas = resumen.length > 140 || ps.length > 1 || ps.some((p) => p.url) || botones.length > 0;
+  if (!hayMas) return `<div class="rr-txt muted">${esc(resumen)}</div>`;
+  const abierta = rrAbiertas.has(r.id);
+  return (abierta
+    ? `<div class="rr-todo">${ps.map((p, i) => `<div class="rr-p">${ps.length > 1 ? `<small class="muted">Mensaje ${i + 1}</small>` : ''}${vistaPaso(p)}${p.texto ? `<div class="rr-txt">${esc(p.texto)}</div>` : ''}</div>`).join('')}${botones.length ? `<div class="muted" style="font-size:12px">Botones: ${botones.map(esc).join(' · ')}</div>` : ''}</div>`
+    : `<div class="rr-txt muted">${esc(resumen.slice(0, 140))}${resumen.length > 140 ? '…' : ''}</div>`)
+    + `<button class="rr-ver" data-fver="${r.id}" aria-expanded="${abierta}">${abierta ? 'Ver menos ▴' : 'Ver completa ▾'}</button>`;
+}
+// Lápiz: cambia el texto solo para este envío; la respuesta guardada queda igual
+function modificarRapida(r) {
+  const destino = destinoRapida();
+  if (!r) return;
+  if (!destino) return toast('Abre un chat primero');
+  let pasos = pasosDe(r).map((p) => ({ ...p, texto: rellenar(p.texto, destino.cliente, destino.asesora) }));
+  const puedeGuardada = esJefa() || esMia(r);
+  const c = abrirModal(`<div class="entre"><h3>✏️ ${esc(r.nombre || '/' + r.atajo)}</h3><button class="btn ico sm" data-cerrar aria-label="Cerrar">✕</button></div>
+    <div class="muted" style="font-size:12.5px;background:var(--ok2);border-radius:10px;padding:9px 10px">Para <b>${esc(destino.cliente || 'este cliente')}</b>. Lo que cambies sale solo en este envío; la respuesta guardada queda igual.</div>
+    <div id="rm-pasos" class="col" style="gap:10px;max-height:56vh;overflow:auto;padding-right:4px"></div>
+    <div class="err" id="rm-err"></div>
+    <div class="fila" style="justify-content:flex-end;flex-wrap:wrap;gap:8px">${puedeGuardada ? '<button class="btn" id="rm-guardada" style="margin-right:auto">Editar la guardada</button>' : ''}<button class="btn" id="rm-chat">Poner en el chat</button><button class="btn pri" id="rm-ok">${ic('enviar')}Enviar</button></div>`);
+  c.style.width = 'min(640px, 96vw)';
+  const listos = () => pasos.filter((p) => p.tipo === 'texto' ? String(p.texto || '').trim() : p.url);
+  const pintar = () => {
+    $('#rm-pasos', c).innerHTML = pasos.map((p, i) => `<div class="rr-paso">${pasos.length > 1 ? `<div class="entre"><b style="font-size:13px">${TIPOS_RR[p.tipo]?.[0] || '📎'} Mensaje ${i + 1}</b><button class="btn ico sm" data-rmx="${i}" title="No enviar este mensaje" aria-label="No enviar este mensaje">${ic('basura')}</button></div>` : ''}${p.url ? `<div class="rr-p">${vistaPaso(p)}</div>` : ''}${p.tipo === 'audio' ? '' : `<textarea data-rmt="${i}" rows="${Math.min(14, Math.max(3, String(p.texto || '').split('\n').length + Math.ceil(String(p.texto || '').length / 70)))}" placeholder="${p.url ? 'Texto debajo del archivo (opcional)' : 'Escribe el mensaje…'}">${esc(p.texto || '')}</textarea>`}</div>`).join('');
+    $('#rm-chat', c).classList.toggle('hidden', !(pasos.length === 1 && pasos[0].tipo === 'texto'));
+    $$('[data-rmt]', c).forEach((x) => x.oninput = () => { pasos[x.dataset.rmt].texto = x.value; });
+    $$('[data-rmx]', c).forEach((x) => x.onclick = () => { pasos.splice(+x.dataset.rmx, 1); pintar(); });
+  };
+  pintar();
+  const mismoChat = () => { if (sigueEnDestinoRapida(destino)) return true; $('#rm-err', c).textContent = 'Cambiaste de chat. Cierra esta ventana y ábrela desde el cliente correcto.'; return false; };
+  $('#rm-chat', c).onclick = () => { if (!mismoChat()) return; const t = pasos[0].texto; cerrarModal(); $('#txt').value = t; $('#txt').focus(); };
+  if (puedeGuardada) $('#rm-guardada', c).onclick = () => editarRapida(r);
+  $('#rm-ok', c).onclick = async () => {
+    if (!mismoChat()) return;
+    const ps = listos();
+    if (!ps.length) { $('#rm-err', c).textContent = 'Escribe un mensaje antes de enviar.'; return; }
+    cerrarModal();
+    await enviarRapida({ ...r, pasos: ps });
+  };
+}
 function iconosPasos(r) { return [...new Set(pasosDe(r).map((p) => TIPOS_RR[p.tipo]?.[0] || '📎'))].join(' '); }
 function rellenar(t, cliente = (sel?.contactos?.nombre || '').split(' ')[0], asesora = (yo?.nombre || '').split(' ')[0]) {
   return String(t || '').replace(/\{nombre\}/gi, () => cliente).replace(/\{asesora\}/gi, () => asesora);
