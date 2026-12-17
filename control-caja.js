@@ -13,6 +13,7 @@
     entregado_sin_pago: 'Recogió sin pago registrado', clave_sin_pago: 'Clave dada sin pago registrado', comprobante_repetido: 'Comprobante repetido',
     cuenta_ajena: 'Pago a otra cuenta', monto_distinto: 'Monto distinto al comprobante', pago_borrado: 'Pago borrado', pago_cambiado: 'Pago modificado', numero_no_autorizado: 'Número o cuenta fuera de la lista',
   };
+  const SALDO = ['entregado_sin_pago', 'clave_sin_pago'];
   const NOMBRES = { aliclik: 'Aliclik', swayp: 'Swayp' };
   const S = (n) => 'S/ ' + Number(n || 0).toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const lima = (d) => new Date(d).toLocaleDateString('en-CA', { timeZone: 'America/Lima' });
@@ -42,32 +43,50 @@
   const kpi = (k, v, s, c) => `<div class="card kpi"><div class="k">${k}</div><div class="v"${c ? ` style="color:${c}"` : ''}>${v}</div><div class="s">${s}</div></div>`;
   function pintar() {
     const [a, b] = fechas(), al = D.alertas, pend = al.filter((x) => x.estado !== 'ok');
-    const rojas = pend.filter((x) => x.nivel === 'rojo'), cob = D.personas.filter((p) => p.cobranza);
-    const porRendir = D.responsables.reduce((s, r) => s + Number(r.pendiente), 0);
+    const rojas = pend.filter((x) => x.nivel === 'rojo'), sinReg = pend.filter((x) => SALDO.includes(x.tipo));
     const min = D.sync ? Math.round((Date.now() - new Date(String(D.sync).replace(' ', 'T').replace(/\+00$/, 'Z'))) / 60000) : null;
     $('#p-caja').innerHTML = `<div class="entre"><div><h2>Control de Caja</h2><div class="muted" style="font-size:13px">Pagos de Unbox System, del ${dm(a)} al ${dm(b)}. ${min === null ? '' : min > 30 ? `<b style="color:var(--rd)">Sin actualizar hace ${min} min</b>` : `Actualizado hace ${Math.max(min, 0)} min`}. Solo tú lo ves.</div></div>
       <div class="fila"><div class="seg2" id="cj-r">${[['hoy', 'Hoy'], ['7', '7 días'], ['mes', 'Este mes'], ['otro', 'Elegir']].map(([v, t]) => `<button data-v="${v}" class="${rango === v ? 'on' : ''}">${t}</button>`).join('')}</div>
       ${rango === 'otro' ? `<input type="date" id="cj-a" aria-label="Desde" value="${a}" style="width:auto"><input type="date" id="cj-b" aria-label="Hasta" value="${b}" style="width:auto">` : ''}<button class="btn ico" id="cj-rec" title="Actualizar">${ic('recargar')}</button></div></div>
-      <div class="kpis">${kpi('Cobrado por cobranza', S(cob.reduce((s, p) => s + Number(p.monto), 0)), cob.map((p) => `${esc(nom(p.quien.toLowerCase()))}: ${p.clientes}`).join(' · ') + (cob.length ? ' clientes' : 'Sin pagos registrados en estas fechas'), 'var(--ok)')}
-      ${kpi('Todos los cobros de saldo', S(D.total.monto), `${D.total.clientes} clientes`)}
-      ${kpi('Por rendir a tu caja', S(porRendir), `Motorizados y couriers desde el ${dm(D.base)}`, porRendir > 1 ? 'var(--am)' : '')}
-      ${kpi('Alertas rojas', rojas.length, `${S(rojas.filter((x) => ['entregado_sin_pago', 'clave_sin_pago'].includes(x.tipo)).reduce((s, x) => s + Number(x.monto), 0))} en saldos sin registrar`, rojas.length ? 'var(--rd)' : 'var(--ok)')}</div>
-      <div class="tabs-grandes" id="cj-t">${[['resumen', 'Cobros'], ['alertas', `Alertas (${pend.length})`], ['cuadre', 'Cuadre de efectivo'], ['numeros', 'Números autorizados']].map(([v, t]) => `<button data-v="${v}" class="${tab === v ? 'on' : ''}">${t}</button>`).join('')}</div>
+      <div class="kpis">${kpi('Cobrado en agencias', S(D.total.monto), `${D.total.clientes} clientes · Shalom, Olva y otras` , 'var(--ok)')}
+      ${kpi('Saldos sin registrar', S(sinReg.reduce((t, x) => t + Number(x.monto), 0)), `${sinReg.length} pedidos de agencia: recogieron o tienen clave`, sinReg.length ? 'var(--rd)' : 'var(--ok)')}
+      ${kpi('Contraentrega sin registrar', S(D.contra.reduce((t, c) => t + Number(c.falta), 0)), 'Swayp, Aliclik y Lion Express (Alberto y Erick)', 'var(--am)')}
+      ${kpi('Alertas rojas', rojas.length, 'Revisar en la pestaña Alertas', rojas.length ? 'var(--rd)' : 'var(--ok)')}</div>
+      <div class="tabs-grandes" id="cj-t">${[['resumen', 'Cobranza agencias'], ['contra', 'Contraentrega'], ['alertas', `Alertas (${pend.length})`], ['cuadre', 'Cuadre de efectivo'], ['numeros', 'Números autorizados']].map(([v, t]) => `<button data-v="${v}" class="${tab === v ? 'on' : ''}">${t}</button>`).join('')}</div>
       <div id="cj-c" class="col" style="gap:14px"></div>`;
     $('#cj-r').onclick = (e) => { const x = e.target.closest('button'); if (!x) return; if (x.dataset.v === 'otro' && rango !== 'otro') [desde, hasta] = fechas(); rango = x.dataset.v; abrir(); };
     $('#cj-t').onclick = (e) => { const x = e.target.closest('button'); if (x) { tab = x.dataset.v; pintar(); } };
     $('#cj-rec').onclick = () => abrir();
     if (rango === 'otro') { const cambia = () => { const x = $('#cj-a').value, y = $('#cj-b').value; if (!x || !y) return; [desde, hasta] = x <= y ? [x, y] : [y, x]; abrir(); }; $('#cj-a').onchange = cambia; $('#cj-b').onchange = cambia; }
-    ({ resumen, alertas, cuadre, numeros })[tab]();
+    ({ resumen, contra, alertas, cuadre, numeros })[tab]();
   }
   const vacio = (n, t) => `<tr><td colspan="${n}" class="muted">${t}</td></tr>`;
+  const fila = (x) => `<tr><td><b>${esc(x.numero)}</b><div class="muted">${esc(String(x.cliente || '').replace(/\s+/g, ' ').trim())}</div></td><td>${S(x.monto)}</td>
+    <td><span class="chip" style="color:var(--${x.nivel === 'rojo' ? 'rd' : 'am'})">${x.tipo === 'entregado_sin_pago' ? 'Ya recogió' : 'Tiene clave'}</span>${x.estado === 'investigar' ? ' <span class="chip">En investigación</span>' : ''}</td>
+    <td style="white-space:normal;min-width:220px">${esc(x.detalle)}</td><td><div class="fila" style="gap:6px">${foto(x.foto)}<button class="btn sm" data-rev="${esc(x.clave)}">Revisar</button></div></td></tr>`;
   function resumen() {
-    const sin = {}; D.alertas.filter((x) => x.estado !== 'ok' && x.quien && ['entregado_sin_pago', 'clave_sin_pago'].includes(x.tipo)).forEach((x) => { const k = x.quien.toUpperCase(); (sin[k] ||= { n: 0, m: 0 }).n++; sin[k].m += Number(x.monto); });
-    const filas = [...D.personas]; Object.keys(sin).forEach((k) => { if (!filas.some((p) => p.quien === k)) filas.push({ quien: k, clientes: 0, monto: 0, sin_n: 0, sin_monto: 0 }); });
-    $('#cj-c').innerHTML = `<div class="card col"><h3>Quién cobró</h3><div class="tabla"><table><thead><tr><th>Persona</th><th>Clientes</th><th>Cobrado</th><th>Sin operación ni foto</th><th>Dio clave y falta el pago</th><th>Último registro</th></tr></thead><tbody>
-      ${filas.map((p) => `<tr><td><b>${esc(p.quien)}</b>${p.cobranza ? ' <span class="chip">Cobranza</span>' : ''}</td><td>${p.clientes}</td><td>${S(p.monto)}</td><td${p.sin_n ? ' style="color:var(--am)"' : ''}>${p.sin_n ? `${p.sin_n} · ${S(p.sin_monto)}` : '—'}</td><td${sin[p.quien] ? ' style="color:var(--rd)"' : ''}>${sin[p.quien] ? `${sin[p.quien].n} · ${S(sin[p.quien].m)}` : '—'}</td><td>${fh(p.ultimo)}</td></tr>`).join('') || vacio(6, 'Todavía no hay cobros registrados en estas fechas.')}</tbody></table></div>
-      <div class="muted" style="font-size:12px">Cobranza suele registrar al final del día: durante el día verás claves dadas cuyo pago aún no se registra.</div></div>
-      <div class="card col"><h3>Cobros por día</h3><div class="tabla"><table><thead><tr><th>Día</th><th>Clientes</th><th>Cobrado</th></tr></thead><tbody>${[...D.dias].reverse().map((d) => `<tr><td>${dm(d.dia)}</td><td>${d.clientes}</td><td>${S(d.monto)}</td></tr>`).join('') || vacio(3, 'Sin cobros en estas fechas.')}</tbody></table></div></div>`;
+    const pend = D.alertas.filter((x) => SALDO.includes(x.tipo) && x.estado !== 'ok');
+    const dias = {}; const dia = (k) => (dias[k] ||= { per: {}, cob: 0, n: 0, pen: [] });
+    const per = (d, q) => (d.per[q] ||= { cli: 0, monto: 0, pen: 0, pm: 0 });
+    D.por_dia_persona.forEach((x) => { const d = dia(x.dia), q = per(d, x.quien); q.cli += x.clientes; q.monto += Number(x.monto); d.cob += Number(x.monto); d.n += x.clientes; });
+    pend.forEach((x) => { const d = dia(lima(x.fecha)), q = per(d, String(x.quien || 'Sin asignar').toUpperCase()); q.pen++; q.pm += Number(x.monto); d.pen.push(x); });
+    const orden = Object.keys(dias).sort().reverse();
+    $('#cj-c').innerHTML = `<div class="muted" style="font-size:13px">Solo pedidos por agencia (Shalom, Olva y otras). Un pendiente es un cliente que ya recogió o ya tiene la clave y su saldo no está registrado en Unbox System. Cuando cobranza lo registra, desaparece solo.</div>
+      ${orden.map((k) => { const d = dias[k], pm = d.pen.reduce((t, x) => t + Number(x.monto), 0); return `<div class="card col">
+        <div class="entre"><h3>${new Date(k + 'T12:00:00Z').toLocaleDateString('es-PE', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' })}</h3>
+        <div class="fila"><span class="chip" style="color:var(--ok)">Cobrado ${S(d.cob)} · ${d.n} clientes</span>${d.pen.length ? `<span class="chip" style="color:var(--rd)">Sin registrar ${S(pm)} · ${d.pen.length}</span>` : '<span class="chip" style="color:var(--ok)">Todo registrado</span>'}</div></div>
+        <div class="tabla"><table><thead><tr><th>Persona</th><th>Clientes cobrados</th><th>Monto registrado</th><th>Quedaron sin registrar</th></tr></thead><tbody>
+        ${Object.entries(d.per).sort((a, b) => b[1].monto - a[1].monto).map(([q, v]) => `<tr><td><b>${esc(q)}</b></td><td>${v.cli}</td><td>${S(v.monto)}</td><td${v.pen ? ' style="color:var(--rd)"' : ''}>${v.pen ? `${v.pen} · ${S(v.pm)}` : '—'}</td></tr>`).join('')}</tbody></table></div>
+        ${d.pen.length ? `<details${k === orden[0] ? ' open' : ''}><summary style="cursor:pointer;font-weight:600">Ver los ${d.pen.length} pedidos sin registrar</summary><div class="tabla" style="margin-top:8px"><table><thead><tr><th>Pedido</th><th>Saldo</th><th>Estado</th><th>Detalle</th><th></th></tr></thead><tbody>${d.pen.sort((a, b) => String(a.quien).localeCompare(String(b.quien))).map(fila).join('')}</tbody></table></div></details>` : ''}
+      </div>`; }).join('') || '<div class="card muted">No hay cobros ni pendientes en estas fechas.</div>'}
+      <div class="card col"><h3>Total del periodo por persona</h3><div class="tabla"><table><thead><tr><th>Persona</th><th>Clientes</th><th>Cobrado</th><th>Sin operación ni foto</th><th>Último registro</th></tr></thead><tbody>
+      ${D.personas.map((p) => `<tr><td><b>${esc(p.quien)}</b>${p.cobranza ? ' <span class="chip">Cobranza</span>' : ''}</td><td>${p.clientes}</td><td>${S(p.monto)}</td><td${p.sin_n ? ' style="color:var(--am)"' : ''}>${p.sin_n ? `${p.sin_n} · ${S(p.sin_monto)}` : '—'}</td><td>${fh(p.ultimo)}</td></tr>`).join('') || vacio(5, 'Sin cobros en estas fechas.')}</tbody></table></div></div>`;
+    $$('#cj-c [data-rev]').forEach((b) => b.onclick = () => revisar(D.alertas.find((x) => x.clave === b.dataset.rev)));
+  }
+  function contra() {
+    $('#cj-c').innerHTML = `<div class="card col"><div><h3>Contraentrega: Swayp, Aliclik y Lion Express</h3><div class="muted" style="font-size:13px">Pedidos entregados en estas fechas. Lion Express lo cobran Alberto y Erick; Swayp y Aliclik te liquidan ellos. Lo que te deben entregar está en Cuadre de efectivo.</div></div>
+      <div class="tabla"><table><thead><tr><th>Courier</th><th>Entregados</th><th>Saldo a cobrar</th><th>Registrado en Unbox System</th><th>Sin registrar</th></tr></thead><tbody>
+      ${D.contra.map((c) => `<tr><td><b>${esc(c.grupo)}</b></td><td>${c.entregados}</td><td>${S(c.por_cobrar)}</td><td>${S(c.registrado)}</td><td${c.sin_registro ? ' style="color:var(--rd)"' : ''}>${c.sin_registro ? `${c.sin_registro} · ${S(c.falta)}` : '—'}</td></tr>`).join('') || vacio(5, 'Sin entregas de contraentrega en estas fechas.')}</tbody></table></div></div>`;
   }
   function alertas() {
     const L = D.alertas.filter((x) => (filtro === 'todas' || (filtro === 'ok' ? x.estado === 'ok' : filtro === 'investigar' ? x.estado === 'investigar' : x.estado !== 'ok')) && (!tipo || x.tipo === tipo));
