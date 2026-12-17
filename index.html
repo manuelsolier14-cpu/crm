@@ -654,7 +654,7 @@ function puede(v) {
   if (v === 'cobranza') return ['supervisora', 'cobranza', 'despacho'].includes(yo.rol);
   if (v === 'chats' || v === 'embudo') return true;
   if (v === 'guias') return ['supervisora', 'cobranza', 'despacho', 'asesora'].includes(yo.rol);
-  if (v === 'equipo') return false;
+  if (v === 'equipo' || v === 'caja') return false; // Control de Caja: solo administrador
   if (v === 'correos') return yo.rol === 'supervisora';
   const p = permisos[yo.rol];
   if (!p) return yo.rol === 'supervisora' ? v !== 'equipo' : ['embudo', 'pedidos', 'rapidas'].includes(v);
@@ -2459,7 +2459,7 @@ async function vistaEquipo() {
   cont.insertAdjacentHTML('beforeend', `<div class="card col"><div class="entre"><div><h3>Permisos por rol</h3><div class="muted" style="font-size:13px">Marca qué secciones del CRM ve cada rol y si ve todos los chats o solo los suyos. El administrador siempre ve todo.</div></div><button class="btn pri" id="perm-ok">${ic('check')}Guardar permisos</button></div>
     <div class="tabla"><table><thead><tr><th>Sección</th>${Object.entries(CONFIG.roles).filter(([k]) => k !== 'admin').map(([, v]) => `<th style="text-align:center">${v}</th>`).join('')}</tr></thead><tbody>
     <tr><td><b>Chats que ve</b></td>${Object.keys(CONFIG.roles).filter((k) => k !== 'admin').map((r) => `<td style="text-align:center"><select data-pchat="${r}" style="width:auto"><option value="suyos" ${(permisos[r]?.chats || 'suyos') === 'suyos' ? 'selected' : ''}>Suyos y libres</option><option value="todos" ${permisos[r]?.chats === 'todos' ? 'selected' : ''}>Todos</option></select></td>`).join('')}</tr>
-    ${MENU.filter((m) => m.v && !['chats', 'equipo'].includes(m.v)).map((m) => `<tr><td>${ic(m.i)} ${m.t}</td>${Object.keys(CONFIG.roles).filter((k) => k !== 'admin').map((r) => `<td style="text-align:center"><input type="checkbox" data-prol="${r}" data-psec="${m.v}" ${(permisos[r]?.secciones || []).includes(m.v) ? 'checked' : ''}></td>`).join('')}</tr>`).join('')}
+    ${MENU.filter((m) => m.v && !['chats', 'equipo', 'caja'].includes(m.v)).map((m) => `<tr><td>${ic(m.i)} ${m.t}</td>${Object.keys(CONFIG.roles).filter((k) => k !== 'admin').map((r) => `<td style="text-align:center"><input type="checkbox" data-prol="${r}" data-psec="${m.v}" ${(permisos[r]?.secciones || []).includes(m.v) ? 'checked' : ''}></td>`).join('')}</tr>`).join('')}
     </tbody></table></div></div>`);
   $('#perm-ok').onclick = async () => {
     const np = {}; Object.keys(CONFIG.roles).filter((k) => k !== 'admin').forEach((r) => { np[r] = { chats: $(`[data-pchat="${r}"]`).value, secciones: ['chats', ...$$(`[data-prol="${r}"]`).filter((x) => x.checked).map((x) => x.dataset.psec)] }; });
@@ -5009,3 +5009,4 @@ body.redim iframe{pointer-events:none}
   setTimeout(() => { try { if (puede()) sb.channel('ap-alertas').on('postgres_changes', { event: '*', schema: 'public', table: 'cobranza_alertas_pago' }, () => revisar()).subscribe(); } catch (x) {} }, 4000);
 })();
 </script>
+<script src="control-caja.js?v=1"></script>
