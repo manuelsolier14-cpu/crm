@@ -140,11 +140,12 @@ test('Cobranza: compromisos, avisos, cambio de día en Lima y cierre (sin servic
     assert.equal(await card('7').count(), 0);
 
     // Reprogramar desde la interfaz guarda el tipo y la fecha, y quita el aviso de hoy.
-    await card('3').locator('[data-resultado-gestion]').selectOption('promete');
-    await card('3').locator('[data-a="guardar-resultado"]').click();
-    await page.locator('#f-modal select[name="tipo"]').selectOption('pago');
-    await page.locator('#f-modal input[name="fecha"]').fill('2026-12-13');
-    await page.locator('#f-modal button.pri').click();
+    assert.equal(await card('3').locator('[data-resultado-gestion]').count(), 0); // ya no hay «Registrar resultado»
+    await card('3').locator('[data-a="llamar"]').click();
+    await page.locator('#modal [data-r="promete"]').click();
+    await page.locator('#m-tipo').selectOption('pago');
+    await page.locator('#m-fecha').fill('2026-12-13');
+    await page.locator('#m-guardar').click();
     await card('3').waitFor({ state: 'detached' });
     const guardado = await page.evaluate(() => window.__prueba.inserts.at(-1));
     assert.equal(guardado.promesa_fecha, '2026-12-13');
@@ -165,8 +166,11 @@ test('Cobranza: compromisos, avisos, cambio de día en Lima y cierre (sin servic
     await card('2').locator('[data-a="llamar"]').waitFor();
     assert.equal(await card('4').count(), 1);
     page.once('dialog',d=>d.accept());
-    await card('2').locator('[data-resultado-gestion]').selectOption('recogio');
-    await card('2').locator('[data-a="guardar-resultado"]').click();
+    await card('2').locator('[data-a="llamar"]').click();
+    await page.locator('#modal [data-r="recogio"]').click(); // se guarda al tocarlo
+    await page.locator('#m-ok').getByText(/Recogió y pagó/).waitFor();
+    assert.equal(await page.evaluate(() => window.__prueba.inserts.at(-1).accion), 'recogio');
+    await page.locator('#m-guardar').click();
     await card('2').waitFor({ state: 'detached' });
     assert.equal(await card('4').count(), 1);
     // La vista del asesor solo tiene una barra; abrir WhatsApp no equivale a enviar.
@@ -174,6 +178,14 @@ test('Cobranza: compromisos, avisos, cambio de día en Lima y cierre (sin servic
     const barra=card('1').locator('[data-a="menu-estado"]');
     assert.equal(await barra.textContent(),'Por contactar ▾');
     assert.equal(await card('1').locator('[data-a]').count(),5); // estado + llamar, conversación, compromiso y pago
+    // Tocar «Contestó» en la ventana de llamada lo guarda solo (sin Guardar) y el cliente pasa a Contactado.
+    await card('1').locator('[data-a="llamar"]').click();
+    await page.locator('#modal [data-r="contesto"]').click();
+    await page.locator('#m-ok').getByText(/Contestó/).waitFor();
+    const ins = await page.evaluate(() => window.__prueba.inserts.at(-1));
+    assert.equal(ins.accion, 'contesto'); assert.equal(ins.estado, 'contactado');
+    await page.keyboard.press('Escape');
+    await card('1').getByRole('button',{name:'Contactado ▾'}).waitFor();
     // Guardado desde la tarjeta se refleja en el pedido de la otra vista.
     await barra.click();
     await page.locator('#pop-estado [data-e="no_contesta"]').click();
