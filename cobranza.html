@@ -272,7 +272,7 @@ let filtroFechaLista = { ...FECHA_LISTA_VACIA }, borradorFechaLista = { ...FECHA
 
 let contactosHoyLista = new Set(), diaContactosLista = '', ultimasGestionesLista = new Map();
 let modoLista = (() => { try { return localStorage.getItem('cob_modo_lista') || 'tabla'; } catch (e) { return 'tabla'; } })();
-let EQUIPO_COB = new Set(), COB_MONTO = {}, COB_DIA = null, COB_DIA_CARGANDO = false, filtroEstado = '', diaAbierto = '';
+let EQUIPO_COB = new Set(), EFECT = [], COB_MONTO = {}, COB_DIA = null, COB_DIA_CARGANDO = false, filtroEstado = '', diaAbierto = '';
 let yo = null, casos = [], avance = [], duelo = [], tab = 'lista', filtroCob = '', canal = null;
 const calendarioLima = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Lima', year: 'numeric', month: '2-digit', day: '2-digit' });
 const diaLima = (t) => {
@@ -395,7 +395,9 @@ async function cargarCartera() {
     sb.from('cobranza_avance_hoy').select('*'),
     sb.rpc('cobranza_duelo'),
     sb.from('cobranza_llamadas_hoy').select('*'),
-  ]);
+    sb.rpc('cobranza_efectividad'),
+  ]).then((r) => { EFECT = r[4]?.error ? EFECT : (r[4]?.data || []); return r; });
+  if (!COB_DIA) cargarPorDia();
   const promesas = await cargarPromesas(c.data || []);
   if (!l.error) llam = Object.fromEntries((l.data || []).map((x) => [x.caso_id, x]));
   if (promesas) promesasCargadas = promesas;
@@ -483,6 +485,7 @@ function pintar() {
   const rechHoy = rech.filter((x) => diaLima(x.gestion_at || x.ultima_gestion_at) === hoy);
   const ret = rech.filter((x) => unidades(x) > 2), noRet = rech.filter((x) => unidades(x) <= 2);
   $('#main').innerHTML = `
+  ${tarjetaEfectividad()}
   <div class="grid">
     <div class="card kpi riesgo"><div class="l">Plata en riesgo</div><div class="n">${soles(enRiesgo)}</div><div style="font-size:12.5px;opacity:.9">🔥 ${listas.caliente.length} calientes · 🌤️ ${listas.tibio.length} tibios · 🧊 ${listas.frio.length} con muchos días</div></div>
     <div class="card kpi"><div class="l">Cobros de hoy</div><div class="n">${cob} <span class="muted" style="font-size:15px">/ ${metaC}</span></div><div class="bar"><i style="width:${Math.min(100, cob / metaC * 100)}%"></i></div></div>
@@ -492,9 +495,9 @@ function pintar() {
       <div class="bar"><i style="width:${pct}%;background:${pct >= 80 ? 'var(--marca)' : pct >= 40 ? '#F79009' : '#F04438'}"></i></div>
       <div style="font-size:12.5px;margin-top:6px"><b style="color:#B42318">${sinll} sin llamar</b> · <b style="color:#B54708">${una} con 1 llamada</b> · ${lltot} llamadas hechas</div>
       ${[...avancePorPersona.values()].map(({ nombre, filas }) => { const a = avanceSeguimientos(filas); return `<div class="muted" style="font-size:12px">${esc(nombre)}: ${a.cumplidos}/${filas.length} al día · ${a.sinLlamar} sin llamar · ${a.llamadas} llamadas</div>`; }).join('')}</div>
-    <div class="card kpi" data-ir="cerrado" style="cursor:pointer"><div class="l">💰 Cobrado hoy por el equipo</div><div class="n" style="color:#067647">${soles(S(logrado.filter((x) => x.cobrado_at && diaLima(x.cobrado_at) === hoy)))}</div><div class="muted" style="font-size:12.5px">${logrado.filter((x) => x.cobrado_at && diaLima(x.cobrado_at) === hoy).length} pedidos recogidos y pagados hoy · toca para ver la lista</div><button type="button" class="btn sm" data-ir="pordia" style="margin-top:8px">📅 Ver cobrado día por día</button></div>
+    <div class="card kpi" data-ir="cerrado" style="cursor:pointer"><div class="l">💰 Cobrado hoy por el equipo</div><div class="n" style="color:#067647">${soles(logrado.filter((x) => x.cobrado_at && diaLima(x.cobrado_at) === hoy).reduce((a, x) => a + montoCobrado(x), 0))}</div><div class="muted" style="font-size:12.5px">${logrado.filter((x) => x.cobrado_at && diaLima(x.cobrado_at) === hoy).length} pedidos recogidos y pagados hoy · toca para ver la lista</div><button type="button" class="btn sm" data-ir="pordia" style="margin-top:8px">📅 Ver cobrado día por día</button></div>
     <div class="card"><div class="kpi"><div class="l" style="margin-bottom:8px">Logrado hoy VS rechazados</div></div>
-      <div class="duelo"><div class="lado gana" data-ir="cerrado" style="cursor:pointer"><div style="font-weight:800">💰 Cobrados / entregados</div><div style="font-size:18px;font-weight:800;color:#067647">${soles(S(logrado))}</div><div class="muted" style="font-size:12px">${logrado.length} pedidos hoy</div></div>
+      <div class="duelo"><div class="lado gana" data-ir="cerrado" style="cursor:pointer"><div style="font-weight:800">💰 Cobrados / entregados</div><div style="font-size:18px;font-weight:800;color:#067647">${soles(logrado.reduce((a, x) => a + montoCobrado(x), 0))}</div><div class="muted" style="font-size:12px">${logrado.length} pedidos hoy</div></div>
       <div class="vs">VS</div>
       <div class="lado" data-ir="rescate" style="cursor:pointer;background:#FEF3F2"><div style="font-weight:800">✖ Rechazados</div><div style="font-size:18px;font-weight:800;color:#B42318">${soles(S(rech, 'total'))}</div><div class="muted" style="font-size:12px">${rech.length} pedidos · ${rechHoy.length} hoy</div></div></div>
       <div style="font-size:12.5px;margin-top:8px"><span class="ret si">🔁 A retorno (más de 2 uds): ${ret.length} · ${soles(S(ret, 'total'))}</span> <span class="ret no">⛔ No retornar (2 uds o menos): ${noRet.length} · ${soles(S(noRet, 'total'))}</span></div></div>
@@ -800,6 +803,36 @@ async function cambiarEstado(id, k) {
   toast('Estado: ' + tt);
 }
 
+
+/* ===== 🎯 % de cobranza del mes: de los pedidos despachados este mes, cuántos ya recogieron y pagaron (meta: más del 95%) ===== */
+function tarjetaEfectividad() {
+  if (!EFECT.length) return '';
+  const META = 95, mes = new Date().toLocaleDateString('es-PE', { month: 'long', timeZone: 'America/Lima' });
+  let filas = EFECT.filter((r) => r.cobrador_id);
+  if (yo.rol === 'cobranza') filas = [...filas.filter((r) => r.cobrador_id === yo.id), ...filas.filter((r) => r.cobrador_id !== yo.id)];
+  if (filtroCob) filas = filas.filter((r) => r.cobrador_id === filtroCob);
+  const eq = EFECT.find((r) => !r.cobrador_id);
+  if (!filtroCob && eq && filas.length > 1) filas.push({ ...eq, nombre: 'Todo el equipo' });
+  const fila = (r) => {
+    const pa = Number(r.pct_actual || 0), pp = Number(r.pct_proyectado || 0), ok = pp > META, mio = r.cobrador_id && r.cobrador_id === yo.id;
+    const col = ok ? '#067647' : pp >= 90 ? '#B54708' : '#B42318';
+    const msg = ok ? `✅ Vas bien: proyectas <b>${pp}%</b>, por encima de la meta.`
+      : `⚠️ Vas por debajo de la meta: proyectas <b>${pp}%</b>. Para llegar al ${META}% necesitas cobrar <b>${r.faltan_95}</b> de tus <b>${r.pendientes}</b> pedidos pendientes${r.pendientes ? ` (${Math.round(r.faltan_95 / r.pendientes * 100)}%)` : ''}.`;
+    return `<div style="padding:10px 12px;border-radius:12px;background:${mio ? 'var(--p3,#F2F4F7)' : 'transparent'};border:1px solid var(--bd)">
+      <div class="entre" style="gap:8px;flex-wrap:wrap"><b>${esc(r.nombre || '')}${mio ? ' (tú)' : ''}</b>
+        <span style="font-size:13px">Ya pagaron <b>${r.cobrados}</b> de ${r.total} · <b>${pa}%</b> hoy · ✖ ${r.perdidos} perdidos · ⏳ ${r.pendientes} pendientes</span></div>
+      <div style="position:relative;height:12px;border-radius:6px;background:#E4E7EC;margin:8px 0;overflow:hidden">
+        <i style="position:absolute;left:0;top:0;bottom:0;width:${Math.min(100, pp)}%;background:${col};opacity:.35"></i>
+        <i style="position:absolute;left:0;top:0;bottom:0;width:${Math.min(100, pa)}%;background:${col}"></i>
+        <i style="position:absolute;left:${META}%;top:-2px;bottom:-2px;width:2px;background:#101828" title="Meta ${META}%"></i></div>
+      <div style="font-size:13px;color:${col}">${msg}</div></div>`;
+  };
+  return `<div class="card" style="margin-bottom:12px"><div class="entre" style="flex-wrap:wrap;gap:6px"><b style="font-size:15px">🎯 % de cobranza de ${esc(mes)} · meta: más del ${META}%</b>
+    <span class="muted" style="font-size:12px">De los pedidos despachados este mes, cuántos recogieron y pagaron. Color fuerte = ya pagaron; claro = proyección al cierre.</span></div>
+    <div style="display:flex;flex-direction:column;gap:8px;margin-top:8px">${filas.map(fila).join('')}</div>
+    <div class="muted" style="font-size:11.5px;margin-top:6px">La proyección estima cuántos pendientes van a pagar según los días que llevan desde el despacho, con lo que pasó en los meses anteriores.</div></div>`;
+}
+
 /* ===== 📅 Cobrado por día (todo el equipo) ===== */
 // Monto realmente cobrado: el saldo del caso queda en 0 cuando se registra el pago, por eso se toma del cálculo del servidor
 const montoCobrado = (x) => COB_MONTO[x.id] ?? Number(x.saldo || 0);
@@ -807,7 +840,7 @@ async function cargarPorDia() {
   if (COB_DIA_CARGANDO) return; COB_DIA_CARGANDO = true;
   const filas = []; let error = null;
   for (let i = 0; i < 10; i++) {
-    const r = await sb.rpc('cobranza_cobrado_por_dia', { p_dias: 45 }).range(i * 1000, i * 1000 + 999);
+    const q = sb.rpc('cobranza_cobrado_por_dia', { p_dias: 45 }), r = await (typeof q.range === 'function' ? q.range(i * 1000, i * 1000 + 999) : q).catch((e) => ({ error: e }));
     if (r.error) { error = r.error; break; }
     filas.push(...(r.data || [])); if (!r.data || r.data.length < 1000) break;
   }
