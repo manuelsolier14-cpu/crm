@@ -262,8 +262,9 @@ const TABS = {
   rescate: { t: '✖ Rechazados / retorno', a: 'Lista del día de rechazados: solo se manda a retorno (devolución) si el pedido tiene MÁS de 2 unidades' },
   automatico: { t: '🔵 Automático', a: 'Lo atiende el WhatsApp; no gastes llamadas aquí' },
   cerrado: { t: '💰 Cobrados hoy', a: 'Todo lo que se logró hoy' },
+  registrar: { t: '🧾 Pagos por registrar', a: 'La agencia ya los entregó (el cliente recogió y pagó), pero su pago todavía no está en Caja / Unbox System. Regístralo con el comprobante para que cuadre la caja' },
 };
-const GRUPOS_TABS = [['Trabajo de hoy', ['lista', 'top']], ['Por temperatura', ['caliente', 'tibio', 'frio']], ['Compromisos', ['promete']], ['Resultados', ['cerrado', 'pordia', 'rescate']], ['Otros', ['guias', 'general']]];
+const GRUPOS_TABS = [['Trabajo de hoy', ['lista', 'top']], ['Por temperatura', ['caliente', 'tibio', 'frio']], ['Compromisos', ['promete']], ['Resultados', ['cerrado', 'registrar', 'pordia', 'rescate']], ['Otros', ['guias', 'general']]];
 const ESTADOS = { contesto: '✅ Contestó hoy', no_contesta: '📵 No contesta hoy', promete: '📅 Compromiso' };
 let llam = {}, META_LL = 2, marca = {}, extra = {};
 let filtroLista = 'faltan';
@@ -272,7 +273,7 @@ let filtroFechaLista = { ...FECHA_LISTA_VACIA }, borradorFechaLista = { ...FECHA
 
 let contactosHoyLista = new Set(), diaContactosLista = '', ultimasGestionesLista = new Map();
 let modoLista = (() => { try { return localStorage.getItem('cob_modo_lista') || 'tabla'; } catch (e) { return 'tabla'; } })();
-let EQUIPO_COB = new Set(), EFECT = [], COB_MONTO = {}, COB_DIA = null, COB_DIA_CARGANDO = false, filtroEstado = '', diaAbierto = '';
+let EQUIPO_COB = new Set(), CUADRE = [], EFECT = [], COB_MONTO = {}, COB_DIA = null, COB_DIA_CARGANDO = false, filtroEstado = '', diaAbierto = '';
 let yo = null, casos = [], avance = [], duelo = [], tab = 'lista', filtroCob = '', canal = null;
 const calendarioLima = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Lima', year: 'numeric', month: '2-digit', day: '2-digit' });
 const diaLima = (t) => {
@@ -396,7 +397,8 @@ async function cargarCartera() {
     sb.rpc('cobranza_duelo'),
     sb.from('cobranza_llamadas_hoy').select('*'),
     sb.rpc('cobranza_efectividad'),
-  ]).then((r) => { EFECT = r[4]?.error ? EFECT : (r[4]?.data || []); return r; });
+    sb.rpc('cobranza_cuadre'),
+  ]).then((r) => { EFECT = r[4]?.error ? EFECT : (r[4]?.data || []); CUADRE = r[5]?.error ? CUADRE : (r[5]?.data || []); return r; });
   if (!COB_DIA) cargarPorDia();
   const promesas = await cargarPromesas(c.data || []);
   if (!l.error) llam = Object.fromEntries((l.data || []).map((x) => [x.caso_id, x]));
@@ -407,6 +409,7 @@ async function cargarCartera() {
   const { data: cerr } = await sb.from('cobranza_prioridad').select('*').eq('nivel', 'cerrado').or(`cobrado_at.gte.${desde},entregado_at.gte.${desde}`).limit(300);
   const vistos = new Set();
   casos = [...(cerr || []), ...abiertos].filter((x) => !vistos.has(x.id) && vistos.add(x.id)); avance = a.data || []; duelo = d.data || [];
+  try { await cargarCasosCuadre(); } catch (e) { /* la lista de pagos por registrar se completa en la próxima carga */ }
   marca = {};
   pintar();
   if ($('#q').value.trim()) buscar();
@@ -443,6 +446,7 @@ function grupos(mios) {
   L.general = abiertos;
   L.pordia = [...new Set((COB_DIA || []).map((x) => x.dia))];
   L.guias = GUIAS.filter((g) => !g.guia_enviada_at);
+  L.registrar = CUADRE.filter((r) => r.tipo === 'por_registrar' && (!filtroCob || r.cobrador_id === filtroCob));
   L.lista = ordinarios.filter((x) => x.nivel !== 'automatico').sort((a, b) => contactadoHoy(a) - contactadoHoy(b) || porPuntaje(a, b));
   if (vistaAsesor) L.lista.push(...mios.filter(x => x.nivel === 'cerrado' && diaLima(x.cobrado_at) === hoy && estadoBarraCobranza(x) === 'pagado'));
   L.lista.contactadoHoy = contactadoHoy;
@@ -495,7 +499,7 @@ function pintar() {
       <div class="bar"><i style="width:${pct}%;background:${pct >= 80 ? 'var(--marca)' : pct >= 40 ? '#F79009' : '#F04438'}"></i></div>
       <div style="font-size:12.5px;margin-top:6px"><b style="color:#B42318">${sinll} sin llamar</b> · <b style="color:#B54708">${una} con 1 llamada</b> · ${lltot} llamadas hechas</div>
       ${[...avancePorPersona.values()].map(({ nombre, filas }) => { const a = avanceSeguimientos(filas); return `<div class="muted" style="font-size:12px">${esc(nombre)}: ${a.cumplidos}/${filas.length} al día · ${a.sinLlamar} sin llamar · ${a.llamadas} llamadas</div>`; }).join('')}</div>
-    <div class="card kpi" data-ir="cerrado" style="cursor:pointer"><div class="l">💰 Cobrado hoy por el equipo</div><div class="n" style="color:#067647">${soles(logrado.filter((x) => x.cobrado_at && diaLima(x.cobrado_at) === hoy).reduce((a, x) => a + montoCobrado(x), 0))}</div><div class="muted" style="font-size:12.5px">${logrado.filter((x) => x.cobrado_at && diaLima(x.cobrado_at) === hoy).length} pedidos recogidos y pagados hoy · toca para ver la lista</div><button type="button" class="btn sm" data-ir="pordia" style="margin-top:8px">📅 Ver cobrado día por día</button></div>
+    <div class="card kpi" data-ir="cerrado" style="cursor:pointer"><div class="l">💰 Cobrado hoy por el equipo</div><div class="n" style="color:#067647">${soles(logrado.filter((x) => x.cobrado_at && diaLima(x.cobrado_at) === hoy).reduce((a, x) => a + montoCobrado(x), 0))}</div><div class="muted" style="font-size:12.5px">${logrado.filter((x) => x.cobrado_at && diaLima(x.cobrado_at) === hoy).length} pedidos recogidos y pagados hoy · toca para ver la lista</div>${lineaCuadreHoy()}<button type="button" class="btn sm" data-ir="pordia" style="margin-top:8px">📅 Ver cobrado día por día</button></div>
     <div class="card"><div class="kpi"><div class="l" style="margin-bottom:8px">Logrado hoy VS rechazados</div></div>
       <div class="duelo"><div class="lado gana" data-ir="cerrado" style="cursor:pointer"><div style="font-weight:800">💰 Cobrados / entregados</div><div style="font-size:18px;font-weight:800;color:#067647">${soles(logrado.reduce((a, x) => a + montoCobrado(x), 0))}</div><div class="muted" style="font-size:12px">${logrado.length} pedidos hoy</div></div>
       <div class="vs">VS</div>
@@ -506,7 +510,7 @@ function pintar() {
   <section class="contenido">
   ${TABS[tab].a ? `<div class="ayuda"><b>${TABS[tab].t}</b> · ${TABS[tab].a}</div>` : ''}
   ${tab === 'cerrado' && listas.cerrado.length ? `<div class="card resumen"><span>👥 Equipo de cobranza</span><span>💰 ${listas.cerrado.filter((x) => x.cobrado_at && diaLima(x.cobrado_at) === hoy).length} cobrados</span><span>📦 ${listas.cerrado.filter((x) => x.entregado_at && diaLima(x.entregado_at) === hoy).length} entregados</span><span style="color:#067647">Total ${soles(listas.cerrado.reduce((a, x) => a + montoCobrado(x), 0))}</span></div>` : ''}
-  ${tab === 'guias' ? vistaGuias() : tab === 'general' ? vistaGeneral(listas.general, mios) : tab === 'lista' ? vistaLista(listas.lista) : tab === 'pordia' ? vistaPorDia() : tab === 'rescate' ? vistaRescate(listas.rescate) : tab === 'top' ? vistaSeguimientos(hoyAcordado, vencidos) : `<div class="lista">${listas[tab].map((x) => tarjeta(x)).join('') || `<div class="card vacio">${tab === 'sin_llamar' ? '🎉 ¡Todos los clientes urgentes tienen su seguimiento de hoy!' : tab === 'promete' ? 'No hay compromisos futuros.' : tab === 'rellamar' ? 'No hay clientes pendientes de volver a llamar.' : 'No hay clientes aquí.'}</div>`}</div>`}</section></div>`;
+  ${tab === 'guias' ? vistaGuias() : tab === 'general' ? vistaGeneral(listas.general, mios) : tab === 'lista' ? vistaLista(listas.lista) : tab === 'pordia' ? vistaPorDia() : tab === 'registrar' ? vistaRegistrar() : tab === 'rescate' ? vistaRescate(listas.rescate) : tab === 'top' ? vistaSeguimientos(hoyAcordado, vencidos) : `<div class="lista">${listas[tab].map((x) => tarjeta(x)).join('') || `<div class="card vacio">${tab === 'sin_llamar' ? '🎉 ¡Todos los clientes urgentes tienen su seguimiento de hoy!' : tab === 'promete' ? 'No hay compromisos futuros.' : tab === 'rellamar' ? 'No hay clientes pendientes de volver a llamar.' : 'No hay clientes aquí.'}</div>`}</div>`}</section></div>`;
   document.querySelectorAll('[data-tab]').forEach((b) => b.onclick = () => { tab = b.dataset.tab; pintar(); });
   document.querySelectorAll('[data-fl]').forEach((b) => b.onclick = () => { filtroLista = b.dataset.fl; pintar(); });
   if (tab === 'lista') conectarCalendarioLista();
@@ -833,6 +837,45 @@ function tarjetaEfectividad() {
     <div class="muted" style="font-size:11.5px;margin-top:6px">La proyección estima cuántos pendientes van a pagar según los días que llevan desde el despacho, con lo que pasó en los meses anteriores.</div></div>`;
 }
 
+
+/* ===== 🧾 Cuadre: entregados por la agencia sin pago en Caja, y pagos en Caja de pedidos que aún no se recogen ===== */
+async function cargarCasosCuadre() {
+  const faltan = [...new Set(CUADRE.map((r) => r.caso_id))].filter((id) => !casos.some((x) => x.id === id) && !extra[id]);
+  for (let i = 0; i < faltan.length; i += 150) {
+    const { data } = await sb.from('cobranza_prioridad').select('*').in('id', faltan.slice(i, i + 150));
+    for (const x of data || []) extra[x.id] = x;
+  }
+}
+function lineaCuadreHoy() {
+  const hoy = hoyLima(), pr = CUADRE.filter((r) => r.tipo === 'por_registrar' && (!filtroCob || r.cobrador_id === filtroCob));
+  const prHoy = pr.filter((r) => r.dia === hoy), pp = CUADRE.filter((r) => r.tipo === 'pagado_por_recoger' && (!filtroCob || r.cobrador_id === filtroCob));
+  const sum = (l, k) => l.reduce((a, r) => a + Number(r[k] || 0), 0);
+  if (!pr.length && !pp.length) return '<div style="font-size:12.5px;margin-top:6px;color:#067647">✅ Todo lo cobrado tiene su pago registrado en Caja</div>';
+  return `<div style="font-size:12.5px;margin-top:6px;line-height:1.5">
+    ${prHoy.length ? `<div style="color:#B54708">⚠️ De hoy, <b>${prHoy.length}</b> sin pago registrado en Caja (${soles(sum(prHoy, 'falta'))})</div>` : ''}
+    ${pr.length ? `<div style="color:#B42318">🧾 <b>${pr.length}</b> cobrados del mes falta registrar · ${soles(sum(pr, 'falta'))}</div>` : ''}
+    ${pp.length ? `<div style="color:#175CD3">💳 <b>${pp.length}</b> ya pagaron y aún no recogen · ${soles(sum(pp, 'monto'))}</div>` : ''}</div>
+    ${pr.length ? '<button type="button" class="btn sm" data-ir="registrar" style="margin-top:6px">🧾 Ver pagos por registrar</button>' : ''}`;
+}
+function vistaRegistrar() {
+  const quien = (id) => { const x = casoPorId(id); return x?.cobrador_nombre || x?.cobrador || ''; };
+  const pr = CUADRE.filter((r) => r.tipo === 'por_registrar' && (!filtroCob || r.cobrador_id === filtroCob)).sort((a, b) => String(b.dia).localeCompare(String(a.dia)));
+  const pp = CUADRE.filter((r) => r.tipo === 'pagado_por_recoger' && (!filtroCob || r.cobrador_id === filtroCob)).sort((a, b) => String(b.dia).localeCompare(String(a.dia)));
+  const sum = (l, k) => l.reduce((a, r) => a + Number(r[k] || 0), 0);
+  const th = 'padding:8px 10px;text-align:left;font-size:12px;color:var(--mu);border-bottom:1px solid var(--bd);white-space:nowrap', td = 'padding:8px 10px;border-bottom:1px solid var(--bd);vertical-align:middle';
+  const tabla = (l, conBoton) => `<div class="card" style="padding:0;overflow:auto"><table style="width:100%;border-collapse:collapse;font-size:13.5px"><thead><tr>
+    <th style="${th}">${conBoton ? 'Entregado' : 'Pagó'}</th><th style="${th}">Cliente</th><th style="${th}">Pedido</th><th style="${th}">Cobrador(a)</th><th style="${th}">${conBoton ? 'Falta registrar' : 'Pagado'}</th><th style="${th}"></th></tr></thead><tbody>
+    ${l.map((r) => { const x = casoPorId(r.caso_id) || {}; return `<tr data-id="${esc(r.caso_id)}"><td style="${td};white-space:nowrap">${esc(fechaCorta(r.dia + 'T12:00:00-05:00'))}</td>
+      <td style="${td}"><b>${esc(x.cliente || '')}</b><div class="muted" style="font-size:12px">${esc(tel(x) || '')}</div></td><td style="${td}">#${esc(x.numero || '')}<div class="muted" style="font-size:12px">${esc(x.courier || '')}</div></td>
+      <td style="${td}">${esc(quien(r.caso_id))}</td><td style="${td};font-weight:800">${soles(conBoton ? r.falta : r.monto)}</td>
+      <td style="${td};white-space:nowrap">${conBoton && x.id ? '<button type="button" class="btn sm b-pago" data-a="pago">💳 Registrar pago</button> ' : ''}${tel(x) ? '<button type="button" class="ico-acc" data-a="chat" title="Ver conversación" style="background:#DBEAFE">💬</button>' : ''}</td></tr>`; }).join('') || `<tr><td colspan="6" style="${td};text-align:center;padding:20px" class="muted">No hay pedidos aquí 🎉</td></tr>`}
+    </tbody></table></div>`;
+  return `<div class="card resumen" style="flex-wrap:wrap"><span>🧾 <b>${pr.length}</b> entregados sin pago registrado · <b style="color:#B42318">${soles(sum(pr, 'falta'))}</b></span><span>💳 <b>${pp.length}</b> pagaron y falta recoger · ${soles(sum(pp, 'monto'))}</span></div>
+    <h3 style="margin:12px 0 6px;font-size:15px">🧾 La agencia ya los entregó: falta registrar el pago</h3>${tabla(pr, true)}
+    <h3 style="margin:16px 0 6px;font-size:15px">💳 Ya pagaron (está en Caja), pero aún no recogen en la agencia</h3>${tabla(pp, false)}
+    <div class="muted" style="font-size:11.5px;margin-top:6px">Se compara desde el 01/12, cuando se empezó a usar Caja.</div>`;
+}
+
 /* ===== 📅 Cobrado por día (todo el equipo) ===== */
 // Monto realmente cobrado: el saldo del caso queda en 0 cuando se registra el pago, por eso se toma del cálculo del servidor
 const montoCobrado = (x) => COB_MONTO[x.id] ?? Number(x.saldo || 0);
@@ -847,7 +890,7 @@ async function cargarPorDia() {
   COB_DIA_CARGANDO = false;
   if (error) { toast('No se pudo cargar el cobrado por día'); COB_DIA = []; } else COB_DIA = filas;
   COB_MONTO = Object.fromEntries(COB_DIA.map((r) => [r.caso_id, Number(r.monto || 0)]));
-  if (['pordia', 'general', 'cerrado'].includes(tab)) pintar();
+  pintar();
 }
 function vistaPorDia() {
   if (!COB_DIA) return '<div class="card vacio">Cargando el cobrado por día…</div>';
