@@ -26,7 +26,7 @@
   const TABS = [['todo', 'Todos'], ['sinresp', 'Sin responder'], ['noleido', 'No leídos'], ['mios', 'Míos']];
   const nFX = () => FX.etapas.size + FX.tags.size + (FX.asesora ? 1 : 0) + FX.canales.size + (tabModo !== 'todos' ? 1 : 0) + (TABS.some(([k]) => k === carpeta) ? 0 : 1);
   const ponerCarpeta = (k) => { carpeta = k; try { $('#carpeta').value = k; } catch (e) {} pintarLista(); };
-  const ponerModo = (m) => { const b = $(`#tab-modo [data-m="${m}"]`); if (b) b.click(); };
+  const ponerModo = (m) => { tabModo = m; $$('#tab-modo button').forEach((x) => x.classList.toggle('on', x.dataset.m === m)); pintarLista(); };
 
   // ---------- Armado de la parte de arriba de la lista ----------
   function montar() {
@@ -47,8 +47,28 @@
     const busca = $('#buscar'); $('.bx-busca').appendChild(busca); busca.placeholder = 'Buscar nombre, número o DNI…';
     $('#bx-nuevo').onclick = () => $('#b-nuevo-chat').click();
     $('#bx-filtros').onclick = (e) => { e.stopPropagation(); abrirPanel(); };
-    document.addEventListener('click', (e) => { const p = $('#bx-panel'); if (p && !p.classList.contains('hidden') && !p.contains(e.target) && !e.target.closest('#bx-filtros,.bx-mas')) p.classList.add('hidden'); });
+    document.addEventListener('click', (e) => { const p = $('#bx-panel'); if (p && !p.classList.contains('hidden') && !e.composedPath().includes(p) && !e.composedPath().some((n) => n.matches && n.matches('#bx-filtros,.bx-mas'))) p.classList.add('hidden'); });
+    ['#bx-etapas', '#bx-tags'].forEach((sel) => deslizable($(sel)));
     refrescar();
+  }
+  // Filas que se desplazan de lado: con la rueda del mouse, arrastrando o con las flechas
+  function deslizable(el) {
+    if (!el || el.dataset.desl) return; el.dataset.desl = '1';
+    const caja = document.createElement('div'); caja.className = 'bx-desl'; el.parentNode.insertBefore(caja, el); caja.appendChild(el);
+    caja.insertAdjacentHTML('beforeend', `<button type="button" class="bx-fl izq" aria-label="Ver anteriores">${ic('chev')}</button><button type="button" class="bx-fl der" aria-label="Ver más">${ic('chev')}</button>`);
+    const flechas = () => { caja.classList.toggle('puede-izq', el.scrollLeft > 2); caja.classList.toggle('puede-der', el.scrollLeft + el.clientWidth < el.scrollWidth - 2); };
+    caja.querySelector('.izq').onclick = () => el.scrollBy({ left: -el.clientWidth * 0.7, behavior: 'smooth' });
+    caja.querySelector('.der').onclick = () => el.scrollBy({ left: el.clientWidth * 0.7, behavior: 'smooth' });
+    el.addEventListener('wheel', (e) => { if (el.scrollWidth <= el.clientWidth || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return; e.preventDefault(); el.scrollLeft += e.deltaY; }, { passive: false });
+    let x0 = null, s0 = 0, movio = false;
+    el.addEventListener('pointerdown', (e) => { if (e.pointerType !== 'mouse' || e.button !== 0) return; x0 = e.clientX; s0 = el.scrollLeft; movio = false; });
+    el.addEventListener('pointermove', (e) => { if (x0 === null) return; const dx = e.clientX - x0; if (Math.abs(dx) > 4) { movio = true; el.scrollLeft = s0 - dx; el.classList.add('arrastra'); } });
+    const soltar = () => { x0 = null; setTimeout(() => el.classList.remove('arrastra'), 0); };
+    el.addEventListener('pointerup', soltar); el.addEventListener('pointerleave', soltar);
+    el.addEventListener('click', (e) => { if (movio) { e.stopPropagation(); e.preventDefault(); movio = false; } }, true);
+    el.addEventListener('scroll', flechas, { passive: true });
+    new ResizeObserver(flechas).observe(el); new MutationObserver(flechas).observe(el, { childList: true });
+    flechas();
   }
 
   function contar(f) { try { return visibles().filter(f).length; } catch (e) { return 0; } }
@@ -153,8 +173,7 @@
 
   // ---------- Cabecera del chat: etiquetas y etapa junto al nombre ----------
   function decorarCabecera() {
-    const h = $('#chat-head'); if (!h || !sel || h.dataset.bx === sel.id + (sel.etapa || '') + (sel.conversacion_etiquetas || []).length) return;
-    h.dataset.bx = sel.id + (sel.etapa || '') + (sel.conversacion_etiquetas || []).length;
+    const h = $('#chat-head'); if (!h || !sel || h.querySelector('.bx-htags')) return;
     const filaTags = h.querySelector(':scope > .fila[style*="width:100%"]');
     const nombre = h.querySelector(':scope > div[style*="flex:1"]');
     if (filaTags && nombre) {

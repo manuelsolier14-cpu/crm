@@ -27,8 +27,8 @@
 .bx-busca>svg{position:absolute;left:11px;top:9px;width:16px;height:16px;color:var(--mu)}
 .bx-busca input{padding-left:34px!important;height:34px;background:var(--p3)!important;border-color:var(--bd)!important;box-shadow:none!important;width:100%}
 .bx-busca input:focus{background:var(--p1)!important;border-color:var(--marca)!important}
-.bx-tabs{display:flex;gap:12px;border-bottom:1px solid var(--bd);margin:0 -14px;padding:0 14px;overflow-x:auto;scrollbar-width:none}
-.bx-tabs button{background:none;border:0;border-bottom:2px solid transparent;margin-bottom:-1px;padding:7px 0 8px;font-size:12.5px;font-weight:550;color:var(--mu);display:flex;align-items:center;gap:5px;white-space:nowrap}
+.bx-tabs{display:flex;gap:10px;border-bottom:1px solid var(--bd);margin:0 -14px;padding:0 14px;overflow-x:auto;scrollbar-width:none}
+.bx-tabs button{background:none;border:0;border-bottom:2px solid transparent;margin-bottom:-1px;padding:7px 0 8px;font-size:12px;flex:none;font-weight:550;color:var(--mu);display:flex;align-items:center;gap:5px;white-space:nowrap}
 .bx-tabs button:hover{color:var(--tx)}
 .bx-tabs button.on{color:var(--tx);font-weight:620;border-bottom-color:var(--tx)}
 .bx-tabs em{font-style:normal;font-size:10.5px;font-weight:600;background:var(--p3);color:var(--mu);border-radius:5px;padding:0 5px;line-height:16px}
@@ -104,3 +104,22 @@
 :root.bx2 #side.bx-riel #plegar svg{transform:scaleX(-1)}
 :root.bx2 #side.bx-riel .logo-boxy .boxy-full{display:none!important}
 :root.bx2 #side.bx-riel .logo-boxy .boxy-ico{display:block!important;width:30px}
+/* filas que se desplazan de lado */
+.bx-desl{position:relative;margin:0 -14px}
+.bx-desl>.bx-etapas,.bx-desl>.bx-tags,.bx-desl>.bx-tabs{margin:0;cursor:grab;user-select:none}
+.bx-desl>.arrastra{cursor:grabbing}
+.bx-desl>.arrastra button{pointer-events:none}
+.bx-fl{position:absolute;top:50%;transform:translateY(-50%);width:24px;height:24px;border-radius:50%;border:1px solid var(--bd);background:var(--p1);color:var(--tx);display:none;align-items:center;justify-content:center;padding:0;box-shadow:var(--sh-md);z-index:2}
+.bx-fl svg{width:14px;height:14px}
+.bx-fl.izq{left:6px}.bx-fl.izq svg{transform:rotate(90deg)}
+.bx-fl.der{right:6px}.bx-fl.der svg{transform:rotate(-90deg)}
+.bx-desl.puede-izq .bx-fl.izq,.bx-desl.puede-der .bx-fl.der{display:flex}
+.bx-desl.puede-der:after{content:"";position:absolute;right:0;top:0;bottom:0;width:40px;background:linear-gradient(90deg,transparent,var(--p1));pointer-events:none;z-index:1}
+.bx-desl.puede-izq:before{content:"";position:absolute;left:0;top:0;bottom:0;width:40px;background:linear-gradient(-90deg,transparent,var(--p1));pointer-events:none;z-index:1}
+.bx-desl>.bx-tabs{border-bottom:1px solid var(--bd)}
+/* en cada chat, las etiquetas pasan a una segunda línea si no entran (no se cortan) */
+.bx-l3{flex-wrap:wrap;overflow:visible;row-gap:4px}
+.bx-et{max-width:150px}
+:root.bx2 #chat-head{flex-wrap:nowrap}
+:root.bx2 #chat-head>div[style*="flex:1"]{flex:1 1 0!important;min-width:0!important}
+:root.bx2 #chat-head>.chip,:root.bx2 #chat-head>button,:root.bx2 #chat-head>label{flex:none}
