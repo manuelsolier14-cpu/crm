@@ -1,10 +1,18 @@
-# Genera la copia de prueba (prueba/index.html) a partir del CRM real, con la vista nueva de Boxy Chat encendida.
+# Genera la copia de prueba (prueba/index.html y prueba/cobranza.html) a partir del CRM real,
+# con la vista nueva de Boxy Chat y el ajuste de contraste encendidos.
 import pathlib
 raiz = pathlib.Path(__file__).resolve().parent.parent
+V = '4'
 s = (raiz / 'index.html').read_text(encoding='utf8')
 s = s.replace('<head>\n', '<head>\n<base href="../">\n<script>window.BOXY_V2 = true;</script>\n', 1)
 s = s.replace('<title>BOXY CRM</title>', '<title>PRUEBA · BOXY CRM</title>', 1)
-s = s.replace('<script src="ui-pro.js', '<link rel="stylesheet" href="boxy-v2.css?v=3">\n<script src="boxy-v2.js?v=3"></script>\n<script src="ui-pro.js', 1)
-s = s.replace("location.pathname + '?nv='", "location.pathname + '?nv='", 1)
+s = s.replace('<script src="ui-pro.js', f'<link rel="stylesheet" href="boxy-v2.css?v={V}">\n<script src="boxy-v2.js?v={V}"></script>\n<script src="contraste.js?v={V}"></script>\n<script src="ui-pro.js', 1)
+s = s.replace("location.href = 'cobranza.html'", "location.href = 'prueba/cobranza.html'")
+s = s.replace('<a href="cobranza.html" id="volver-cobranza"', '<a href="prueba/cobranza.html" id="volver-cobranza"')
 (raiz / 'prueba' / 'index.html').write_text(s, encoding='utf8')
-print('prueba/index.html listo')
+c = (raiz / 'cobranza.html').read_text(encoding='utf8')
+c = c.replace('<head>\n', '<head>\n<base href="../">\n', 1)
+c = c.replace('href="./?', 'href="prueba/?').replace('href="./"', 'href="prueba/"').replace('`./?', '`prueba/?')
+c = c.replace('<script src="ui-pro.js', f'<link rel="stylesheet" href="boxy-v2-cobranza.css?v={V}">\n<script src="contraste.js?v={V}"></script>\n<script src="ui-pro.js', 1)
+(raiz / 'prueba' / 'cobranza.html').write_text(c, encoding='utf8')
+print('prueba/index.html y prueba/cobranza.html listos')

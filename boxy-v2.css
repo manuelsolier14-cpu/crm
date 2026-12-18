@@ -123,3 +123,26 @@
 :root.bx2 #chat-head{flex-wrap:nowrap}
 :root.bx2 #chat-head>div[style*="flex:1"]{flex:1 1 0!important;min-width:0!important}
 :root.bx2 #chat-head>.chip,:root.bx2 #chat-head>button,:root.bx2 #chat-head>label{flex:none}
+
+/* =====================================================================
+   CONTRASTE EN LOS TRES TEMAS (prueba)
+   ===================================================================== */
+/* botones verdes: un verde un poco más profundo para que la letra blanca se lea bien */
+:root.bx2 .btn.pri,:root.bx2 .btn.ok{background:#0B8754;border-color:#0B8754}
+:root.bx2 .btn.pri:hover,:root.bx2 .btn.ok:hover{background:#0A7A4B;border-color:#0A7A4B}
+:root.bx2 .bx-h .btn.ico.pri{background:#0B8754;border-color:#0B8754;color:#fff}
+/* botones desactivados: gris, para que se note que no se pueden usar */
+:root.bx2 .btn:disabled,:root.bx2 .btn.pri:disabled,:root.bx2 .btn.ok:disabled{background:var(--p3)!important;border-color:var(--bd)!important;color:var(--mu)!important;opacity:1;box-shadow:none}
+/* modo claro: verde, ámbar y naranja más profundos cuando son letra */
+:root.bx2[data-tema=claro]{--am:#9A5B00;--marca-tx:#086A41}
+:root.bx2[data-tema=claro] .banner.hum{color:#8A5100}
+:root.bx2[data-tema=claro] .m.int .w{color:#8A5100!important}
+:root.bx2[data-tema=claro] .tk.leido{color:#1670A8}
+:root.bx2[data-tema=claro] .ecom .sc{color:#B4530A}
+/* oscuro y suave: leído y nota interna */
+:root.bx2[data-tema=oscuro] .tk.leido{color:#6CC8F5}
+:root.bx2 .av[style*="15,169,104"],:root.bx2 #yo-av2.av,:root.bx2 #yo-av.av{background:#0B8754!important}
+:root.bx2 #modo-comp button.on[data-m=resp]{background:#0B8754;border-color:#0B8754}
+:root.bx2[data-tema=claro] .opc i{color:#0A7A4B}
+:root.bx2[data-tema=claro] .bx-msgs .m.out .tk,:root.bx2[data-tema=claro] .m.bot .tk{color:#4D5A54}
+:root.bx2[data-tema=claro] .err,:root.bx2[data-tema=claro] .btn.peligro{color:#C22F35}

@@ -694,7 +694,7 @@ $('#atajos').addEventListener('click', (e) => { const b = e.target.closest('butt
 $('#nav').addEventListener('click', (e) => { const b = e.target.closest('button[data-v]'); if (b) ir(b.dataset.v); });
 const VISTAS = { guias: () => vistaGuias(), dashboard: () => vistaDashboard(), carritos: () => vistaCarritos(), correos: () => vistaCorreos(), embudo: () => vistaEmbudo(), pedidos: () => vistaPedidos(), metricas: () => vistaMetricas(), ventasbot: () => vistaVentasBot(), catalogo: () => vistaCatalogo(), multimedia: () => vistaMultimedia(), rapidas: () => vistaRapidas(), confirmacion: () => vistaConfirmacion(), ia: () => vistaIA(), supervision: () => vistaSupervision(), comentarios: () => vistaComentarios(), conexiones: () => vistaConexiones(), equipo: () => vistaEquipo() };
 function ir(v) {
-  if (v === 'cobranza') { location.href = 'cobranza.html'; return; }
+  if (v === 'cobranza') { location.href = 'prueba/cobranza.html'; return; }
   if (!puede(v)) v = 'chats';
   const volviendoAlChat = vistaActual !== 'chats' && v === 'chats';
   vistaActual = v; $('#app').classList.toggle('superchat', v === 'chats'); guardarLocal('crm_vista', v);
@@ -785,7 +785,7 @@ async function entrar() {
     await abrir(chatId);
     const textoQ = qs.get('texto');
     if (textoQ && $('#txt')) { $('#txt').value = textoQ; $('#txt').focus(); }
-    if (qs.get('desde') === 'cobranza') document.body.insertAdjacentHTML('beforeend', '<a href="cobranza.html" id="volver-cobranza" style="position:fixed;left:16px;bottom:16px;z-index:60;background:#0FA968;color:#fff;font-weight:700;padding:12px 18px;border-radius:999px;text-decoration:none;box-shadow:0 6px 20px #0003">← Volver a Cobranza</a>');
+    if (qs.get('desde') === 'cobranza') document.body.insertAdjacentHTML('beforeend', '<a href="prueba/cobranza.html" id="volver-cobranza" style="position:fixed;left:16px;bottom:16px;z-index:60;background:#0FA968;color:#fff;font-weight:700;padding:12px 18px;border-radius:999px;text-decoration:none;box-shadow:0 6px 20px #0003">← Volver a Cobranza</a>');
   } else if (!(telQ.length === 9)) {
   const v = leerLocal('crm_vista'); ir(v && puede(v) ? v : (puede('dashboard') ? 'dashboard' : 'chats'));
   }
@@ -5082,6 +5082,7 @@ body.redim iframe{pointer-events:none}
 </script>
 <script src="control-caja.js?v=2"></script>
 <link rel="stylesheet" href="ui-pro.css?v=2">
-<link rel="stylesheet" href="boxy-v2.css?v=3">
-<script src="boxy-v2.js?v=3"></script>
+<link rel="stylesheet" href="boxy-v2.css?v=4">
+<script src="boxy-v2.js?v=4"></script>
+<script src="contraste.js?v=4"></script>
 <script src="ui-pro.js?v=1"></script>

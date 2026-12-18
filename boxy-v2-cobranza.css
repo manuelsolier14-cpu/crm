@@ -1,0 +1,12 @@
+/* Cobranza (prueba): contraste en los tres temas */
+:root{--marca-btn:#0B8754}
+:root .btn.pri,:root .btn.b-ll{background:#0B8754;border-color:#0B8754}
+:root .btn.pri:hover,:root .btn.b-ll:hover{background:#0A7A4B;border-color:#0A7A4B}
+:root .btn:disabled{background:var(--p3)!important;border-color:var(--bd)!important;color:var(--mu)!important;opacity:1}
+/* aviso rojo de notificaciones en suave y oscuro */
+:root:is([data-tema=suave],[data-tema=oscuro]) #alertas-cob{background:#3A1517;border-color:#B4393E;color:#FFD3D1}
+:root:is([data-tema=suave],[data-tema=oscuro]) #alertas-cob .al{background:#ffffff10;color:#FFD3D1}
+:root:is([data-tema=suave],[data-tema=oscuro]) #alertas-cob .al.nueva{background:#ffffff1a;border-left-color:#F2686C;color:#fff}
+:root:is([data-tema=suave],[data-tema=oscuro]) #alertas-cob.sin-alertas{background:var(--p);border-color:var(--bd);color:var(--tx)}
+:root:is([data-tema=suave],[data-tema=oscuro]) #alertas-cob.parpadea{animation:parpadeoOscuro 1s infinite}
+@keyframes parpadeoOscuro{0%,100%{background:#3A1517;border-color:#B4393E}50%{background:#6B1F23;border-color:#F2686C}}
