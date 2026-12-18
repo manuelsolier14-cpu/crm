@@ -64,6 +64,10 @@ svg.i{width:18px;height:18px;flex:0 0 18px;stroke:currentColor;fill:none;stroke-
 #side .logo b{color:#fff}
 #side.mini{width:72px;flex-basis:72px}#side.mini .txt,#side.mini .sec,#side.mini .n,#side.mini .flecha{display:none}#side.mini #nav button{justify-content:center}
 #side .top{padding:16px 16px 10px}
+/* Logo BOXY CRM (versión clara para el menú oscuro); plegado o pantalla angosta: solo el cubo */
+#side .logo-boxy img{display:block}#side .logo-boxy .boxy-full{width:170px;height:auto}#side .logo-boxy .boxy-ico{display:none;width:34px;height:auto}
+#side.mini .logo-boxy .boxy-full{display:none}#side.mini .logo-boxy .boxy-ico{display:block}
+@media (max-width:980px){#side .logo-boxy .boxy-full{display:none}#side .logo-boxy .boxy-ico{display:block}}
 #nav{flex:1;overflow:auto;padding:6px 10px;display:flex;flex-direction:column;gap:2px}
 #nav .sec{font-size:11px;font-weight:600;color:#64748B;text-transform:uppercase;letter-spacing:.06em;padding:12px 10px 4px}
 #nav button{display:flex;align-items:center;gap:11px;background:none;border:0;border-radius:10px;padding:9px 11px;font-size:14px;font-weight:500;color:#CBD5E1;text-align:left;width:100%}
@@ -305,7 +309,7 @@ tr:last-child td{border-bottom:0}
 
 <div id="app" class="hidden">
   <aside id="side">
-    <div class="top"><div class="logo"><div class="u marca-letra" style="width:32px;height:32px;font-size:16px">U</div><b class="marca-nombre txt" style="font-size:16px">CRM</b></div><button class="btn ico" id="plegar" title="Plegar menú"></button></div>
+    <div class="top"><div class="logo logo-boxy"><img class="boxy-full" src="logo-boxy-blanco.png" alt="BOXY CRM by UNBOX" width="170" height="56"><img class="boxy-ico" src="logo-boxy-icono.png" alt="BOXY CRM" width="34" height="35"></div><button class="btn ico" id="plegar" title="Plegar menú"></button></div>
     <nav id="nav"></nav>
     <div class="pie"><div class="temas txt" id="temas"><button data-t="claro" title="Modo claro"></button><button data-t="suave" title="Modo suave (intermedio)"></button><button data-t="oscuro" title="Modo oscuro"></button><button data-t="auto" title="Igual que mi compu"></button></div>
       <div class="fila" style="gap:6px;flex-wrap:nowrap"><button class="btn ico" id="tema" title="Cambiar modo claro / oscuro"></button><button class="btn ico" id="salir" title="Salir"></button></div>
