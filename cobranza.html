@@ -357,7 +357,7 @@ async function iniciar() {
   enfocar(punto);
   // Rendimiento: el cobrador escucha solo sus casos y la pantalla se recarga como máximo una vez cada 3 s (no en cada cambio del ERP).
   const filtroCasos = {};
-  canal = sb.channel('cobranza-' + yo.id).on('postgres_changes', { event: '*', schema: 'public', table: 'cobranza_casos', ...filtroCasos }, () => { if (cargar.t) return; cargar.t = setTimeout(() => { cargar.t = null; if (!document.hidden && !cargaEnCurso) cargar(); }, 20000); }).subscribe();
+  canal = sb.channel('cobranza-' + yo.id).on('postgres_changes', { event: '*', schema: 'public', table: 'cobranza_casos', ...filtroCasos }, () => { if (cargar.t) return; cargar.t = setTimeout(() => { cargar.t = null; if (!document.hidden && !cargaEnCurso) cargar(); }, 5000); }).subscribe();
 }
 const esJefe = () => yo && (yo.rol === 'admin' || yo.rol === 'supervisora');
 
@@ -405,9 +405,9 @@ async function cargarCartera() {
   if (!l.error) llam = Object.fromEntries((l.data || []).map((x) => [x.caso_id, x]));
   if (promesas) promesasCargadas = promesas;
   const abiertos = [...(c.data || []), ...promesasCargadas];
-  await cargarExtras([...new Set(abiertos.map((x) => x.id))]);
   const desde = hoyLima() + 'T05:00:00Z';
   const { data: cerr } = await sb.from('cobranza_prioridad').select('*').eq('nivel', 'cerrado').or(`cobrado_at.gte.${desde},entregado_at.gte.${desde}`).limit(300);
+  await cargarExtras([...new Set([...abiertos, ...(cerr || [])].map((x) => x.id))]); // también los cobrados hoy: así salen como «Ya pagó»
   const vistos = new Set();
   casos = [...(cerr || []), ...abiertos].filter((x) => !vistos.has(x.id) && vistos.add(x.id)); avance = a.data || []; duelo = d.data || [];
   try { await cargarCasosCuadre(); } catch (e) { /* la lista de pagos por registrar se completa en la próxima carga */ }
@@ -554,7 +554,7 @@ function estadoBarraCobranza(x) {
   const p = Math.round(Number(EXTRA[x.id]?.pagado_cobranza ?? x.pagado_cobranza ?? 0)*100);
   const d = Math.max(0,Math.round(Number(EXTRA[x.id]?.descuento ?? x.descuento ?? 0)*100));
   const excluido = x.nivel === 'rescate' || /^(rechazado|cancelado|anulado|devuelto|retorno)$/.test(x.estado_envio || '');
-  if (!excluido && ((x.cobrado_at && (x.estado_envio === 'entregado' || p > 0)) || (Number.isFinite(s) && s >= 0 && p > 0 && p + d >= s))) return 'pagado'; // solo pagado si se entregó al cliente o hay pago registrado
+  if (!excluido && ((x.cobrado_at && (x.estado_envio === 'entregado' || p > 0 || x.etapa === 'cobrado')) || (Number.isFinite(s) && s >= 0 && p > 0 && p + d >= s))) return 'pagado'; // solo pagado si se entregó al cliente o hay pago registrado
   const r = estadoHoy(x);
   if (r === 'contesto' || r === 'promete' || llam[x.id]?.contesto_hoy || (diaContactosLista === hoyLima() && contactosHoyLista.has(x.id))) return 'contactado';
   return 'pendiente';
@@ -711,9 +711,10 @@ function vistaLista(l) {
   const porCobrar = hechos.length + faltan.length;
   const pct = porCobrar ? Math.round(hechos.length / porCobrar * 100) : 100;
   const ver0 = filas;
-  const ver = filtroEstado ? ver0.filter((x) => estadoLista(x) === filtroEstado) : ver0;
+  const enFiltro = (x, f) => estadoLista(x) === f || (f === 'pagado' && estadoLista(x) === 'recogera_hoy');
+  const ver = filtroEstado ? ver0.filter((x) => enFiltro(x, filtroEstado)) : ver0;
 
-  const selEstado = `<select id="f-estado-lista" style="width:auto;max-width:260px;margin-left:6px;font-size:12px;padding:3px 6px;border-radius:8px"><option value="">Todos (${filas.length})</option>${ESTADOS_LISTA.map(([k, t]) => `<option value="${k}" ${filtroEstado === k ? 'selected' : ''}>${t} (${filas.filter((x) => estadoLista(x) === k).length})</option>`).join('')}<option value="pagado" ${filtroEstado === 'pagado' ? 'selected' : ''}>Ya pagó (${filas.filter((x) => estadoLista(x) === 'pagado').length})</option></select>`;
+  const selEstado = `<select id="f-estado-lista" style="width:auto;max-width:260px;margin-left:6px;font-size:12px;padding:3px 6px;border-radius:8px"><option value="">Todos (${filas.length})</option>${ESTADOS_LISTA.map(([k, t]) => `<option value="${k}" ${filtroEstado === k ? 'selected' : ''}>${t} (${filas.filter((x) => estadoLista(x) === k).length})</option>`).join('')}<option value="pagado" ${filtroEstado === 'pagado' ? 'selected' : ''}>Ya pagó + Recogerá hoy (${filas.filter((x) => enFiltro(x, 'pagado')).length})</option></select>`;
   const envio = (x) => x.estado_envio === 'en_agencia' ? textoAgencia(x) : x.estado_envio === 'en_camino' ? '🚚 En camino' : esc(x.estado_envio || '');
   const th = 'padding:8px 10px;text-align:left;font-size:12px;color:var(--mu);border-bottom:1px solid var(--bd);white-space:nowrap';
   const td = 'padding:8px 10px;border-bottom:1px solid var(--bd);vertical-align:middle';
