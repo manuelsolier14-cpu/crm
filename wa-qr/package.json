@@ -1,0 +1,14 @@
+{
+  "name": "crm-unbox-wa-qr",
+  "version": "1.0.0",
+  "description": "Servidor de líneas de WhatsApp por QR para el CRM UNBOX",
+  "type": "module",
+  "main": "index.js",
+  "engines": { "node": ">=20" },
+  "scripts": { "start": "node index.js" },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.49.0",
+    "@whiskeysockets/baileys": "7.2.4",
+    "pino": "^9.6.0"
+  }
+}

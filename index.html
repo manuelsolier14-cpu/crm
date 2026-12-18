@@ -508,7 +508,7 @@ const canalTagMeta = (c) => c?.canal === 'messenger' || c?.canal === 'instagram'
 async function cargarPaginasMeta() { try { const { data } = await sb.rpc('meta_paginas_nombres'); paginasMeta = Object.fromEntries((data || []).map((x) => [x.page_id, { nombre: x.nombre, ig: x.ig_usuario }])); } catch {} cargarNumerosWA(); }
 // Varios números de WhatsApp: etiqueta de la línea a la que escribió el cliente (el principal no lleva etiqueta)
 let numerosWA = {};
-async function cargarNumerosWA() { try { const { data } = await sb.from('wa_numeros').select('id,telefono,nombre,etiqueta,color,principal,activo,coexistencia,calidad,estado,asesoras').order('created_at'); numerosWA = Object.fromEntries((data || []).map((x) => [x.id, x])); } catch {} }
+async function cargarNumerosWA() { try { const { data } = await sb.from('wa_numeros').select('id,telefono,nombre,etiqueta,color,principal,activo,coexistencia,calidad,estado,asesoras,phone_number_id').order('created_at'); numerosWA = Object.fromEntries((data || []).map((x) => [x.id, x])); } catch {} }
 const numeroTag = (c) => { const n = c?.wa_numero_id && numerosWA[c.wa_numero_id]; if (!n || n.principal) return ''; const col = n.color || '#0FA968'; return `<span class="canal-tag" style="background:${col}1F;color:${col};border:1px solid ${col}55">📱 ${esc(n.etiqueta || n.telefono || 'Otra línea')}</span>`; };
 async function llamar(fn, body) {
   // Los chats de Messenger e Instagram se responden por su propia conexión
@@ -3969,16 +3969,17 @@ async function pintarNumerosWA(w) {
   const ases = equipo.filter((p) => p.activo && p.rol === 'asesora').sort((a, b) => String(a.nombre).localeCompare(String(b.nombre)));
   const chip = (t, col) => `<span class="chip" style="color:${col};border-color:${col}55;background:${col}14">${t}</span>`;
   caja.innerHTML = L.map((n) => `<div class="card col" style="gap:8px;border-left:5px solid ${esc(n.color || '#0FA968')}">
-      <div class="fila" style="gap:10px"><div style="width:42px;height:42px;border-radius:12px;background:var(--p3);display:flex;align-items:center;justify-content:center;font-size:22px">${n.coexistencia ? '🔳' : '🟢'}</div>
+      <div class="fila" style="gap:10px"><div style="width:42px;height:42px;border-radius:12px;background:var(--p3);display:flex;align-items:center;justify-content:center;font-size:22px">${String(n.phone_number_id || '').startsWith('qr-') ? '📱' : n.coexistencia ? '🔳' : '🟢'}</div>
         <div style="min-width:0"><b>${esc(n.etiqueta || n.nombre || 'WhatsApp')}</b><div class="muted" style="font-size:12px">${esc(n.telefono || '')}${n.nombre && n.etiqueta ? ' · ' + esc(n.nombre) : ''}</div></div></div>
-      <div class="fila" style="gap:6px;flex-wrap:wrap">${n.principal ? chip('⭐ Principal', '#0FA968') : ''}${n.coexistencia ? chip('WhatsApp Business por QR', '#2563EB') : chip('API oficial', '#475467')}${n.activo ? chip('Activo', '#16A34A') : chip('Apagado', '#B42318')}${n.calidad ? chip('Calidad ' + esc(n.calidad), n.calidad === 'GREEN' ? '#16A34A' : '#D97706') : ''}</div>
+      <div class="fila" style="gap:6px;flex-wrap:wrap">${n.principal ? chip('⭐ Principal', '#0FA968') : ''}${String(n.phone_number_id || '').startsWith('qr-') ? chip('QR directo', '#7C3AED') + (n.estado === 'DISCONNECTED' ? chip('Desconectado', '#B42318') : '') : n.coexistencia ? chip('WhatsApp Business por QR (Meta)', '#2563EB') : chip('API oficial', '#475467')}${n.activo ? chip('Activo', '#16A34A') : chip('Apagado', '#B42318')}${n.calidad ? chip('Calidad ' + esc(n.calidad), n.calidad === 'GREEN' ? '#16A34A' : '#D97706') : ''}</div>
       ${!n.principal && jefa ? `<div class="col" style="gap:6px"><div style="font-size:12.5px;font-weight:700">👩 Quién atiende esta línea hoy <span class="muted" style="font-weight:400">${(n.asesoras || []).length ? '(solo ellas ven estos chats)' : '(nadie fijo: se reparte entre todas)'}</span></div>
         <div class="fila" style="gap:6px;flex-wrap:wrap">${ases.map((a) => { const on = (n.asesoras || []).includes(a.id); return `<button type="button" class="btn sm" data-wa-as="${n.id}" data-as="${a.id}" style="${on ? `background:${esc(n.color || '#7C3AED')};color:#fff;border-color:transparent` : ''}">${on ? '✓ ' : ''}${esc(String(a.nombre).split(' ')[0])}</button>`; }).join('')}</div></div>` : ''}
       ${admin ? `<div class="fila" style="justify-content:flex-end"><button class="btn sm" data-wa-ed="${n.id}">Editar</button></div>` : ''}</div>`).join('')
     + `<div class="card col" style="gap:10px"><div class="fila" style="gap:10px"><div style="width:42px;height:42px;border-radius:12px;background:var(--p3);display:flex;align-items:center;justify-content:center;font-size:22px">➕</div><div><b>Agregar WhatsApp</b><div class="muted" style="font-size:11px;text-transform:uppercase;letter-spacing:.05em">Otra línea</div></div></div>
       <div class="muted" style="font-size:12.5px">Todos los chats llegan a la misma bandeja con la etiqueta de su línea y se responden desde ese número. El bot atiende en todas.</div>
       ${admin ? `<button class="btn pri" id="wa-con-api">📲 Conectar número (API oficial)</button>
-      <button class="btn" id="wa-con-qr">🔳 Conectar WhatsApp Business por QR</button>
+      <button class="btn" id="wa-con-qrd">📱 Conectar WhatsApp por QR (directo)</button>
+      <button class="btn" id="wa-con-qr">🔳 WhatsApp Business por QR con Meta (coexistencia)</button>
       <button class="btn sm" id="wa-sync">🔄 Buscar números de mi cuenta</button>` : '<div class="muted" style="font-size:12px">Solo un administrador puede agregar números.</div>'}</div>`;
   $$('[data-wa-ed]', caja).forEach((b) => b.onclick = () => editarNumeroWA(numerosWA[b.dataset.waEd]));
   $$('[data-wa-as]', caja).forEach((b) => b.onclick = async () => {
@@ -3992,6 +3993,7 @@ async function pintarNumerosWA(w) {
   const api = $('#wa-con-api'), qr = $('#wa-con-qr'), sy = $('#wa-sync');
   if (api) api.onclick = () => conectarWA(false);
   if (qr) qr.onclick = () => conectarWA(true);
+  const qrd = $('#wa-con-qrd'); if (qrd) qrd.onclick = () => conectarQRDirecto();
   if (sy) sy.onclick = async () => { sy.disabled = true; try { const r = await llamar('wa-conectar', { accion: 'sincronizar' }); toast(`✓ ${(r.numeros || []).length} número(s) encontrados`); } catch (e) { toast(e.message); } pintarNumerosWA(); };
 }
 function editarNumeroWA(n) {
@@ -4002,7 +4004,15 @@ function editarNumeroWA(n) {
     <label>Color<input id="wn-co" type="color" value="${esc(n.color || '#0FA968')}" style="height:42px;padding:4px"></label>
     <label class="fila" style="flex-direction:row;gap:8px"><input type="checkbox" id="wn-ac" ${n.activo ? 'checked' : ''}>Línea activa</label>
     ${n.principal ? '<div class="muted" style="font-size:12px">⭐ Es la línea principal: desde aquí salen los mensajes automáticos a clientes nuevos.</div>' : '<label class="fila" style="flex-direction:row;gap:8px"><input type="checkbox" id="wn-pr">Hacerla la línea principal</label>'}
+    ${String(n.phone_number_id || '').startsWith('qr-') ? '<button type="button" class="btn sm" id="wn-qrd" style="align-self:flex-start;color:#B42318">⛔ Desconectar esta línea QR</button>' : ''}
     <div class="fila" style="justify-content:flex-end"><button class="btn" data-cerrar>Cancelar</button><button class="btn pri" id="wn-ok">Guardar</button></div>`);
+  const bq = $('#wn-qrd', c);
+  if (bq) bq.onclick = async () => {
+    if (!confirmarSimple(bq, '¿Seguro? Toca otra vez para desconectar')) return;
+    const { error } = await sb.from('wa_qr_lineas').update({ pedido: 'desconectar' }).eq('numero_id', n.id).neq('estado', 'cerrado');
+    if (error) return toast(error.message);
+    cerrarModal(); toast('Desconectando la línea…'); setTimeout(() => pintarNumerosWA(), 6000);
+  };
   $('#wn-tt', c).onclick = () => { $('#wn-et', c).value = 'TikTok'; $('#wn-co', c).value = '#7C3AED'; };
   $('#wn-ok', c).onclick = async () => {
     try {
@@ -4019,6 +4029,73 @@ function cargarSDKFacebook() {
     sc.onerror = () => rej(new Error('No se pudo abrir la ventana de Meta (revisa bloqueadores de anuncios)'));
     document.body.appendChild(sc);
   });
+}
+// Pide confirmación con un segundo toque (sin ventanas del navegador)
+function confirmarSimple(boton, texto) {
+  if (boton.dataset.ok === '1') return true;
+  boton.dataset.ok = '1'; const antes = boton.textContent; boton.textContent = texto;
+  setTimeout(() => { boton.dataset.ok = ''; boton.textContent = antes; }, 4000);
+  return false;
+}
+function cargarQRLib() {
+  return new Promise((res, rej) => {
+    if (window.qrcode) return res();
+    const sc = document.createElement('script'); sc.src = 'vendor/qrcode-generator.js';
+    sc.onload = () => res(); sc.onerror = () => rej(new Error('No se pudo cargar el generador de QR'));
+    document.body.appendChild(sc);
+  });
+}
+// WhatsApp por QR directo (sesión tipo WhatsApp Web en el servidor wa-qr)
+async function conectarQRDirecto() {
+  try { await cargarQRLib(); } catch (e) { return toast(e.message); }
+  const c = abrirModal(`<div class="entre"><h3>📱 Conectar WhatsApp por QR</h3><button class="btn ico sm" data-cerrar>✕</button></div>
+    <label>Nombre de la línea (lo ven las asesoras en cada chat)<input id="qd-nom" placeholder="Ej.: Tienda 2, Postventa"></label>
+    <div class="muted" style="font-size:12px">Funciona con WhatsApp normal o WhatsApp Business. El número sigue funcionando en tu celular. Las plantillas de Meta no se usan en esta línea.</div>
+    <div id="qd-caja" class="col" style="align-items:center;gap:10px"></div>
+    <div class="fila" style="justify-content:flex-end"><button class="btn" data-cerrar>Cerrar</button><button class="btn pri" id="qd-ok">Generar código QR</button></div>`);
+  let id = null, vivo = true, desde = 0, ultimoQR = '';
+  const caja = $('#qd-caja', c), ok = $('#qd-ok', c);
+  const obs = new MutationObserver(() => { if (!document.body.contains(c)) { vivo = false; obs.disconnect(); } });
+  obs.observe(document.body, { childList: true, subtree: true });
+  const pintar = (html) => { caja.innerHTML = html; };
+  async function vigilar() {
+    if (!vivo || !id) return;
+    const { data: l } = await sb.from('wa_qr_lineas').select('estado,qr,error,telefono').eq('id', id).maybeSingle();
+    if (!vivo) return;
+    if (l?.estado === 'conectado') {
+      pintar(`<div style="font-size:40px">✅</div><b>${esc(l.telefono || 'Número')} conectado</b><div class="muted" style="font-size:12px">Ya puedes recibir y responder sus chats desde la bandeja.</div>`);
+      ok.textContent = 'Listo'; ok.disabled = false; ok.onclick = cerrarModal;
+      pintarNumerosWA(); return;
+    }
+    if (l?.error && l.estado !== 'esperando_qr') {
+      pintar(`<div style="color:#B42318;text-align:center">⚠️ ${esc(l.error)}</div>`);
+      ok.disabled = false; ok.textContent = 'Intentar otra vez'; return;
+    }
+    if (l?.estado === 'esperando_qr' && l.qr) {
+      if (l.qr !== ultimoQR) {
+        ultimoQR = l.qr;
+        const q = qrcode(0, 'M'); q.addData(l.qr); q.make();
+        pintar(`<div style="background:#fff;padding:12px;border-radius:12px">${q.createSvgTag(6, 0)}</div>
+          <ol style="font-size:13px;margin:0;padding-left:18px;line-height:1.6"><li>Abre WhatsApp en el celular del número.</li><li>Toca <b>⋮</b> (o Configuración) → <b>Dispositivos vinculados</b>.</li><li>Toca <b>Vincular un dispositivo</b> y escanea este código.</li></ol>
+          <div class="muted" style="font-size:11.5px">El código se renueva solo. Si no lo escaneas en 3 minutos se cancela.</div>`);
+      }
+    } else if (Date.now() - desde > 25000) {
+      pintar('<div style="color:#B42318;text-align:center">⚠️ El servidor de QR no responde. Revisa que el servicio wa-qr esté encendido en Railway.</div>');
+    } else pintar('<div class="muted">Preparando el código QR…</div>');
+    setTimeout(vigilar, 2000);
+  }
+  ok.onclick = async () => {
+    ok.disabled = true; ok.textContent = 'Esperando…'; desde = Date.now(); ultimoQR = '';
+    pintar('<div class="muted">Preparando el código QR…</div>');
+    const nombre = $('#qd-nom', c).value.trim() || null;
+    if (id) await sb.from('wa_qr_lineas').update({ pedido: 'conectar', error: null, estado: 'pendiente' }).eq('id', id);
+    else {
+      const { data, error } = await sb.from('wa_qr_lineas').insert({ nombre, pedido: 'conectar' }).select('id').single();
+      if (error) { ok.disabled = false; ok.textContent = 'Generar código QR'; return toast(error.message); }
+      id = data.id;
+    }
+    vigilar();
+  };
 }
 async function conectarWA(porQR) {
   if (!WA_CONFIG_ID) return toast('El botón todavía se está configurando en Meta. Pídeselo a Claude.');
