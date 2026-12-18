@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="es" data-tema="claro">
 <head>
+<script>window.BOXY_V2 = true;</script>
 <meta charset="utf-8">
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate"><meta http-equiv="Pragma" content="no-cache"><meta http-equiv="Expires" content="0">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -4131,7 +4132,7 @@ table th{letter-spacing:.03em}
 </style>
 <script>
 /* ---------- auto-actualización: si hay versión nueva publicada, recarga sola ---------- */
-const CRM_VERSION='2026-12-18-menu-pro';
+const CRM_VERSION='2026-12-18-boxy-chat-v2';
 async function revisarVersion() {
   try {
     const t = await fetch(location.pathname + '?nv=' + Date.now(), { cache: 'no-store' }).then((r) => r.text());
@@ -5080,4 +5081,8 @@ body.redim iframe{pointer-events:none}
 </script>
 <script src="control-caja.js?v=2"></script>
 <link rel="stylesheet" href="ui-pro.css?v=2">
+<link rel="stylesheet" href="boxy-v2.css?v=5">
+<script src="boxy-v2.js?v=5"></script>
+<script src="boxy-ficha.js?v=5"></script>
+<script src="contraste.js?v=5"></script>
 <script src="ui-pro.js?v=1"></script>
