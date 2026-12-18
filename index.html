@@ -1099,6 +1099,7 @@ function pintarLista() {
     if (carpeta.startsWith('t:') && !tagsDe(c).some((x) => x.id === carpeta.slice(2))) return false;
     if (tabModo === 'bot' && c.modo_ia === 'copiloto') return false;
     if (tabModo === 'humano' && c.modo_ia !== 'copiloto') return false;
+    if (window.BX_FILTRO && !window.BX_FILTRO(c)) return false; // filtros combinados de la vista nueva (prueba)
     return true;
   });
   // Orden por hora: arriba el chat con el mensaje más reciente y hacia abajo según la hora (la que se ve en cada chat).

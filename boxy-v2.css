@@ -1,0 +1,100 @@
+/* =====================================================================
+   BOXY CHAT v2 — estilos de la vista nueva (solo con .bx2)
+   ===================================================================== */
+/* menú angosto en el chat */
+:root.bx2 #app.superchat #side{display:flex!important}
+:root.bx2 #side.bx-riel{width:60px!important;flex-basis:60px!important}
+:root.bx2 #side.bx-riel .txt,:root.bx2 #side.bx-riel #nav .sec,:root.bx2 #side.bx-riel .temas,:root.bx2 #side.bx-riel .marca-nombre,:root.bx2 #side.bx-riel #plegar,:root.bx2 #side.bx-riel .yo-side .txt{display:none!important}
+:root.bx2 #side.bx-riel .top{justify-content:center;padding:14px 0 10px}
+:root.bx2 #side.bx-riel #nav{padding:4px 8px;align-items:center}
+:root.bx2 #side.bx-riel #nav button{justify-content:center;padding:0;width:40px;min-height:36px;margin:0!important;box-shadow:none!important}
+:root.bx2 #side.bx-riel #nav button.on{box-shadow:inset 2px 0 0 #2FD38B!important}
+:root.bx2 #side.bx-riel #nav button .n{position:absolute;top:2px;right:0;font-size:9px;padding:0 4px;min-width:0}
+:root.bx2 #side.bx-riel #nav button{position:relative}
+:root.bx2 #side.bx-riel .yo-side{flex-direction:column;justify-content:center;background:none;border:0;padding:4px}
+:root.bx2 #side.bx-riel .pie{padding:6px}
+
+/* lo que se reemplaza arriba de la lista (sigue existiendo, solo no se ve) */
+:root.bx2 #atajos,:root.bx2 #lista .top>.entre,:root.bx2 #lista .top>.fila,:root.bx2 #tab-modo,:root.bx2 #lista .top>#vercomo-wrap{display:none!important}
+:root.bx2 #lista .top{padding:0;gap:0;border-bottom:1px solid var(--bd)}
+#bx-top{display:flex;flex-direction:column;gap:10px;padding:14px 14px 10px}
+.bx-h{display:flex;align-items:center;gap:8px}
+.bx-h h2{font-size:17px;font-weight:680;letter-spacing:-.02em}
+.bx-h .btn.ico{width:32px;min-height:32px;position:relative}
+#bx-filtros.activo{border-color:var(--marca);color:var(--marca-tx);background:var(--marca2)}
+.bx-n{position:absolute;top:-6px;right:-6px;background:var(--marca);color:#fff;font-size:9.5px;font-weight:700;border-radius:99px;min-width:16px;height:16px;display:grid;place-items:center;padding:0 4px}
+.bx-busca{position:relative}
+.bx-busca>svg{position:absolute;left:11px;top:9px;width:16px;height:16px;color:var(--mu)}
+.bx-busca input{padding-left:34px!important;height:34px;background:var(--p3)!important;border-color:var(--bd)!important;box-shadow:none!important;width:100%}
+.bx-busca input:focus{background:var(--p1)!important;border-color:var(--marca)!important}
+.bx-tabs{display:flex;gap:12px;border-bottom:1px solid var(--bd);margin:0 -14px;padding:0 14px;overflow-x:auto;scrollbar-width:none}
+.bx-tabs button{background:none;border:0;border-bottom:2px solid transparent;margin-bottom:-1px;padding:7px 0 8px;font-size:12.5px;font-weight:550;color:var(--mu);display:flex;align-items:center;gap:5px;white-space:nowrap}
+.bx-tabs button:hover{color:var(--tx)}
+.bx-tabs button.on{color:var(--tx);font-weight:620;border-bottom-color:var(--tx)}
+.bx-tabs em{font-style:normal;font-size:10.5px;font-weight:600;background:var(--p3);color:var(--mu);border-radius:5px;padding:0 5px;line-height:16px}
+.bx-tabs button.on em{background:var(--tx);color:var(--p1)}
+.bx-tabs button.al em{background:color-mix(in srgb,var(--rd) 14%,transparent);color:var(--rd)}
+.bx-tabs .bx-mas svg{width:12px;height:12px}
+.bx-etapas{display:flex;gap:5px}
+.bx-etapas button{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;gap:1px;padding:5px 2px 4px;border:1px solid var(--bd);border-radius:8px;background:var(--p1);font-size:10.5px;font-weight:550;color:var(--mu);line-height:1.15}
+.bx-etapas button span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bx-etapas button b{font-size:13px;font-weight:680;color:var(--tx);font-variant-numeric:tabular-nums}
+.bx-etapas button i{display:block;width:60%;height:3px;border-radius:3px;background:var(--c);margin-top:2px}
+.bx-etapas button:hover{border-color:var(--bd2)}
+.bx-etapas button.on{border-color:var(--c);background:color-mix(in srgb,var(--c) 8%,var(--p1))}
+.bx-tags{display:flex;gap:5px;overflow-x:auto;scrollbar-width:none;margin:0 -14px;padding:0 14px}
+.bx-tags:empty{display:none}
+.bx-tags button{flex:none;border:1px solid transparent;border-radius:6px;padding:0 8px;line-height:22px;font-size:11.5px;font-weight:600;color:var(--c);background:color-mix(in srgb,var(--c) 11%,transparent);white-space:nowrap}
+.bx-tags button b{font-weight:700;opacity:.7;margin-left:2px}
+.bx-tags button.on{background:var(--c);color:#fff}
+.bx-activos{display:flex;flex-wrap:wrap;gap:5px;align-items:center}
+.bx-activos:empty{display:none}
+.bx-activos button{display:inline-flex;align-items:center;gap:4px;border:0;border-radius:6px;background:var(--tx);color:var(--p1);font-size:11.5px;font-weight:600;padding:0 6px 0 8px;line-height:22px}
+.bx-activos button svg{width:11px;height:11px}
+.bx-activos a{font-size:11.5px;color:var(--mu);font-weight:550;margin-left:4px;text-decoration:none}
+/* panel de filtros */
+#lista{position:relative}
+#bx-panel{position:absolute;top:56px;left:10px;right:10px;z-index:20;background:var(--p1);border:1px solid var(--bd);border-radius:12px;box-shadow:var(--sh-lg);padding:14px;display:flex;flex-direction:column;gap:12px;max-height:calc(100% - 70px);overflow:auto}
+#bx-panel h4{font-size:10.5px;font-weight:650;letter-spacing:.08em;text-transform:uppercase;color:var(--mu);margin:0 0 6px}
+.bx-seg{display:flex;background:var(--p3);border:1px solid var(--bd);border-radius:8px;padding:2px;gap:2px}
+.bx-seg button{flex:1;border:0;background:none;border-radius:6px;padding:5px 0;font-size:12px;font-weight:550;color:var(--mu)}
+.bx-seg button.on{background:var(--seg-on,#fff);color:var(--tx);font-weight:620;box-shadow:0 1px 2px #0002}
+.bx-chk{display:flex;flex-wrap:wrap;gap:6px 16px}
+.bx-chk label,.bx-band label{flex-direction:row;align-items:center;gap:7px;font-size:12.5px;color:var(--tx);font-weight:500;cursor:pointer}
+.bx-band{display:flex;flex-direction:column;gap:2px}
+.bx-band label{padding:5px 6px;border-radius:7px}
+.bx-band label:hover{background:var(--hover)}
+.bx-band label span{flex:1}
+.bx-band label b{font-size:11px;font-weight:600;color:var(--mu)}
+.bx-sec.resalta{background:var(--marca2);margin:-6px;padding:6px;border-radius:9px}
+.bx-pie{display:flex;justify-content:space-between;align-items:center;border-top:1px solid var(--bd);padding-top:12px}
+.bx-pie a{font-size:12.5px;color:var(--mu);font-weight:550;text-decoration:none}
+#bx-vercomo label{color:var(--tx)}
+/* cada chat */
+:root.bx2 .it{align-items:flex-start}
+:root.bx2 .it .av{box-shadow:0 0 0 2px var(--p1),0 0 0 3.5px var(--ring,transparent)}
+:root.bx2 .it .der{flex-direction:column;align-items:flex-end}
+.bx-l3{display:flex;align-items:center;gap:5px;margin-top:5px;min-width:0;overflow:hidden}
+.bx-ep{display:inline-flex;align-items:center;gap:5px;flex:none;font-size:11px;font-weight:650;color:var(--c);border:1px solid color-mix(in srgb,var(--c) 40%,transparent);background:var(--p1);border-radius:5px;padding:0 6px 0 5px;line-height:17px}
+.bx-ep:before{content:"";width:6px;height:6px;border-radius:50%;background:var(--c)}
+.bx-et{flex:none;font-size:11px;font-weight:600;color:var(--c);background:color-mix(in srgb,var(--c) 12%,transparent);border-radius:5px;padding:0 6px;line-height:19px;max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bx-masn{font-size:11px;font-weight:600;color:var(--mu)}
+.bx-monto{font-size:11px;font-weight:650;color:var(--marca-tx)}
+.bx-quien{margin-left:auto;font-size:11px;color:var(--mu);white-space:nowrap;padding-left:4px}
+.bx-esp{display:inline-flex;align-items:center;gap:3px;font-size:10.5px;font-weight:600;border-radius:5px;padding:0 5px;line-height:17px;white-space:nowrap}
+.bx-esp svg{width:11px;height:11px}
+.bx-esp.am{background:color-mix(in srgb,#F59E0B 16%,transparent);color:var(--am)}
+.bx-esp.rd{background:color-mix(in srgb,var(--rd) 14%,transparent);color:var(--rd)}
+/* cabecera del chat */
+:root.bx2 #chat-head{padding:8px 16px;gap:10px;flex-wrap:nowrap}
+:root.bx2 #chat-head>div[style*="flex:1"]{min-width:0}
+.bx-htags{display:flex;flex-wrap:wrap;gap:5px;margin-top:4px}
+.bx-htags [data-quitar-tag]{color:var(--c)!important;background:color-mix(in srgb,var(--c) 12%,transparent)!important;border-color:transparent!important;border-radius:5px!important;font-size:11px!important;font-weight:600!important;padding:0 6px!important;line-height:19px}
+.bx-htags #add-tag{border:1px dashed var(--bd2);background:none;border-radius:5px;font-size:11px;line-height:17px;padding:0 6px}
+:root.bx2 #chat-head .chip{border-radius:7px}
+/* barra para escribir */
+:root.bx2 #composer{background:var(--chatbg);border-top:0;padding:6px 16px 14px}
+:root.bx2 #composer textarea{border-radius:12px;box-shadow:0 1px 3px rgba(16,24,20,.08)}
+.bx-etapas{overflow-x:auto;scrollbar-width:none;margin:0 -14px;padding:0 14px}
+.bx-etapas button{flex:0 0 auto;min-width:58px}
+:root.bx2 #chat-head>div[style*="flex:1"]>.muted{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
