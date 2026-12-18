@@ -8,7 +8,8 @@
 <link rel="icon" type="image/svg+xml" sizes="any" href="boxy-tab.svg">
 <script src="prioridad-asesora.js?v=bandeja-unica-1"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400..800&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <style>
 :root{--marca:#FF7A1A;--marca2:#FF7A1A22;--ok:#16A34A;--ok2:#16A34A1F;--rd:#DC2626;--rd2:#DC26261A;--am:#D97706;--am2:#D977061F;--bl:#2563EB;--bl2:#2563EB1A;--mo:#7C3AED;--mo2:#7C3AED1A;--r:12px}
@@ -456,6 +457,10 @@ const ICON = {
   ficha: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="11" r="2.5"/><path d="M14 9h4M14 13h4M6 17h6"/>',
   check: '<path d="M20 6 9 17l-5-5"/>',
   recargar: '<path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/>',
+  pin: '<path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0z"/><circle cx="12" cy="10" r="3"/>',
+  cara: '<circle cx="12" cy="12" r="9"/><path d="M8 14s1.5 2 4 2 4-2 4-2M9 9h.01M15 9h.01"/>',
+  candado: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+  movil: '<rect x="6" y="2" width="12" height="20" rx="2"/><path d="M11 18h2"/>',
 };
 const ic = (n, s = '') => `<svg class="i" viewBox="0 0 24 24" ${s}>${ICON[n] || ''}</svg>`;
 
@@ -1102,7 +1107,7 @@ function pintarLista() {
     return `<button class="it ${sel && sel.id === c.id ? 'sel' : ''} ${espera(c) ? 'pend' : ''}" data-id="${c.id}">
       <div class="av">${esc(iniciales(c.contactos?.nombre || c.contactos?.telefono))}<span class="wa ${c.canal || ''}"></span></div>
       <div class="cuerpo"><div class="nom">${esc(c.contactos?.nombre || telVer(c.contactos?.telefono))} ${canalTag(c)}</div>
-        <div class="ult">${c.modo_ia !== 'copiloto' ? '🤖 ' : ''}${esc(c.ultimo_mensaje || '')}</div>
+        <div class="ult">${c.modo_ia !== 'copiloto' ? ic('bot', 'style="width:13px;height:13px;flex-basis:13px;vertical-align:-2px;margin-right:4px;opacity:.65" aria-label="Bot activo"') : ''}${esc(c.ultimo_mensaje || '')}</div>
         <div class="fila" style="gap:5px;margin-top:2px"><span class="chip" style="color:${e.color};border-color:${e.color}55;background:${e.color}14"><span class="punto" style="background:${e.color}"></span>${e.nombre.replace(/s$/, '')}</span>${c.monto_en_juego > 0 ? `<span class="chip" style="color:var(--ok)">${din(c.monto_en_juego)}</span>` : ''}${a ? `<span class="chip" style="color:var(--bl)">${ic('usuario','style="width:11px;height:11px"')}${esc(a.nombre.split(' ')[0])}</span>` : '<span class="chip">Sin asignar</span>'}${tagsDe(c).map(chipTag).join('')}</div></div>
       <div class="der"><span class="muted" style="font-size:11px">${hora(c.ultima_actividad)}</span>${c.no_leidos ? `<span class="nl">${c.no_leidos}</span>` : ''}</div>
     </button>`;
@@ -1297,7 +1302,7 @@ async function abrir(id) {
   $('#b-adj').onclick = adjuntar;
   $('#b-mic').onclick = grabar;
   // Emojis y pegar capturas (Ctrl+V) o arrastrar archivos al chat
-  $('#b-mic').insertAdjacentHTML('beforebegin', '<button class="btn ico" id="b-emoji" title="Emojis" style="font-size:18px">😊</button>');
+  $('#b-mic').insertAdjacentHTML('beforebegin', '<button class="btn ico" id="b-emoji" title="Emojis">' + ic('cara') + '</button>');
   $('#b-emoji').onclick = abrirEmojis;
   $('#txt').addEventListener('paste', (e) => { const f = [...(e.clipboardData?.files || [])].find((x) => /^(image|video|audio)\/|pdf/.test(x.type)); if (f) { e.preventDefault(); prepararArchivo(f); } });
   $('#msgs').addEventListener('dragover', (e) => e.preventDefault());
@@ -1398,19 +1403,19 @@ let ultimoDia = null;
 function cuerpoMensaje(m) {
   const url = m.media_url, t = m.tipo;
   const loc = /^\[Ubicación\]\s*(-?\d+\.\d+),\s*(-?\d+\.\d+)\s*(.*)$/s.exec(m.texto || '');
-  if (loc) return `<a class="doc" href="https://www.google.com/maps?q=${loc[1]},${loc[2]}" target="_blank" rel="noopener" style="display:flex;gap:8px;align-items:center"><span style="font-size:22px">📍</span><span><b>Ubicación del cliente</b><br><span class="muted" style="font-size:12px">${esc(loc[3] || 'Ver en Google Maps')}</span></span></a>`;
+  if (loc) return `<a class="doc" href="https://www.google.com/maps?q=${loc[1]},${loc[2]}" target="_blank" rel="noopener" style="display:flex;gap:8px;align-items:center"><span style="display:flex;color:var(--marca)">${ic('pin', 'style="width:22px;height:22px"')}</span><span><b>Ubicación del cliente</b><br><span class="muted" style="font-size:12px">${esc(loc[3] || 'Ver en Google Maps')}</span></span></a>`;
   let med = '';
   if (url && (t === 'imagen' || t === 'sticker')) med = `<img class="med" src="${esc(url)}" alt="" data-ver="${esc(url)}">`;
   else if (url && t === 'video') med = `<video class="med" src="${esc(url)}" controls preload="metadata"></video>`;
   else if (url && t === 'audio') med = `<audio src="${esc(url)}" controls preload="metadata"></audio>`;
   else if (url) med = `<a class="doc" href="${esc(url)}" target="_blank" rel="noopener">${ic('doc')}<span>${esc(m.media_nombre || 'Documento')}</span></a>`;
-  else if (m.media_id && ['imagen', 'video', 'audio', 'documento', 'sticker'].includes(t)) med = `<div class="muted" style="font-size:12px">⏳ Descargando ${t}…</div>`;
+  else if (m.media_id && ['imagen', 'video', 'audio', 'documento', 'sticker'].includes(t)) med = `<div class="muted" style="font-size:12px">Descargando ${t}…</div>`;
   let pie = '', cuerpo = m.texto || '';
   const mk = /\n?\[(Botones|Botón|Lista de agencias|Lista): ([\s\S]*)\]\s*$/.exec(cuerpo);
   if (mk) {
     cuerpo = cuerpo.slice(0, mk.index); const k = mk[1], v = mk[2];
-    if (k === 'Botones') pie = `<div class="wab">${v.split(' | ').map((b) => `<div class="wab-b">↩ ${esc(b.trim())}</div>`).join('')}</div>`;
-    else if (k === 'Botón') pie = `<div class="wab"><div class="wab-b">📍 ${esc(v.trim())}</div></div>`;
+    if (k === 'Botones') pie = `<div class="wab">${v.split(' | ').map((b) => `<div class="wab-b">${ic('respuesta', 'style="width:14px;height:14px;vertical-align:-2px;margin-right:4px"')}${esc(b.trim())}</div>`).join('')}</div>`;
+    else if (k === 'Botón') pie = `<div class="wab"><div class="wab-b">${ic('pin', 'style="width:14px;height:14px;vertical-align:-2px;margin-right:4px"')}${esc(v.trim())}</div></div>`;
     else {
       const filas = k === 'Lista de agencias' ? v.split(/\),\s*/).map((x) => x.replace(/\s*\(id [^)]*\)?\s*$/, '').trim()).filter(Boolean) : v.split(/,\s*/).filter(Boolean);
       pie = `<details class="wab"><summary class="wab-b">☰ ${k === 'Lista de agencias' ? 'Ver agencias' : 'Ver opciones'}</summary><div class="wab-l">${filas.map((f) => `<div>○ ${esc(f)}</div>`).join('')}</div></details>`;
@@ -1427,16 +1432,16 @@ function tarjetaListo(d, m) {
   if (m.direccion !== 'interno' || !String(m.texto || '').startsWith('📲') || !m.texto.includes('\n---\n')) return;
   const cuerpo = m.texto.split('\n---\n').slice(1).join('\n---\n').trim(); if (!cuerpo) return;
   const enviado = /✅ ENVIADO/.test(m.texto);
-  const tx = d.querySelector('.tx'); if (tx) tx.innerHTML = `<b>📲 Mensaje listo para enviar</b><div class="listo-msg">${fmtWA(cuerpo)}</div>`;
-  d.insertAdjacentHTML('beforeend', enviado ? '<div class="muted" style="font-size:12px;margin-top:6px">✅ Ya se envió al cliente</div>' : '<button class="btn pri sm" data-listo style="margin-top:6px">➤ Enviar al cliente</button>');
+  const tx = d.querySelector('.tx'); if (tx) tx.innerHTML = `<b>Mensaje listo para enviar</b><div class="listo-msg">${fmtWA(cuerpo)}</div>`;
+  d.insertAdjacentHTML('beforeend', enviado ? '<div class="muted" style="font-size:12px;margin-top:6px">Ya se envió al cliente</div>' : '<button class="btn pri sm" data-listo style="margin-top:6px">Enviar al cliente</button>');
   const b = d.querySelector('[data-listo]'); if (!b) return;
   b.onclick = async () => {
     b.disabled = true; b.textContent = 'Enviando…';
     try {
       await llamar('whatsapp-enviar', { conversacion_id: m.conversacion_id || sel.id, texto: cuerpo });
       await sb.from('mensajes').update({ texto: m.texto.replace(/^📲 ([^:]+):/, '📲 $1: ✅ ENVIADO ·') }).eq('id', m.id);
-      b.outerHTML = '<div class="muted" style="font-size:12px;margin-top:6px">✅ Ya se envió al cliente</div>'; toast('Mensaje enviado ✅');
-    } catch (e) { b.disabled = false; b.textContent = '➤ Enviar al cliente'; toast('No se pudo enviar: ' + e.message + ' (si pasaron más de 24 h sin que el cliente escriba, primero escríbele con una plantilla)'); }
+      b.outerHTML = '<div class="muted" style="font-size:12px;margin-top:6px">Ya se envió al cliente</div>'; toast('Mensaje enviado ✅');
+    } catch (e) { b.disabled = false; b.textContent = 'Enviar al cliente'; toast('No se pudo enviar: ' + e.message + ' (si pasaron más de 24 h sin que el cliente escriba, primero escríbele con una plantilla)'); }
   };
 }
 // Estado del envío con palabras (como WhatsApp): ✓ enviado · ✓✓ entregado · ✓✓ azul leído · ⚠ no se envió
@@ -1447,10 +1452,10 @@ function tickHtml(m) {
   if (e === 'delivered') return '<span class="tk" title="Llegó al celular del cliente (aún no lo abre)">✓✓ Entregado</span>';
   if (e === 'sent') return '<span class="tk" title="Salió de nuestro WhatsApp; aún no llega a su celular (puede tener el celular apagado o sin internet)">✓ Enviado</span>';
   if (e === 'failed') { const mot = esc(m.error_envio || 'WhatsApp no lo pudo entregar'); return `<span class="tk falla" title="${mot}">⚠ No se envió</span>${m.error_envio ? `<div class="tk falla" style="display:block;white-space:normal;font-size:11px;margin-top:2px">${mot}</div>` : ''}`; }
-  return '<span class="tk" title="Enviando…">🕓</span>';
+  return '<span class="tk" title="Enviando…">' + ic('reloj', 'style="width:11px;height:11px;vertical-align:-1px"') + '</span>';
 }
 const horaMsg = (m) => new Date(m.created_at).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' });
-const fechaHoraHtml = (m) => `<div class="fh">📅 ${new Date(m.created_at).toLocaleString('es-PE', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' })}</div>`;
+const fechaHoraHtml = (m) => `<div class="fh">${new Date(m.created_at).toLocaleString('es-PE', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' })}</div>`;
 // Doble clic sobre un mensaje: muestra u oculta su fecha y hora exacta
 document.addEventListener('dblclick', (e) => {
   const d = e.target.closest('#msgs .m'); if (!d || !d._m || e.target.closest('button,a,audio,video,img')) return;
@@ -1463,11 +1468,11 @@ function pintarMensaje(m, nuevo) {
   if (m.id && box.querySelector(`[data-mid="${m.id}"]`)) return;
   const d0 = new Date(m.created_at).toDateString();
   if (d0 !== ultimoDia) { ultimoDia = d0; box.insertAdjacentHTML('beforeend', `<div class="dia">${new Date(m.created_at).toLocaleDateString('es-PE', { weekday: 'long', day: 'numeric', month: 'long' })}</div>`); }
-  const autor = m.autor_tipo === 'cliente' ? (sel.contactos?.nombre || 'Cliente') : m.autor_tipo === 'sistema' ? 'Sistema' : m.autor_tipo === 'ia' ? '🤖 Bot' : (equipo.find((e) => e.id === m.autor_id)?.nombre || 'Asesora');
+  const autor = m.autor_tipo === 'cliente' ? (sel.contactos?.nombre || 'Cliente') : m.autor_tipo === 'sistema' ? 'Sistema' : m.autor_tipo === 'ia' ? 'Bot' : (equipo.find((e) => e.id === m.autor_id)?.nombre || 'Asesora');
   const clase = m.direccion === 'entrante' ? 'in' : m.direccion === 'interno' ? 'int' : 'out' + (m.autor_tipo === 'ia' ? ' ia' : '');
   const d = document.createElement('div'); d.className = 'm ' + clase; d.dataset.mid = m.id || '';
   const tick = tickHtml(m);
-  d.innerHTML = `<div class="w" style="color:${clase === 'in' ? 'var(--bl)' : clase === 'int' ? 'var(--am)' : 'var(--mo)'}">${esc(autor)}${clase === 'int' ? ' · nota interna' : ''}</div>${cuerpoMensaje(m)}<div class="t">${horaMsg(m)} ${tick}</div>
+  d.innerHTML = `<div class="w" style="color:${clase === 'in' ? 'var(--bl)' : clase === 'int' ? 'var(--am)' : 'var(--mo)'}">${m.autor_tipo === 'ia' ? ic('bot', 'style="width:12px;height:12px;flex-basis:12px;vertical-align:-2px;margin-right:3px"') : ''}${esc(autor)}${clase === 'int' ? ' · nota interna' : ''}</div>${cuerpoMensaje(m)}<div class="t">${horaMsg(m)} ${tick}</div>
     ${m.autor_tipo === 'ia' && m.direccion === 'saliente' && esJefa() ? `<button class="btn ico sm corr" title="Corregir al bot: enséñale cómo debió responder" data-corr="${m.id}">${ic('lapiz')}</button>` : ''}`;
   box.appendChild(d); d._m = m;
   tarjetaListo(d, m);
@@ -1669,7 +1674,7 @@ function pintarSugerencia() {
   if (!s && !r) { box.innerHTML = ''; box.classList.add('hidden'); return; }
   box.classList.remove('hidden');
   box.innerHTML = `${r ? `<div class="res" title="Toca para ver todo" style="font-size:12.5px"><b style="color:var(--mo)">Resumen del bot:</b> ${esc(r)}</div>` : ''}
-    ${s ? `<div class="sg" title="Toca para ver todo"><b style="color:var(--mo)">✨ Sugerencia:</b> ${esc(s)}</div><div class="fila"><button class="btn sm pri" id="sug-usar">Usar</button><button class="btn sm" id="sug-desc">Descartar</button></div>` : ''}`;
+    ${s ? `<div class="sg" title="Toca para ver todo"><b style="color:var(--mo)">Sugerencia:</b> ${esc(s)}</div><div class="fila"><button class="btn sm pri" id="sug-usar">Usar</button><button class="btn sm" id="sug-desc">Descartar</button></div>` : ''}`;
   const res = $('#sug .res'); if (res) res.onclick = () => res.classList.toggle('abierto');
   const sg = $('#sug .sg'); if (sg) sg.onclick = () => sg.classList.toggle('abierto');
   if ($('#sug-usar')) $('#sug-usar').onclick = () => {
@@ -4109,7 +4114,7 @@ table th{letter-spacing:.03em}
 </style>
 <script>
 /* ---------- auto-actualización: si hay versión nueva publicada, recarga sola ---------- */
-const CRM_VERSION='2026-12-11-2';
+const CRM_VERSION='2026-12-18-diseno-pro';
 async function revisarVersion() {
   try {
     const t = await fetch(location.pathname + '?nv=' + Date.now(), { cache: 'no-store' }).then((r) => r.text());
@@ -4756,7 +4761,7 @@ function avisarAsesora(c) {
   const nombre = c.contactos?.nombre || ('+' + (c.contactos?.telefono || ''));
   const texto = (c.alerta_texto || 'El bot necesita a una asesora').replace(/\. Resumen:.*/, '');
   sonarAviso(); parpadearTitulo(nombre);
-  if (window.Notification && Notification.permission === 'granted') { try { const n = new Notification('🔔 Cliente por atender: ' + nombre, { body: texto, tag: 'alerta-' + c.id, requireInteraction: true }); n.onclick = () => { window.focus(); ir('chats'); abrir(c.id); n.close(); }; } catch { /* */ } }
+  if (window.Notification && Notification.permission === 'granted') { try { const n = new Notification('Cliente por atender: ' + nombre, { body: texto, tag: 'alerta-' + c.id, requireInteraction: true }); n.onclick = () => { window.focus(); ir('chats'); abrir(c.id); n.close(); }; } catch { /* */ } }
   const t = $('#toast'); t.innerHTML = `🔔 <b>${esc(nombre)}</b>: ${esc(texto.slice(0, 120))} <button class="btn sm" style="margin-left:8px">Abrir chat</button>`; t.classList.remove('hidden'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.add('hidden'), 15000);
   t.querySelector('button').onclick = () => { t.classList.add('hidden'); ir('chats'); abrir(c.id); };
 }
@@ -5029,8 +5034,8 @@ body.redim iframe{pointer-events:none}
     if (nuevas.length && !primero) {
       sonar(); minim = false;
       const a = nuevas[0];
-      if (window.Notification && Notification.permission === 'granted') { try { const n = new Notification(a.tipo === 'cita' ? '📅 Cliente dijo cuándo recoge' : a.completo ? '💰 PAGÓ EL SALDO: envíale su clave' : '🧾 Cliente envió comprobante', { body: `${a.cliente || ''} · #${a.numero || ''}${a.monto ? ' · ' + sol(a.monto) : ''}`, tag: 'ap-' + a.id, requireInteraction: true }); n.onclick = () => { window.focus(); abrirChat(a); n.close(); }; (window.__apNotis ||= {})[a.id] = n; } catch (x) {} }
-      document.title = '💰 ¡PAGO DE SALDO! · ' + (document.title.replace(/^💰 ¡PAGO DE SALDO! · /, ''));
+      if (window.Notification && Notification.permission === 'granted') { try { const n = new Notification(a.tipo === 'cita' ? 'Cliente dijo cuándo recoge' : a.completo ? 'PAGÓ EL SALDO: envíale su clave' : 'Cliente envió comprobante', { body: `${a.cliente || ''} · #${a.numero || ''}${a.monto ? ' · ' + sol(a.monto) : ''}`, tag: 'ap-' + a.id, requireInteraction: true }); n.onclick = () => { window.focus(); abrirChat(a); n.close(); }; (window.__apNotis ||= {})[a.id] = n; } catch (x) {} }
+      document.title = '¡PAGO DE SALDO! · ' + (document.title.replace(/^(💰 )?¡PAGO DE SALDO! · /, ''));
     }
     if (primero && nuevas.length) { sonar(); }
     primero = false;
@@ -5057,3 +5062,5 @@ body.redim iframe{pointer-events:none}
 })();
 </script>
 <script src="control-caja.js?v=2"></script>
+<link rel="stylesheet" href="ui-pro.css?v=1">
+<script src="ui-pro.js?v=1"></script>

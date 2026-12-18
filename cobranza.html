@@ -6,7 +6,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Cobranza · BOXY CRM</title>
 <link rel="icon" type="image/svg+xml" sizes="any" href="cobranza-tab.svg">
-<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400..800&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <style>
 :root{--marca:#0FA968;--marca2:#0FA9681F;--bg:#F1F5F9;--p:#FFFFFF;--p3:#F7F8FA;--bd:#E4E7EC;--tx:#101828;--mu:#667085;
@@ -1696,8 +1697,8 @@ iniciar();
     if (nuevas.length && !primero) {
       sonar(); minim = false;
       const a = nuevas[0];
-      if (window.Notification && Notification.permission === 'granted') { try { const n = new Notification(a.tipo === 'cita' ? '📅 Cliente dijo cuándo recoge' : a.completo ? '💰 PAGÓ EL SALDO: envíale su clave' : '🧾 Cliente envió comprobante', { body: `${a.cliente || ''} · #${a.numero || ''}${a.monto ? ' · ' + sol(a.monto) : ''}`, tag: 'ap-' + a.id, requireInteraction: true }); n.onclick = () => { window.focus(); abrirChat(a); n.close(); }; (window.__apNotis ||= {})[a.id] = n; } catch (x) {} }
-      document.title = '💰 ¡PAGO DE SALDO! · ' + (document.title.replace(/^💰 ¡PAGO DE SALDO! · /, ''));
+      if (window.Notification && Notification.permission === 'granted') { try { const n = new Notification(a.tipo === 'cita' ? 'Cliente dijo cuándo recoge' : a.completo ? 'PAGÓ EL SALDO: envíale su clave' : 'Cliente envió comprobante', { body: `${a.cliente || ''} · #${a.numero || ''}${a.monto ? ' · ' + sol(a.monto) : ''}`, tag: 'ap-' + a.id, requireInteraction: true }); n.onclick = () => { window.focus(); abrirChat(a); n.close(); }; (window.__apNotis ||= {})[a.id] = n; } catch (x) {} }
+      document.title = '¡PAGO DE SALDO! · ' + (document.title.replace(/^(💰 )?¡PAGO DE SALDO! · /, ''));
     }
     if (primero && nuevas.length) { sonar(); }
     primero = false;
@@ -1722,3 +1723,5 @@ iniciar();
   setTimeout(() => { try { if (puede()) sb.channel('ap-alertas').on('postgres_changes', { event: '*', schema: 'public', table: 'cobranza_alertas_pago' }, () => revisar()).subscribe(); } catch (x) {} }, 4000);
 })();
 </script>
+<link rel="stylesheet" href="ui-pro-cobranza.css?v=1">
+<script src="ui-pro.js?v=1"></script>

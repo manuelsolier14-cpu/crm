@@ -1,0 +1,361 @@
+/* =====================================================================
+   DISEÑO PRO v3 — CRM UNBOX
+   Misma identidad (verde Unbox, menú verde profundo, acento naranja),
+   con una interfaz más limpia, sobria y consistente.
+   Va al final de la página: manda sobre los estilos anteriores.
+   ===================================================================== */
+
+/* ---------- Tokens ---------- */
+:root{
+  --marca-h:#0C9A5E;--marca-tx:#0A7A4B;--marca2:rgba(15,169,104,.09);--marca3:rgba(15,169,104,.24);
+  --acento:#F47216;--ok:#0FA968;--ok2:rgba(15,169,104,.1);--rd:#E5484D;--rd2:rgba(229,72,77,.09);--am:#C77700;--am2:rgba(217,119,6,.1);
+  --bl:#2F6FEB;--bl2:rgba(47,111,235,.09);--mo:#7C5CFC;--mo2:rgba(124,92,252,.1);
+  --r:10px;--r-sm:7px;--r-lg:14px;
+  --side1:#0D2318;--side2:#091A11;--side-tx:rgba(255,255,255,.74);--side-mu:rgba(255,255,255,.38);--side-hv:rgba(255,255,255,.06);--side-bd:rgba(255,255,255,.07);
+  --seg-on:#FFFFFF;--anillo:0 0 0 3px rgba(15,169,104,.22);
+  --sh-xs:0 1px 2px rgba(16,24,20,.05);
+  --sh-sm:0 1px 2px rgba(16,24,20,.04),0 1px 3px rgba(16,24,20,.06);
+  --sh-md:0 4px 12px -2px rgba(16,24,20,.08),0 2px 4px -2px rgba(16,24,20,.05);
+  --sh-lg:0 24px 48px -12px rgba(16,24,20,.22),0 8px 16px -8px rgba(16,24,20,.1);
+}
+:root[data-tema=claro]{--bg:#F5F7F6;--p1:#FFFFFF;--p2:#FFFFFF;--p3:#F3F5F4;--bd:#E3E8E5;--bd2:#D2D9D5;--tx:#0F1A15;--mu:#5F6C66;--in:#FFFFFF;
+  --burb-in:#FFFFFF;--burb-out:#E2F4EA;--burb-ia:#EEEBFD;--chatbg:#F0F3F1;--som:var(--sh-sm);--hover:#F6F8F7}
+:root[data-tema=oscuro]{--bg:#090D0B;--p1:#101513;--p2:#121815;--p3:#171E1B;--bd:#212A26;--bd2:#2C3732;--tx:#E6ECE9;--mu:#8C9993;--in:#131916;
+  --burb-in:#18201C;--burb-out:#0E3826;--burb-ia:#221E42;--chatbg:#0B100E;--som:0 1px 2px rgba(0,0,0,.35);--hover:#161D1A;
+  --side1:#0A1912;--side2:#07130D;--seg-on:#25302B;--marca-tx:#3FD08F;--am:#F0A43A;--rd:#F2686C;--bl:#6E9BF5;--mo:#A08BFF;
+  --sh-sm:0 1px 2px rgba(0,0,0,.35);--sh-md:0 6px 16px -4px rgba(0,0,0,.5);--sh-lg:0 24px 48px -12px rgba(0,0,0,.65)}
+:root[data-variante=suave]{--bg:#232B33;--p1:#2D3741;--p2:#303B46;--p3:#36424E;--bd:#414E5B;--bd2:#566573;--tx:#F6F8FA;--mu:#C5CED8;--in:#28313A;
+  --burb-in:#3A4653;--burb-out:#17573F;--burb-ia:#423B78;--chatbg:#262F38;--som:0 1px 2px rgba(0,0,0,.22);--hover:#34404B;
+  --side1:#123526;--side2:#0D281C;--seg-on:#46535F;--marca-tx:#5FE0A5;
+  --bl:#8EC2FF;--bl2:rgba(142,194,255,.15);--mo:#C9B6FF;--mo2:rgba(201,182,255,.15);--rd:#FF9E9E;--rd2:rgba(255,158,158,.15);--am:#FFC46B;--am2:rgba(255,196,107,.15);--ok:#34D399;
+  --sh-xs:0 1px 2px rgba(0,0,0,.18);--sh-sm:0 1px 3px rgba(0,0,0,.25);--sh-md:0 6px 16px -4px rgba(0,0,0,.4);--sh-lg:0 24px 48px -12px rgba(0,0,0,.55)}
+
+/* ---------- Base ---------- */
+:root,:root body{font-family:Inter,'Plus Jakarta Sans',system-ui,-apple-system,'Segoe UI',sans-serif;font-size:13.5px;line-height:1.45;
+  -webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;font-feature-settings:'cv11','ss01','ss03';letter-spacing:-.003em;text-rendering:optimizeLegibility}
+:root body{background:var(--bg);color:var(--tx)}
+:root h1,:root h2,:root h3,:root h4{font-weight:650;letter-spacing:-.018em;color:var(--tx)}
+:root h2{font-size:21px;line-height:1.25}
+:root h3{font-size:14.5px;font-weight:620}
+:root b,:root strong{font-weight:620}
+:root .muted{color:var(--mu)}
+:root ::selection{background:rgba(15,169,104,.2)}
+:root *{scrollbar-width:thin;scrollbar-color:var(--bd2) transparent}
+:root ::-webkit-scrollbar{width:10px;height:10px}
+:root ::-webkit-scrollbar-thumb{background:var(--bd2);border-radius:10px;border:3px solid transparent;background-clip:content-box}
+:root ::-webkit-scrollbar-thumb:hover{background-color:var(--mu)}
+:root ::-webkit-scrollbar-track{background:transparent}
+:root :focus-visible{outline:none;box-shadow:var(--anillo)}
+:root table,:root .kpi .v,:root .met .gr,:root .etapa-card .n,:root .seg .num,:root .nl,:root #nav button .n{font-variant-numeric:tabular-nums}
+
+/* ---------- Íconos de la interfaz (reemplazan emojis) ---------- */
+:root .ux-i{display:inline-block;width:1.08em;height:1.08em;flex:none;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;vertical-align:-.18em;margin-right:.38em;pointer-events:none}
+:root .ux-gap>.ux-i,:root .ux-solo>.ux-i{margin-right:0}
+:root .ux-i.ux-fin{margin-right:0;margin-left:.3em}
+:root .ux-solo>.ux-i.ux-fin,:root .ux-gap>.ux-i.ux-fin{margin-left:0}
+:root .ux-solo>.ux-i{width:1.15em;height:1.15em}
+:root .ux-punto{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:.42em;vertical-align:.05em;flex:none}
+:root .ux-heroe{display:flex!important;align-items:center;justify-content:center;width:60px;height:60px;margin:0 auto 6px;border-radius:16px;background:var(--p3);border:1px solid var(--bd);color:var(--mu);font-size:26px!important;line-height:1}
+:root .ux-heroe>.ux-i{width:26px;height:26px;margin:0;stroke-width:1.6}
+:root .ux-checkc{color:var(--ok)}:root .ux-alerta{color:var(--am)}:root .ux-xc,:root .ux-prohibido{color:var(--rd)}:root .ux-fuego{color:#EA6A0C}
+:root :is(.btn.pri,.btn.ok,.on,.nl,.b-ll,.b-wa,[style*="color:#fff"],[style*="color: #fff"],[style*="color:var"],[style*="color:#"],#toast,.tag-b) .ux-i{color:inherit}
+:root .vacio{gap:6px;font-size:13px}
+:root .vacio b{color:var(--tx);font-size:14px}
+
+/* ---------- Botones ---------- */
+:root .btn{gap:7px;min-height:34px;padding:0 12px;border-radius:8px;border:1px solid var(--bd2);background:var(--p1);color:var(--tx);font-size:13px;font-weight:550;
+  box-shadow:var(--sh-xs);transition:background .12s,border-color .12s,box-shadow .12s,color .12s;line-height:1.2}
+:root .btn:hover{background:var(--hover);border-color:var(--bd2)}
+:root .btn:active{transform:translateY(.5px)}
+:root .btn:focus-visible{box-shadow:var(--anillo)}
+:root .btn.pri,:root .btn.ok{background:var(--marca);border-color:var(--marca);color:#fff;font-weight:600;filter:none;
+  box-shadow:0 1px 2px rgba(10,122,75,.25),inset 0 1px 0 rgba(255,255,255,.14)}
+:root .btn.pri:hover,:root .btn.ok:hover{background:var(--marca-h);border-color:var(--marca-h);filter:none}
+:root .btn.peligro{color:var(--rd);border-color:color-mix(in srgb,var(--rd) 35%,var(--bd2))}
+:root .btn.peligro:hover{background:var(--rd2)}
+:root .btn.sm{min-height:28px;padding:0 9px;font-size:12px;border-radius:7px;gap:5px}
+:root .btn.ico{width:34px;min-height:34px;padding:0}
+:root .btn.ico.sm{width:28px;min-height:28px}
+:root .btn svg.i{width:16px;height:16px;flex-basis:16px}
+:root .btn:disabled{opacity:.5;box-shadow:none}
+:root svg.i{stroke-width:1.8}
+
+/* ---------- Campos ---------- */
+:root input,:root select,:root textarea{font-size:13.5px;background:var(--in);color:var(--tx);border:1px solid var(--bd2);border-radius:8px;padding:8px 11px;
+  transition:border-color .12s,box-shadow .12s;box-shadow:var(--sh-xs)}
+:root input:hover,:root select:hover,:root textarea:hover{border-color:color-mix(in srgb,var(--mu) 45%,var(--bd2))}
+:root input:focus,:root select:focus,:root textarea:focus{outline:none;border-color:var(--marca);box-shadow:var(--anillo)}
+:root input::placeholder,:root textarea::placeholder{color:color-mix(in srgb,var(--mu) 80%,transparent)}
+:root input[type=checkbox],:root input[type=radio]{box-shadow:none;accent-color:var(--marca);width:15px;height:15px;padding:0}
+:root input[type=file]{box-shadow:none}
+:root select:not([multiple]):not([size]){appearance:none;-webkit-appearance:none;padding-right:30px;cursor:pointer;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%237A8781' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat:no-repeat;background-position:right 9px center;background-size:15px}
+:root label{font-size:12px;font-weight:550;color:var(--mu);gap:6px}
+:root .err{font-size:12.5px;color:var(--rd)}
+:root .sw{width:36px;height:20px;flex-basis:36px}
+:root .sw span{background:var(--bd2)}
+:root .sw span:before{width:16px;height:16px;left:2px;top:2px;box-shadow:0 1px 2px rgba(0,0,0,.2)}
+:root .sw input:checked+span:before{transform:translateX(16px)}
+:root .sw input:checked+span{background:var(--marca)}
+
+/* ---------- Etiquetas y chips ---------- */
+:root .chip{border-radius:6px;padding:2px 8px;font-size:11.5px;font-weight:550;background:var(--p3);border:1px solid var(--bd);color:var(--mu);gap:5px;line-height:1.5}
+:root .punto{width:7px;height:7px;flex-basis:7px}
+:root .canal-tag{border-radius:5px;font-size:10.5px;font-weight:600;padding:1px 6px;letter-spacing:.01em}
+:root .tag-b{border-radius:6px;padding:4px 10px;font-size:12px;font-weight:550;border:1px solid color-mix(in srgb,var(--c) 45%,transparent);color:var(--c);background:color-mix(in srgb,var(--c) 6%,transparent)}
+:root .tag-b:hover{background:color-mix(in srgb,var(--c) 12%,transparent)}
+:root .tag-b.on{background:var(--c);border-color:var(--c);color:#fff}
+:root .tag-b.on:before{content:"";width:12px;height:12px;background:currentColor;
+  -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center/contain no-repeat;
+  mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center/contain no-repeat}
+:root .tag-add{border-radius:6px;border:1px dashed var(--bd2);padding:4px 10px;font-weight:550}
+:root .k-tit,:root .np-sec{font-size:11px;font-weight:650;letter-spacing:.06em;color:var(--mu);text-transform:uppercase}
+:root .np-sec{color:var(--marca-tx)}
+
+/* ---------- Tarjetas ---------- */
+:root .card{background:var(--p2);border:1px solid var(--bd);border-radius:12px;padding:16px 18px;box-shadow:var(--sh-xs)}
+:root .cab{align-items:flex-end;gap:14px}
+:root .cab h2{font-size:22px;font-weight:680;letter-spacing:-.022em}
+:root .cab p{margin-top:4px;font-size:13px;color:var(--mu)}
+:root .pagina{padding:24px 28px 32px;gap:18px}
+:root .kpis{gap:12px}
+:root .kpi .k{font-size:12px;font-weight:550;color:var(--mu)}
+:root .kpi .v{font-size:26px;font-weight:680;letter-spacing:-.025em;margin-top:6px;line-height:1.1}
+:root .kpi .s{font-size:12px;margin-top:4px}
+:root .etapa-card{border-radius:12px;padding:14px 16px;background:var(--p2);border:1px solid var(--bd);border-top:1px solid var(--bd);box-shadow:var(--sh-xs);gap:6px;position:relative;overflow:hidden}
+:root .etapa-card:hover{transform:none;border-color:var(--bd2);box-shadow:var(--sh-md)}
+:root .etapa-card .t{color:var(--mu);font-size:12px;font-weight:600;display:flex;align-items:center;gap:6px}
+:root .etapa-card .t:before{content:"";width:7px;height:7px;border-radius:50%;background:var(--c);flex:none}
+:root .etapa-card .n{font-size:26px;font-weight:680;letter-spacing:-.025em;line-height:1.1}
+:root .met{border-radius:12px;padding:16px 18px;gap:6px;box-shadow:var(--sh-xs);background:var(--p2)}
+:root .met .ic{width:38px;height:38px;border-radius:10px}
+:root .met .ic svg{width:19px;height:19px}
+:root .met .gr{font-size:26px;font-weight:680;letter-spacing:-.025em}
+:root .seg{border-radius:12px;box-shadow:var(--sh-xs)}
+:root .seg .num{font-weight:680;font-size:30px}
+:root .seg .listo-b{border-radius:6px;font-weight:600}
+:root .seg.listo{box-shadow:0 0 0 3px var(--marca2)}
+:root .opc{border-radius:12px;border:1px solid var(--bd);background:var(--p1);box-shadow:var(--sh-xs)}
+:root .opc:hover{transform:none;border-color:var(--bd2);box-shadow:var(--sh-md)}
+:root .opc.on{border-color:var(--marca);background:var(--marca2);box-shadow:0 0 0 1px var(--marca)}
+:root .opc.on:after{content:"";top:12px;right:12px;width:18px;height:18px;background:var(--marca) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center/11px no-repeat}
+:root .opc .e{font-size:20px;color:var(--marca-tx);display:flex}
+:root .opc .e .ux-i{width:22px;height:22px;stroke-width:1.7}
+:root .opc b{font-size:14px;font-weight:620}
+:root .ia-sec{border-radius:12px}
+:root .ia-sec>.hd{padding:16px 20px}
+:root .ia-sec>.hd h3{font-size:15.5px;font-weight:650;gap:9px}
+:root .ia-sec>.hd h3 .ux-i{color:var(--marca-tx);width:18px;height:18px;margin:0}
+:root .estado-ag{border-radius:12px}
+:root .estado-ag .ico{border-radius:10px}
+:root .prod,:root .med-it,:root .rr-card,:root .rr-mini,:root .rr-paso,:root .tpl,:root .ecom{border-radius:12px}
+:root .rr-card{box-shadow:var(--sh-xs);padding:12px 12px 10px 8px}
+:root .rr-card h4{font-size:13px;font-weight:650;letter-spacing:.02em;color:var(--marca-tx)}
+:root .rr-mini b{color:var(--marca-tx);font-weight:650}
+:root .rr-add{border-radius:12px}
+:root .rr-add button{border-radius:10px;font-weight:600}
+:root .rr-add button span{font-size:18px;color:var(--marca-tx)}
+:root .paso .num,:root .integ-paso .n{border-radius:8px;font-weight:650}
+:root .avisopp{background:#FFFAEB;border:1px solid #F8DFA2;color:#6B3D06;border-radius:12px;padding:14px 18px;box-shadow:var(--sh-xs)}
+:root[data-tema=oscuro] .avisopp{background:#2A2108;border-color:#4A3A10;color:#F6D98C}
+:root[data-variante=suave] .avisopp{background:#3A3626;border-color:#55503A;color:#F2E7B5}
+:root .rm-alerta{background:var(--marca2);border:1px solid var(--marca3);border-radius:12px}
+:root .gauge b{font-weight:680;color:var(--marca-tx)}
+:root .lista-top .f .bar{height:6px;background:var(--p3)}
+:root .lista-top .f .bar i{background:var(--marca)}
+:root .barras .b i{border-radius:5px 5px 2px 2px;background:var(--marca)}
+:root .embudo .paso-e .bar{border-radius:8px;height:30px}
+:root .embudo .paso-e .bar i{border-radius:8px}
+
+/* ---------- Pestañas y segmentos ---------- */
+:root .tabs,:root .seg2{background:var(--p3);border:1px solid var(--bd);border-radius:9px;padding:3px;gap:2px}
+:root .tabs button,:root .seg2 button{border-radius:6px;padding:5px 10px;font-size:12.5px;font-weight:550;color:var(--mu);background:none;box-shadow:none;transition:background .12s,color .12s}
+:root .tabs button:hover,:root .seg2 button:hover{color:var(--tx)}
+:root .tabs button.on,:root .seg2 button.on{background:var(--seg-on);color:var(--tx);font-weight:620;box-shadow:0 1px 2px rgba(16,24,20,.1),0 0 0 1px rgba(16,24,20,.04)}
+:root .tabs-grandes{background:var(--p3);border:1px solid var(--bd);border-radius:10px;padding:4px;gap:2px;box-shadow:none}
+:root .tabs-grandes button{border-radius:7px;padding:8px 14px;font-size:13px;font-weight:550;color:var(--mu);background:none}
+:root .tabs-grandes button:hover{color:var(--tx)}
+:root .tabs-grandes button.on{background:var(--seg-on);color:var(--tx);font-weight:620;box-shadow:0 1px 2px rgba(16,24,20,.1),0 0 0 1px rgba(16,24,20,.04)}
+:root .pest{gap:2px;border-bottom:1px solid var(--bd)}
+:root .pest button{padding:10px 12px;font-size:13px;font-weight:550;color:var(--mu);border-bottom:2px solid transparent;margin-bottom:-1px}
+:root .pest button:hover{color:var(--tx)}
+:root .pest button.on{color:var(--tx);font-weight:620;border-bottom-color:var(--marca)}
+:root .pest button.on svg{color:var(--marca)}
+:root .pest button b{background:var(--p3);border:1px solid var(--bd);border-radius:6px;font-weight:600;font-size:11px;padding:0 6px}
+:root .chips-estado{gap:6px}
+:root .chips-estado button{border:1px solid var(--bd);background:var(--p1);border-radius:8px;padding:6px 11px;font-size:12.5px;font-weight:550;color:var(--tx);box-shadow:var(--sh-xs);gap:7px}
+:root .chips-estado button:hover{border-color:var(--bd2);background:var(--hover)}
+:root .chips-estado button.on{background:var(--marca2);border-color:var(--marca3);color:var(--marca-tx);font-weight:620;box-shadow:none}
+:root .rr-tabs button{border-radius:7px;padding:5px 11px;font-size:12.5px;font-weight:550}
+:root .rr-tabs button.on{background:var(--marca2);border-color:var(--marca3);color:var(--marca-tx)}
+:root .rr-tabs .rr-mas{border-radius:7px;background:var(--marca);border-color:var(--marca);color:#fff}
+:root #modo-comp button{border-radius:7px;font-size:12px;font-weight:600;padding:4px 11px}
+:root #modo-comp button.on{background:var(--marca);border-color:var(--marca);color:#fff}
+:root #modo-comp button.on[data-m="nota"]{background:var(--am);border-color:var(--am)}
+
+/* ---------- Tablas ---------- */
+:root .tabla{border-radius:12px;border:1px solid var(--bd);background:var(--p2);box-shadow:var(--sh-xs)}
+:root table{font-size:13px}
+:root th{background:var(--p3);color:var(--mu);font-size:11px;font-weight:620;text-transform:uppercase;letter-spacing:.05em;padding:10px 14px;border-bottom:1px solid var(--bd)}
+:root td{padding:10px 14px;border-bottom:1px solid var(--bd)}
+:root tbody tr{transition:background .1s}
+:root tbody tr:hover td{background:var(--hover)}
+:root table th:first-child{border-top-left-radius:11px}:root table th:last-child{border-top-right-radius:11px}
+
+/* ---------- Ingreso ---------- */
+:root .centro{background:radial-gradient(1200px 600px at 50% -10%,rgba(15,169,104,.10),transparent 60%),var(--bg)}
+:root .caja.card{max-width:400px;padding:30px 30px 26px;border-radius:16px;box-shadow:var(--sh-lg);gap:16px}
+:root .caja h2{font-size:22px}
+:root .logo{gap:10px}
+:root .logo .u{width:34px;height:34px;border-radius:9px;background:var(--marca);box-shadow:inset 0 1px 0 rgba(255,255,255,.18),0 1px 2px rgba(10,122,75,.3);font-weight:750;font-size:16px;letter-spacing:-.02em}
+:root .logo b{font-weight:720;letter-spacing:-.01em}
+:root #f-login .btn.pri,:root #f-activar .btn.pri{min-height:40px;font-size:14px}
+
+/* ---------- Menú lateral ---------- */
+:root #side{width:240px;flex-basis:240px;background:linear-gradient(180deg,var(--side1),var(--side2));border-right:1px solid rgba(0,0,0,.25);color:var(--side-tx)}
+:root #side.mini{width:68px;flex-basis:68px}
+:root #side .top{padding:16px 16px 12px}
+:root #side .logo b{color:#fff;font-size:15px!important}
+:root #side .logo .u{width:30px!important;height:30px!important;font-size:15px!important;border-radius:8px}
+:root #nav{padding:4px 10px 10px;gap:1px}
+:root #nav .sec{color:var(--side-mu);font-size:10.5px;font-weight:650;letter-spacing:.09em;padding:16px 10px 6px}
+:root #nav button{color:var(--side-tx);border-radius:7px;padding:7px 10px;font-size:13px;font-weight:500;gap:10px;box-shadow:none;transition:background .12s,color .12s}
+:root #nav button svg.i{width:17px;height:17px;flex-basis:17px;opacity:.85}
+:root #nav button:hover{background:var(--side-hv);color:#fff}
+:root #nav button.on{background:rgba(255,255,255,.09);color:#fff;font-weight:600;box-shadow:inset 2px 0 0 #2FD38B}
+:root #nav button.on svg.i{color:#43E09B;opacity:1}
+:root #nav button.sub{padding-left:37px;font-size:12.5px}
+:root #nav button .n{background:var(--acento);color:#fff;font-size:10.5px;font-weight:650;border-radius:6px;padding:1px 6px;min-width:18px;text-align:center}
+:root #nav button .n.rm{background:var(--marca)}
+:root #side .pie{border-top:1px solid var(--side-bd);padding:10px;gap:8px}
+:root .temas{background:rgba(0,0,0,.22);border-radius:8px;padding:3px;gap:2px}
+:root .temas button{border-radius:6px;padding:6px;color:var(--side-mu)}
+:root .temas button:hover{color:#fff}
+:root .temas button.on{background:rgba(255,255,255,.1);color:#fff}
+:root .temas button svg.i{width:15px;height:15px}
+:root #side .pie .btn.ico{background:rgba(0,0,0,.22);border-color:var(--side-bd);color:var(--side-tx);box-shadow:none;width:32px;min-height:32px}
+:root #side .pie .btn.ico:hover{background:rgba(255,255,255,.08);color:#fff}
+
+/* ---------- Barra superior y buscador ---------- */
+:root #topbar{padding:0 24px;height:56px;flex:none;background:var(--p1);border-bottom:1px solid var(--bd);gap:12px}
+:root #topbar .busca{flex:0 1 440px}
+:root #topbar .busca input{height:36px;padding-left:36px;background:var(--p3);border-color:var(--bd);box-shadow:none}
+:root #topbar .busca input:focus{background:var(--p1);border-color:var(--marca)}
+:root #topbar .busca svg{top:9px;left:12px;width:17px;height:17px}
+:root #topbar .chip{border-radius:999px}
+:root #yo-av{width:32px;height:32px;flex-basis:32px;background:var(--marca)!important;font-size:12px;font-weight:650}
+:root #yo-nombre{font-size:13px!important}
+:root #res-busca{top:42px;border-radius:12px;box-shadow:var(--sh-lg);border:1px solid var(--bd);padding:4px}
+:root #res-busca button{border:0;border-radius:8px;padding:9px 10px}
+:root #res-busca button:hover{background:var(--hover)}
+
+/* ---------- Chats: carpetas y lista ---------- */
+:root #carpetas{background:var(--p1);padding:12px 8px}
+:root #carpetas button{border-radius:7px;padding:7px 10px;font-size:13px}
+:root #carpetas button:hover{background:var(--hover)}
+:root #carpetas button.on{background:var(--marca2);color:var(--marca-tx);font-weight:600}
+:root #lista{background:var(--p1);border-right:1px solid var(--bd)}
+:root #lista .top{padding:12px 12px 10px;gap:9px;border-bottom:1px solid var(--bd)}
+:root .atajos{gap:6px}
+:root .atajos .btn{min-height:52px;min-width:62px;padding:6px 8px;font-size:11px;font-weight:600;border-radius:10px;gap:4px;color:var(--mu)}
+:root .atajos .btn:hover{color:var(--tx)}
+:root .atajos .btn svg.i{width:17px;height:17px;color:var(--tx)}
+:root #chats{padding:6px 6px 10px;gap:2px}
+:root .it{border-radius:10px;padding:10px 11px;gap:10px;border:1px solid transparent;border-bottom:1px solid transparent;transition:background .1s}
+:root .it:hover{background:var(--hover)}
+:root .it.sel{background:var(--marca2);border-color:transparent;box-shadow:inset 3px 0 0 var(--marca)}
+:root .it.pend{background:color-mix(in srgb,#F59E0B 5%,transparent);border-color:transparent;box-shadow:inset 3px 0 0 #F2A93B}
+:root .it.pend:hover{background:color-mix(in srgb,#F59E0B 9%,transparent)}
+:root .it.pend.sel{background:var(--marca2);border-color:transparent;box-shadow:inset 3px 0 0 var(--marca)}
+:root .it.pend .nom{font-weight:650}
+:root .it .nom{font-weight:600;font-size:13.5px;letter-spacing:-.005em}
+:root .it .ult{font-size:12.5px;color:var(--mu)}
+:root .it .der{gap:6px}
+:root .it .der>span:first-child,:root .it .der .muted{font-size:11px}
+:root .nl{background:var(--marca);min-width:18px;height:18px;line-height:18px;padding:0 6px;border-radius:999px;font-size:10.5px;font-weight:650;box-shadow:none;text-align:center}
+:root .av{width:36px;height:36px;flex-basis:36px;border:0;background:color-mix(in srgb,var(--marca) 13%,var(--p1));color:var(--marca-tx);font-weight:650;font-size:12px;letter-spacing:.01em}
+:root .av .wa{width:12px;height:12px;right:-1px;bottom:-1px;border:2px solid var(--p1)}
+
+/* ---------- Chat abierto ---------- */
+:root #chat{background:var(--chatbg);background-image:none}
+:root[data-variante=suave] #chat{background-image:none}
+:root #chat-head{background:var(--p1);border-bottom:1px solid var(--bd);padding:8px 16px;gap:8px}
+:root #chat-head h3,:root #chat-head b{letter-spacing:-.01em}
+:root .banner{font-weight:550;letter-spacing:.005em;gap:7px}
+:root .banner.bot{background:var(--mo2);color:var(--mo)}
+:root .banner.hum{background:var(--am2);color:var(--am)}
+:root #msgs{padding:16px 22px;gap:4px}
+:root .dia{background:var(--p1);border:1px solid var(--bd);border-radius:999px;font-size:11px;font-weight:600;color:var(--mu);padding:3px 11px;box-shadow:var(--sh-xs)}
+:root .m{border-radius:12px;padding:7px 11px 5px;box-shadow:0 1px 1px rgba(16,24,20,.06);font-size:14px;line-height:1.45}
+:root .m.in{background:var(--burb-in);border:1px solid var(--bd);border-top-left-radius:4px}
+:root .m.out{background:var(--burb-out);border-top-right-radius:4px}
+:root .m.ia{background:var(--burb-ia)}
+:root .m.int{background:var(--am2);border:1px solid color-mix(in srgb,var(--am) 30%,transparent);border-left:3px solid var(--am);box-shadow:none;border-radius:8px}
+:root .m .w{font-size:11px;font-weight:650;letter-spacing:.01em}
+:root .m .t{font-size:10.5px}
+:root .m .doc{border-radius:9px}
+:root #sug{border:1px solid color-mix(in srgb,var(--mo) 30%,var(--bd));border-radius:12px;background:var(--p1);box-shadow:var(--sh-sm)}
+:root #composer{background:var(--p1);border-top:1px solid var(--bd)}
+:root #composer textarea{border-radius:10px;background:var(--in);font-size:14px}
+:root #composer .herr .btn{box-shadow:none;color:var(--mu)}
+:root #composer .herr .btn:hover{color:var(--tx);background:var(--hover)}
+:root #composer.nota textarea{background:#FFF8E6;border-color:#E9B949;color:#5C3A05}
+:root[data-tema=oscuro] #composer.nota textarea{background:#2A2108;color:#F6D98C}
+:root[data-variante=suave] #composer.nota textarea{background:#3E3624;color:#F6E3B0}
+:root #pop,:root #pop-emo,:root .rr-menu{border-radius:12px;box-shadow:var(--sh-lg);border:1px solid var(--bd)}
+:root #pop button:hover{background:var(--hover)}
+:root #chips-rr button{border-radius:7px;font-weight:550;background:var(--p1);border:1px solid var(--bd)}
+:root #chips-rr button:hover{border-color:var(--marca3);color:var(--marca-tx);background:var(--marca2)}
+:root #tpl-chat-fila button{border-radius:7px;border:1px solid var(--marca3);background:var(--marca2);color:var(--marca-tx);font-weight:550;font-size:12.5px}
+:root #tpl-chat-fila button:hover{background:var(--marca);border-color:var(--marca);color:#fff}
+:root #ficha{background:var(--p1);border-left:1px solid var(--bd)}
+:root #ficha .cuerpo-f{padding:14px 16px;gap:12px}
+:root .dato{font-size:13px;padding:7px 0}
+:root .ecom{box-shadow:var(--sh-xs)}
+:root .ecom .num{border-radius:8px}
+:root .ecom .barra i{background:var(--marca)}
+:root .ecom .sc{color:var(--acento)}
+:root .ecom .lleno{border-color:color-mix(in srgb,var(--marca) 40%,var(--bd2))}
+:root .tirador:hover,:root .tirador.on{background:var(--marca3)}
+
+/* ---------- Tableros (kanban) ---------- */
+:root .colk{background:var(--p3);border:1px solid var(--bd);border-radius:12px}
+:root .colk .h{padding:11px 13px;font-size:13px;font-weight:620;border-bottom:1px solid var(--bd)}
+:root .colk .h b{border-radius:6px;font-weight:600;padding:0 7px}
+:root .colk .zona{padding:8px;gap:8px}
+:root .tk{border-radius:10px;border:1px solid var(--bd);box-shadow:var(--sh-xs);padding:11px 12px}
+:root .tk:hover{border-color:var(--bd2);box-shadow:var(--sh-md)}
+:root .tk .mo{color:var(--marca-tx);font-weight:650}
+:root .m .t .tk:hover{box-shadow:none}
+
+/* ---------- Ventanas, avisos y visor ---------- */
+:root .modal{background:rgba(9,14,11,.46);backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px)}
+:root .modal>.card{border-radius:14px;box-shadow:var(--sh-lg);padding:20px 22px;gap:14px}
+:root .modal>.card h3{font-size:16px;font-weight:650}
+:root #toast{background:#111A15;color:#F2F6F4;border-radius:10px;padding:10px 16px;font-size:13px;font-weight:550;box-shadow:0 12px 32px -8px rgba(0,0,0,.45);border:1px solid rgba(255,255,255,.06);max-width:min(560px,calc(100vw - 32px))}
+:root #tour-caja{border-radius:14px;box-shadow:var(--sh-lg)}
+:root #tour-caja .k{color:var(--marca-tx)}
+:root #visor{background:rgba(5,8,6,.88)}
+
+/* ---------- Nuevo pedido ---------- */
+:root .np-ent button{border-radius:10px;border:1px solid var(--bd);background:var(--p1)}
+:root .np-ent button.on{border-color:var(--marca);background:var(--marca2);box-shadow:0 0 0 1px var(--marca)}
+:root .np-aglist button{border-radius:9px}
+:root .np-agok{background:var(--marca2);border:1px solid var(--marca3);border-radius:9px}
+:root .np-fotos img{border-radius:9px;border:1px solid var(--bd)}
+:root .np-fotos img.on{border-color:var(--marca);box-shadow:0 0 0 2px var(--marca3)}
+:root .np-subir{border-radius:9px;border:1px dashed var(--bd2);flex-direction:column;gap:3px}
+
+/* ---------- Alerta de pago (cobranza) ---------- */
+:root #ap-box{background:var(--p1,#fff);color:var(--tx,#101828);border:1px solid #F3B4B6;border-radius:14px;box-shadow:0 24px 48px -12px rgba(0,0,0,.35);font-family:inherit;overflow:hidden}
+:root #ap-box .ap-hd{background:#D9363E;font-weight:650;letter-spacing:.005em;padding:10px 12px}
+:root #ap-box .ap-hd .n{border-radius:6px;font-weight:650}
+:root #ap-box .ap-i{border-bottom:1px solid var(--bd,#EEF0F2)}
+:root #ap-box .ap-i button{border-radius:7px;font-weight:600}
+:root #ap-box .ap-i .ch{background:var(--marca)}
+:root #ap-box .ap-i .li{background:var(--p3,#F2F4F7);color:var(--tx,#344054)}
+
+/* ---------- Pantallas angostas ---------- */
+@media (max-width:980px){:root #side{width:68px;flex-basis:68px}:root #nav button{justify-content:center;padding:9px}:root #nav button.sub{padding-left:9px}}
+@media (max-width:760px){:root .pagina{padding:16px}:root #topbar{padding:0 12px}}
