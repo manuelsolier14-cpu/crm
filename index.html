@@ -1827,44 +1827,85 @@ function modalPago(pedidoId) {
     }
   };
 }
-// Vista local: no habilitar el registro hasta validar almacenamiento privado e idempotencia.
-function modalPagoCobranza({ casoId, erpId, numero, conversacionId, saldo } = {}) {
+// Registrar el pago del saldo desde el chat: se guarda en Unbox System, el caso pasa a cobrado y la ficha se actualiza (sin pasos extra)
+function achicarFotoPago(f) {
+  return new Promise((ok, mal) => { const img = new Image(); img.onload = () => { const k = Math.min(1, 1400 / Math.max(img.width, img.height)); const cv = document.createElement('canvas'); cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k); cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height); ok(cv.toDataURL('image/jpeg', 0.82)); }; img.onerror = mal; img.src = URL.createObjectURL(f); });
+}
+async function modalPagoCobranza({ casoId, erpId, numero, conversacionId, saldo } = {}) {
   if (!['cobranza', 'admin', 'supervisora'].includes(yo?.rol) || sel?.id !== conversacionId || !casoId || !erpId || !numero) return;
   const saldoVista = saldo == null || saldo === '' || !Number.isFinite(Number(saldo)) ? '' : String(Math.max(0, Number(saldo)));
-  const c = abrirModal(`<h3>Pago en Unbox System · pedido #${esc(numero)}</h3>
+  const { data: imgs } = await sb.from('mensajes').select('id, media_url, created_at').eq('conversacion_id', conversacionId).eq('direccion', 'entrante').eq('tipo', 'imagen').not('media_url', 'is', null).order('id', { ascending: false }).limit(6);
+  if (sel?.id !== conversacionId) return;
+  const c = abrirModal(`<h3>Pago del saldo · pedido #${esc(numero)}</h3>
+    <div class="muted" style="font-size:12.5px">Se guarda en Unbox System y el pedido queda como pagado aquí mismo. No hace falta entrar a Unbox System.</div>
     <label>Monto (${CONFIG.moneda})<input id="uc-pago-monto" type="number" step="0.01" min="0.01" value="${saldoVista}"></label>
-    <label>Método<select><option>Yape</option><option>Plin</option><option>Transferencia</option><option>Efectivo</option></select></label>
-    <label>N.º de operación<input autocomplete="off" maxlength="80"></label>
-    <label>Foto del comprobante <small class="muted">(o cópiala y pégala aquí con Ctrl + V)</small><input id="uc-pago-foto" type="file" accept="image/jpeg,image/png,image/webp"></label>
-    <img id="uc-pago-vista" alt="Vista previa del comprobante" hidden style="max-height:165px;max-width:100%;object-fit:contain">
-    <div id="uc-pago-estado" class="muted" role="status">La foto se puede revisar aquí. Todavía no se sube ni se registra un pago.</div>
-    <div class="fila" style="justify-content:flex-end"><button type="button" class="btn" data-cerrar>Cerrar</button><button type="button" class="btn pri" disabled>Registrar en Unbox System</button></div>
-    <small class="muted">Bloqueado hasta habilitar el almacenamiento privado y la protección contra pagos duplicados.</small>`);
-  const foto = $('#uc-pago-foto', c), vista = $('#uc-pago-vista', c), estado = $('#uc-pago-estado', c);
-  const mensaje = 'La foto se puede revisar aquí. Todavía no se sube ni se registra un pago.';
-  foto.onchange = () => {
-    vista.hidden = true; vista.removeAttribute('src'); estado.textContent = mensaje;
-    const f = foto.files?.[0]; if (!f) return;
-    if (!['image/jpeg', 'image/png', 'image/webp'].includes(f.type) || f.size < 1 || f.size > 6_000_000) {
-      foto.value = ''; estado.textContent = 'Elige una foto JPG, PNG o WEBP de hasta 6 MB.'; return;
+    <label>Método<select id="uc-pago-met">${['YAPE', 'PLIN', 'TRANSFERENCIA', 'BCP', 'INTERBANK', 'BBVA', 'SCOTIABANK', 'EFECTIVO'].map((x) => `<option>${x}</option>`).join('')}</select></label>
+    ${(imgs || []).length ? `<div class="muted" style="font-size:12.5px">📲 Fotos del cliente: toca el comprobante</div><div class="np-fotos" id="uc-pago-fotos">${imgs.map((m) => `<img src="${esc(m.media_url)}" data-foto="${esc(m.media_url)}" alt="">`).join('')}</div>` : ''}
+    <label>O sube / pega la foto <small class="muted">(Ctrl + V)</small><input id="uc-pago-foto" type="file" accept="image/*"></label>
+    <img id="uc-pago-vista" alt="Comprobante" hidden style="max-height:165px;max-width:100%;object-fit:contain;border-radius:8px">
+    <label>N.º de operación<input id="uc-pago-op" autocomplete="off" maxlength="80" placeholder="Se llena solo al elegir la foto"></label>
+    <div id="uc-pago-datos" hidden style="font-size:13px;background:var(--bg2, #F2F4F7);border-radius:10px;padding:8px 10px;line-height:1.6"></div>
+    <div id="uc-pago-estado" class="err" role="status"></div>
+    <div class="fila" style="justify-content:flex-end"><button type="button" class="btn" data-cerrar>Cerrar</button><button type="button" class="btn ok" id="uc-pago-ok">💾 Registrar pago</button></div>`);
+  const montoIn = $('#uc-pago-monto', c), met = $('#uc-pago-met', c), opIn = $('#uc-pago-op', c), estado = $('#uc-pago-estado', c), vista = $('#uc-pago-vista', c), datosBox = $('#uc-pago-datos', c), foto = $('#uc-pago-foto', c), boton = $('#uc-pago-ok', c);
+  const st = { url: null, archivo: null, destinatario: '', medio: '', lectura: 0 };
+  const avisar = (t, color = '#B42318') => { estado.style.color = color; estado.textContent = t; };
+  const leer = async (cuerpo) => {
+    const turno = ++st.lectura; avisar('📷 Leyendo el comprobante…', '#667085'); opIn.style.background = ''; datosBox.hidden = true;
+    let data; try { ({ data } = await sb.functions.invoke('leer-comprobante', { body: cuerpo })); } catch (e) { data = null; }
+    if (turno !== st.lectura || !c.isConnected) return;
+    if (!data?.ok) return avisar('No se pudo leer la foto' + (data?.error ? ` (${data.error})` : '') + ': escribe el N.º de operación a mano');
+    if (data.es_comprobante === false) return avisar('⚠ Esa foto no parece un comprobante de pago');
+    if (data.operacion) { opIn.value = data.operacion; opIn.style.background = '#ECFDF3'; }
+    const m = String(data.metodo || '').toUpperCase(); const opciones = [...(met.options || [])]; const o = opciones.find((x) => x.value === m) || (/TRANSF/.test(m) ? opciones.find((x) => x.value === 'TRANSFERENCIA') : null); if (o) met.value = o.value;
+    st.destinatario = data.destinatario || data.titular || ''; st.medio = data.medio || '';
+    const filas = [];
+    if (st.medio || data.metodo) filas.push(`💳 Medio: <b>${esc(st.medio || data.metodo)}</b>`);
+    if (st.destinatario) filas.push(`👤 A nombre de (recibió): <b>${esc(st.destinatario)}</b>`);
+    if (data.pagador) filas.push(`🙋 Pagó: <b>${esc(data.pagador)}</b>`);
+    if (data.fecha) filas.push(`📅 ${esc(data.fecha)}`);
+    if (data.monto) filas.push(`💰 El comprobante dice <b>S/ ${esc(data.monto)}</b>`);
+    datosBox.innerHTML = filas.join('<br>'); datosBox.hidden = !filas.length;
+    const dif = data.monto && Math.abs(Number(montoIn.value || 0) - data.monto) > 0.5;
+    avisar((data.operacion ? `✅ N.º de operación: ${data.operacion}` : '⚠ No se ve el N.º de operación: escríbelo a mano') + (dif ? ` · ojo: el comprobante dice S/ ${data.monto} y pusiste S/ ${montoIn.value}` : ''), dif ? '#B42318' : data.operacion ? '#067647' : '#B54708');
+  };
+  const elegirChat = (im) => { $$('#uc-pago-fotos img', c).forEach((x) => x.classList.toggle('on', x === im)); st.url = im.dataset.foto; st.archivo = null; foto.value = ''; vista.src = st.url; vista.hidden = false; leer({ url: st.url }); };
+  const cajaFotos = $('#uc-pago-fotos', c); if (cajaFotos) cajaFotos.onclick = (e) => { const im = e.target.closest('[data-foto]'); if (im) elegirChat(im); };
+  const usarArchivo = async (f) => {
+    if (!f) return;
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(f.type) || f.size < 1 || f.size > 6_000_000) { foto.value = ''; return avisar('Elige una foto JPG, PNG o WEBP de hasta 6 MB.'); }
+    st.archivo = f; st.url = null; $$('#uc-pago-fotos img', c).forEach((x) => x.classList.remove('on'));
+    try { vista.src = URL.createObjectURL(f); vista.hidden = false; } catch (e) {}
+    try { await leer({ base64: await achicarFotoPago(f) }); } catch (e) { avisar('No se pudo abrir esta foto. Elige otra.'); }
+  };
+  foto.onchange = () => usarArchivo(foto.files?.[0]);
+  // Si el cliente acaba de mandar una foto, se lee sola
+  const primera = $('#uc-pago-fotos img', c);
+  if (primera && imgs?.[0] && Date.now() - new Date(imgs[0].created_at).getTime() < 2 * 864e5) elegirChat(primera);
+  let fase = 'listo';
+  boton.onclick = async () => {
+    if (fase !== 'listo' || !c.isConnected) return;
+    if (sel?.id !== conversacionId) return avisar('Cambiaste de conversación. Abre el pago desde el pedido correcto.');
+    const monto = Number(montoIn.value), metodo = met.value, operacion = normalizarOperacionPago(opIn.value);
+    if (!Number.isFinite(monto) || monto <= 0) return avisar('Ingresa un monto mayor a cero.');
+    if (metodo !== 'EFECTIVO' && !operacion) return avisar('Ingresa el N.º de operación del movimiento recibido.');
+    if (metodo !== 'EFECTIVO' && !st.url && !st.archivo) return avisar('Elige la foto del comprobante.');
+    fase = 'guardando'; boton.disabled = true; boton.textContent = 'Guardando…';
+    let foto_base64 = null;
+    try { if (st.archivo) foto_base64 = await achicarFotoPago(st.archivo); } catch (e) { fase = 'listo'; boton.disabled = false; boton.textContent = '💾 Registrar pago'; return avisar('No se pudo preparar la foto. No se envió el pago.'); }
+    let data;
+    try {
+      const r = await sb.functions.invoke('cobranza-pago', { body: { caso_id: casoId, monto, metodo, operacion, foto_base64, foto_url: foto_base64 ? null : st.url, destinatario: st.destinatario, medio: st.medio } });
+      data = r.data;
+      if (r.error || !data?.ok) { let d = data?.error; if (!d && r.error?.context) { try { d = (await r.error.context.json()).error; } catch (e) {} } throw new Error(typeof d === 'string' ? d : ''); }
+    } catch (e) {
+      const repetido = /ya está registrada/i.test(e.message || '');
+      fase = repetido ? 'listo' : 'verificar'; boton.disabled = repetido ? false : true; boton.textContent = repetido ? '💾 Registrar pago' : 'Por verificar';
+      return avisar(repetido ? `⛔ ${e.message}` : 'Por verificar: revisa el historial del pedido antes de volver a registrar.' + (e.message ? ` Detalle: ${e.message}` : ''));
     }
-    const lector = new FileReader();
-    const vigente = () => c.isConnected && sel?.id === conversacionId && foto.files?.[0] === f;
-    const fallo = () => {
-      if (!vigente()) return;
-      vista.hidden = true; vista.removeAttribute('src'); foto.value = '';
-      estado.textContent = 'No se pudo abrir esta foto. Elige otro archivo.';
-    };
-    lector.onerror = fallo;
-    lector.onload = () => {
-      if (!vigente()) return;
-      const src = lector.result;
-      if (typeof src !== 'string' || !/^data:image\/(jpeg|png|webp);base64,/.test(src)) { fallo(); return; }
-      vista.onerror = fallo;
-      vista.onload = () => { if (vigente() && vista.getAttribute('src') === src) { vista.hidden = false; estado.textContent = 'Vista previa local. Esta foto no se ha enviado.'; } };
-      vista.src = src;
-    };
-    lector.readAsDataURL(f);
+    if (c.isConnected) cerrarModal();
+    toast(data.completo ? '💰 Pago registrado: saldo completo. Ya figura como pagado en Unbox System y en el CRM' : '💳 Pago registrado en Unbox System');
+    if (sel?.id === conversacionId) pintarFicha();
   };
 }
 async function modalPedido(ped = null) {

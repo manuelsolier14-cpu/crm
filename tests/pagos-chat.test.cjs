@@ -14,7 +14,7 @@ function entorno() {
   const lectores = [];
   const get = (id) => {
     if (!elementos.has(id)) elementos.set(id, {
-      disabled: false, files: [], hidden: false, value: '', textContent: '',
+      disabled: false, files: [], hidden: false, value: '', textContent: '', style: {}, innerHTML: '',
       removeAttribute(k) { delete this[k]; }, getAttribute(k) { return this[k] ?? null; },
     });
     return elementos.get(id);
@@ -81,57 +81,71 @@ test('doble clic del pago CRM escribe una sola vez y conserva su pedido y conver
   assert.equal(operaciones.length, 2);
 });
 
-test('Cobranza abre únicamente en el chat y rol autorizados', () => {
-  const { ctx, cuadro } = entorno();
+function entornoCobranza({ fotos = [], respuesta = { data: { ok: true, completo: true }, error: null } } = {}) {
+  const base = entorno();
+  const llamadas = [];
+  const cadena = { select: () => cadena, eq: () => cadena, not: () => cadena, order: () => cadena, limit: async () => ({ data: fotos }) };
+  base.ctx.sb.from = () => cadena;
+  base.ctx.sb.functions = { invoke: async (nombre, { body }) => { llamadas.push({ nombre, body }); return nombre === 'cobranza-pago' ? respuesta : { data: { ok: true, operacion: '27707862', monto: 59, metodo: 'YAPE', medio: 'Yape', destinatario: 'Diana Anc*' } }; } };
+  base.ctx.normalizarOperacionPago = (v) => String(v || '').replace(/\s+/g, '').toUpperCase();
+  base.ctx.$$ = () => [];
+  base.ctx.achicarFotoPago = async () => 'data:image/jpeg;base64,AAAA';
+  base.ctx.URL = { createObjectURL: () => 'blob:x' };
+  return { ...base, llamadas };
+}
+
+test('Cobranza abre únicamente en el chat y rol autorizados', async () => {
+  const { ctx, cuadro } = entornoCobranza();
   ctx.yo.rol = 'asesora';
-  ctx.modalPagoCobranza(casoDemo());
+  await ctx.modalPagoCobranza(casoDemo());
   assert.equal(cuadro.isConnected, false);
   ctx.yo.rol = 'cobranza';
-  ctx.modalPagoCobranza({ ...casoDemo(), conversacionId: 'chat-2' });
+  await ctx.modalPagoCobranza({ ...casoDemo(), conversacionId: 'chat-2' });
   assert.equal(cuadro.isConnected, false);
-  ctx.modalPagoCobranza({ ...casoDemo(), erpId: null });
+  await ctx.modalPagoCobranza({ ...casoDemo(), erpId: null });
   assert.equal(cuadro.isConnected, false);
-  ctx.modalPagoCobranza(casoDemo());
+  await ctx.modalPagoCobranza(casoDemo());
   assert.match(cuadro.html, /pedido #FICTICIO-001/);
-  assert.match(cuadro.html, /disabled>Registrar en Unbox System/);
+  assert.match(cuadro.html, /Registrar pago/);
 });
 
-test('la foto se ve solo localmente y no se procesa si el chat cambió', () => {
-  const { ctx, get, operaciones, lectores } = entorno();
-  ctx.modalPagoCobranza(casoDemo());
-  const foto = get('#uc-pago-foto'), vista = get('#uc-pago-vista');
+test('el pago del chat se registra una sola vez en Unbox System con operación, medio y a nombre de quién', async () => {
+  const { ctx, get, llamadas, operaciones, cuadro } = entornoCobranza();
+  await ctx.modalPagoCobranza(casoDemo());
+  const foto = get('#uc-pago-foto');
   foto.files = [{ size: 40, type: 'image/png' }];
-  foto.onchange();
-  const primero = lectores[0].lector;
-  primero.result = 'data:image/png;base64,AAAA';
-  primero.onload();
-  vista.onload();
-  assert.equal(vista.hidden, false);
-  assert.match(get('#uc-pago-estado').textContent, /no se ha enviado/);
-  foto.files = [{ size: 45, type: 'image/jpeg' }];
-  foto.onchange();
-  ctx.sel = { id: 'chat-2' };
-  const tarde = lectores[1].lector;
-  tarde.result = 'data:image/jpeg;base64,AAAA';
-  tarde.onload();
-  assert.equal(vista.hidden, true);
-  assert.equal(vista.getAttribute('src'), null);
-  assert.deepEqual(operaciones, []);
+  await foto.onchange();
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(get('#uc-pago-op').value, '27707862');
+  assert.match(get('#uc-pago-datos').innerHTML, /Diana Anc\*/);
+  get('#uc-pago-met').value = 'YAPE';
+  get('#uc-pago-monto').value = '59';
+  const uno = get('#uc-pago-ok').onclick();
+  await get('#uc-pago-ok').onclick();
+  await uno;
+  const pagos = llamadas.filter((x) => x.nombre === 'cobranza-pago');
+  assert.equal(pagos.length, 1);
+  assert.equal(pagos[0].body.caso_id, 'caso-prueba');
+  assert.equal(pagos[0].body.operacion, '27707862');
+  assert.equal(pagos[0].body.destinatario, 'Diana Anc*');
+  assert.equal(pagos[0].body.medio, 'Yape');
+  assert.equal(cuadro.isConnected, false);
+  assert.ok(operaciones.includes('ficha'));
 });
 
-test('el selector rechaza SVG y fotos demasiado pesadas sin leerlas', () => {
-  const { ctx, get, lectores } = entorno();
-  ctx.modalPagoCobranza(casoDemo());
+test('el selector rechaza SVG y fotos demasiado pesadas sin leerlas', async () => {
+  const { ctx, get, llamadas } = entornoCobranza();
+  await ctx.modalPagoCobranza(casoDemo());
   const foto = get('#uc-pago-foto');
   for (const f of [
     { size: 40, type: 'image/svg+xml' },
     { size: 6_000_001, type: 'image/png' },
   ]) {
     foto.files = [f];
-    foto.onchange();
+    await foto.onchange();
     assert.match(get('#uc-pago-estado').textContent, /hasta 6 MB/);
   }
-  assert.equal(lectores.length, 0);
+  assert.equal(llamadas.length, 0);
 });
 
 test('un Yape sin referencia queda en el formulario sin registrar', async () => {

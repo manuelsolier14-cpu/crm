@@ -238,6 +238,7 @@ const SB_KEY = 'sb_publishable_DRVRaOR_vWvxtWNKF7vt9A_anDTWMM6';
 const DOMINIO = 'crm-unbox.local';
 const sb = supabase.createClient(SB_URL, SB_KEY);
 const $ = (s) => document.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const soles = (n) => 'S/ ' + Number(n || 0).toLocaleString('es-PE', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
 const NIVELES = {
@@ -1010,29 +1011,60 @@ function registrarPago(id) {
     <div class="entre"><div style="font-weight:800;font-size:16px">💳 Pago de ${esc(x.cliente || 'cliente')} · #${esc(x.numero)}</div><button type="button" class="btn sm" data-cerrar>✕</button></div>
     <div class="muted" style="font-size:13px">Saldo: <b>${soles(saldoReal(x))}</b>${desc ? ` · descuento por días en agencia: <b>-${soles(desc)}</b> → paga <b>${soles(falta)}</b>` : ''}. Se guarda directo en Unbox System (no necesitas entrar allá).</div>
     <label>Monto pagado (S/)<input name="monto" type="number" step="0.01" min="0.1" value="${falta || ''}" required></label>
-    <label>Método<select name="metodo"><option>YAPE</option><option>PLIN</option><option>BCP</option><option>INTERBANK</option><option>BBVA</option><option>SCOTIABANK</option><option>EFECTIVO</option></select></label>
-    <label>Foto del comprobante<input name="foto" type="file" accept="image/*"><span class="muted" style="font-size:12px">También puedes copiar la imagen y pegarla aquí con <b>Ctrl + V</b>. Al subirla se lee sola el N.º de operación</span></label>
+    <label>Método<select name="metodo"><option>YAPE</option><option>PLIN</option><option>TRANSFERENCIA</option><option>BCP</option><option>INTERBANK</option><option>BBVA</option><option>SCOTIABANK</option><option>EFECTIVO</option></select></label>
+    <div id="p-chat" hidden><div class="muted" style="font-size:12.5px">📲 Fotos que mandó el cliente por WhatsApp: toca el comprobante</div><div id="p-chatfotos" style="display:flex;gap:6px;overflow-x:auto;padding:4px 0"></div></div>
+    <label>Foto del comprobante<input name="foto" type="file" accept="image/*"><span class="muted" style="font-size:12px">O súbela / pégala con <b>Ctrl + V</b>. Al elegirla se leen solos el N.º de operación, a nombre de quién llegó y el medio de pago</span></label>
     <img id="p-mini" alt="Comprobante" hidden style="max-height:180px;max-width:100%;object-fit:contain;border-radius:10px;border:2px solid #12B76A;align-self:flex-start;cursor:zoom-in">
     <label>N.º de operación<input name="op" placeholder="Obligatorio para pagos digitales"></label>
+    <div id="p-datos" hidden style="font-size:13px;background:#F2F4F7;border-radius:10px;padding:8px 10px;line-height:1.6"></div>
     <div id="p-err" class="muted" style="color:#B42318"></div>
     <div class="fila" style="justify-content:flex-end"><button type="button" class="btn" data-cerrar>Cancelar</button><button class="btn pri" id="p-ok">💾 Guardar pago</button></div></form>`);
   const fp = $('#f-pago');
-  fp.foto.onchange = async () => {
-    const fl = fp.foto.files[0]; if (!fl) return; const er = $('#p-err'); er.style.color = '#667085'; er.textContent = '📷 Leyendo el comprobante…';
-    const mini = $('#p-mini'); try { mini.src = URL.createObjectURL(fl); mini.hidden = false; mini.onclick = () => window.open(mini.src, '_blank'); } catch (e) {}
-    fp.op.style.background = ''; fp.op.placeholder = '📷 Leyendo…';
-    try {
-      const b64 = await achicarFoto(fl); const { data, error } = await sb.functions.invoke('leer-comprobante', { body: { base64: b64 } });
-      fp.op.placeholder = 'Obligatorio para pagos digitales';
-      if (!data?.ok) { er.style.color = '#B42318'; er.textContent = 'No se pudo leer la foto' + (data?.error ? ` (${data.error})` : error ? ` (${error.message})` : '') + ': escribe el N.º de operación a mano'; return; }
-      if (data.es_comprobante === false) { er.style.color = '#B42318'; er.textContent = '⚠ Esa foto no parece un comprobante de pago'; return; }
-      if (data.operacion) { fp.op.value = data.operacion; fp.op.style.background = '#ECFDF3'; }
-      const o = [...fp.metodo.options].find((x) => x.value === String(data.metodo || '').toUpperCase()); if (o) fp.metodo.value = o.value;
-      const dif = data.monto && Math.abs(Number(fp.monto.value || 0) - data.monto) > 0.5;
-      er.style.color = dif ? '#B42318' : data.operacion ? '#067647' : '#B54708';
-      er.textContent = (data.operacion ? `✅ N.º de operación: ${data.operacion}` : '⚠ No se ve el N.º de operación: escríbelo a mano') + (data.monto ? ` · el comprobante dice S/ ${data.monto}` : '') + (dif ? ' (distinto al monto puesto: revisa)' : '');
-    } catch (e) { fp.op.placeholder = 'Obligatorio para pagos digitales'; er.style.color = '#B42318'; er.textContent = 'No se pudo leer la foto: escribe el N.º de operación a mano'; }
+  const datosFoto = { url: null, destinatario: '', medio: '' };
+  const mostrarLectura = (data) => {
+    const er = $('#p-err'); fp.op.placeholder = 'Obligatorio para pagos digitales';
+    if (!data?.ok) { er.style.color = '#B42318'; er.textContent = 'No se pudo leer la foto' + (data?.error ? ` (${data.error})` : '') + ': escribe el N.º de operación a mano'; return; }
+    if (data.es_comprobante === false) { er.style.color = '#B42318'; er.textContent = '⚠ Esa foto no parece un comprobante de pago'; return; }
+    if (data.operacion) { fp.op.value = data.operacion; fp.op.style.background = '#ECFDF3'; }
+    const m = String(data.metodo || '').toUpperCase(); const o = [...fp.metodo.options].find((x) => x.value === m) || (/TRANSF/.test(m) ? [...fp.metodo.options].find((x) => x.value === 'TRANSFERENCIA') : null); if (o) fp.metodo.value = o.value;
+    datosFoto.destinatario = data.destinatario || data.titular || ''; datosFoto.medio = data.medio || '';
+    const caja = $('#p-datos'); const filas = [];
+    if (datosFoto.medio || data.metodo) filas.push(`💳 Medio: <b>${esc(datosFoto.medio || data.metodo)}</b>`);
+    if (datosFoto.destinatario) filas.push(`👤 A nombre de (recibió): <b>${esc(datosFoto.destinatario)}</b>`);
+    if (data.pagador) filas.push(`🙋 Pagó: <b>${esc(data.pagador)}</b>`);
+    if (data.fecha) filas.push(`📅 ${esc(data.fecha)}`);
+    if (data.monto) filas.push(`💰 El comprobante dice <b>S/ ${esc(data.monto)}</b>`);
+    caja.innerHTML = filas.join('<br>'); caja.hidden = !filas.length;
+    const dif = data.monto && Math.abs(Number(fp.monto.value || 0) - data.monto) > 0.5;
+    er.style.color = dif ? '#B42318' : data.operacion ? '#067647' : '#B54708';
+    er.textContent = (data.operacion ? `✅ N.º de operación: ${data.operacion}` : '⚠ No se ve el N.º de operación: escríbelo a mano') + (dif ? ` · ojo: el comprobante dice S/ ${data.monto} y pusiste S/ ${fp.monto.value}` : '');
   };
+  const leerFoto = async (cuerpo) => {
+    const er = $('#p-err'); er.style.color = '#667085'; er.textContent = '📷 Leyendo el comprobante…'; fp.op.style.background = ''; fp.op.placeholder = '📷 Leyendo…'; $('#p-datos').hidden = true;
+    try { const { data, error } = await sb.functions.invoke('leer-comprobante', { body: cuerpo }); mostrarLectura(data || { ok: false, error: error?.message }); }
+    catch (e) { mostrarLectura({ ok: false }); }
+  };
+  fp.foto.onchange = async () => {
+    const fl = fp.foto.files[0]; if (!fl) return; datosFoto.url = null; $$('#p-chatfotos img').forEach((x) => (x.style.outline = ''));
+    const mini = $('#p-mini'); try { mini.src = URL.createObjectURL(fl); mini.hidden = false; mini.onclick = () => window.open(mini.src, '_blank'); } catch (e) {}
+    try { await leerFoto({ base64: await achicarFoto(fl) }); } catch (e) { mostrarLectura({ ok: false }); }
+  };
+  // Fotos que el cliente ya mandó por el chat: tocar una basta (no hay que descargarla ni subirla)
+  (async () => {
+    try {
+      const { data, error } = await sb.rpc('cobranza_fotos_cliente', { p_caso: id });
+      if (error || !data?.length || !fp.isConnected) return;
+      $('#p-chatfotos').innerHTML = data.map((f) => `<img src="${esc(f.url)}" data-url="${esc(f.url)}" title="${esc(fechaCorta(f.enviada))}" style="height:84px;border-radius:8px;cursor:pointer;border:1px solid #D0D5DD">`).join('');
+      $('#p-chat').hidden = false;
+      $('#p-chatfotos').onclick = (e) => {
+        const im = e.target.closest('[data-url]'); if (!im) return;
+        $$('#p-chatfotos img').forEach((x) => (x.style.outline = x === im ? '3px solid #12B76A' : ''));
+        fp.foto.value = ''; datosFoto.url = im.dataset.url;
+        const mini = $('#p-mini'); mini.src = im.dataset.url; mini.hidden = false; mini.onclick = () => window.open(im.dataset.url, '_blank');
+        leerFoto({ url: im.dataset.url });
+      };
+    } catch (e) {}
+  })();
   const boton = $('#p-ok'), aviso = $('#p-err');
   let fase = 'listo';
   fp.onsubmit = async (e) => {
@@ -1055,7 +1087,7 @@ function registrarPago(id) {
     if (!fp.isConnected) return;
     let data;
     try {
-      const respuesta = await sb.functions.invoke('cobranza-pago', { body: { caso_id: id, monto, metodo, operacion, foto_base64: foto } });
+      const respuesta = await sb.functions.invoke('cobranza-pago', { body: { caso_id: id, monto, metodo, operacion, foto_base64: foto, foto_url: foto ? null : datosFoto.url, destinatario: datosFoto.destinatario, medio: datosFoto.medio } });
       data = respuesta.data;
       if (respuesta.error || !data?.ok || data.error) {
         let detalle = data?.error;
