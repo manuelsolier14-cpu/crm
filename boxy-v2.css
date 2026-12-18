@@ -4,7 +4,7 @@
 /* menú angosto en el chat */
 :root.bx2 #app.superchat #side{display:flex!important}
 :root.bx2 #side.bx-riel{width:60px!important;flex-basis:60px!important}
-:root.bx2 #side.bx-riel .txt,:root.bx2 #side.bx-riel #nav .sec,:root.bx2 #side.bx-riel .temas,:root.bx2 #side.bx-riel .marca-nombre,:root.bx2 #side.bx-riel #plegar,:root.bx2 #side.bx-riel .yo-side .txt{display:none!important}
+:root.bx2 #side.bx-riel .txt,:root.bx2 #side.bx-riel #nav .sec,:root.bx2 #side.bx-riel .temas,:root.bx2 #side.bx-riel .marca-nombre,:root.bx2 #side.bx-riel .yo-side .txt{display:none!important}
 :root.bx2 #side.bx-riel .top{justify-content:center;padding:14px 0 10px}
 :root.bx2 #side.bx-riel #nav{padding:4px 8px;align-items:center}
 :root.bx2 #side.bx-riel #nav button{justify-content:center;padding:0;width:40px;min-height:36px;margin:0!important;box-shadow:none!important}
@@ -98,3 +98,9 @@
 .bx-etapas{overflow-x:auto;scrollbar-width:none;margin:0 -14px;padding:0 14px}
 .bx-etapas button{flex:0 0 auto;min-width:58px}
 :root.bx2 #chat-head>div[style*="flex:1"]>.muted{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+:root.bx2 #side.bx-riel .top{flex-direction:column;gap:8px}
+:root.bx2 #side.bx-riel #plegar{display:inline-flex!important}
+:root.bx2 #side.bx-riel #plegar svg{transform:scaleX(-1)}
+:root.bx2 #side.bx-riel .logo-boxy .boxy-full{display:none!important}
+:root.bx2 #side.bx-riel .logo-boxy .boxy-ico{display:block!important;width:30px}

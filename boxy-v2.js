@@ -142,7 +142,7 @@
       const fila = it.querySelector('.cuerpo > .fila');
       const tags = tagsDe(c), vis = tags.slice(0, 2), mas = tags.length - vis.length;
       const a = equipo.find((x) => x.id === c.asignada_a);
-      const linea = `<div class="bx-l3"><span class="bx-ep" style="--c:${e.color}">${esc(e.nombre.replace(/s$/, ''))}</span>${vis.map((t) => `<span class="bx-et" style="--c:${hex(t.color)}">${esc(t.nombre)}</span>`).join('')}${mas > 0 ? `<span class="bx-masn">+${mas}</span>` : ''}${c.monto_en_juego > 0 ? `<span class="bx-monto">${din(c.monto_en_juego)}</span>` : ''}<span class="bx-quien">${a ? esc(a.nombre.split(' ')[0]) : 'Sin asignar'}</span></div>`;
+      const linea = `<div class="bx-l3"><span class="bx-ep" style="--c:${e.color}">${esc(e.nombre.replace(/s$/, ''))}</span>${vis.map((t) => `<span class="bx-et" style="--c:${hex(t.color)}">${esc(t.nombre)}</span>`).join('')}${mas > 0 ? `<span class="bx-masn">+${mas}</span>` : ''}${c.monto_en_juego > 0 ? `<span class="bx-monto">${din(c.monto_en_juego)}</span>` : ''}${a && tags.some((t) => sinTilde(t.nombre).includes(sinTilde(a.nombre.split(' ')[0]))) ? '' : `<span class="bx-quien">${a ? esc(a.nombre.split(' ')[0]) : 'Sin asignar'}</span>`}</div>`;
       if (fila) fila.outerHTML = linea; else it.querySelector('.cuerpo')?.insertAdjacentHTML('beforeend', linea);
       if (it.classList.contains('pend')) {
         const m = minutos(c), der = it.querySelector('.der');
@@ -174,9 +174,20 @@
   // la lista agrega chats de a pocos al bajar: también se decoran
   new MutationObserver(() => { try { decorarItems(); } catch (e) {} }).observe(document.getElementById('chats'), { childList: true });
   // menú angosto también en el chat
+  // En el chat el menú queda angosto; con el botón de arriba se abre y se vuelve a cerrar (se recuerda)
+  const quiereAbierto = () => { try { return localStorage.getItem('bx_menu_abierto') === '1'; } catch (e) { return false; } };
+  const ponerRiel = (enChat) => document.getElementById('side')?.classList.toggle('bx-riel', enChat && !quiereAbierto());
   const _ir = window.ir;
-  window.ir = function (v) { const r = _ir.apply(this, arguments); document.getElementById('side')?.classList.toggle('bx-riel', v === 'chats'); return r; };
-  if (typeof vistaActual !== 'undefined' && vistaActual === 'chats') document.getElementById('side')?.classList.add('bx-riel');
+  window.ir = function (v) { const r = _ir.apply(this, arguments); ponerRiel(v === 'chats'); return r; };
+  const plegar = document.getElementById('plegar');
+  if (plegar) plegar.addEventListener('click', (e) => {
+    if (typeof vistaActual === 'undefined' || vistaActual !== 'chats') return;
+    e.stopImmediatePropagation();
+    try { localStorage.setItem('bx_menu_abierto', quiereAbierto() ? '' : '1'); } catch (x) {}
+    document.getElementById('side').classList.remove('mini');
+    ponerRiel(true);
+  }, true);
+  if (typeof vistaActual !== 'undefined' && vistaActual === 'chats') ponerRiel(true);
   // el tiempo de espera avanza solo
   setInterval(() => { if (typeof vistaActual !== 'undefined' && vistaActual === 'chats' && !document.hidden) { $$('#chats .it').forEach((it) => { delete it.dataset.bx; it.querySelector('.bx-esp')?.remove(); }); decorarItems(); } }, 60000);
   const esperar = setInterval(() => { if (document.getElementById('lista') && typeof yo !== 'undefined' && yo) { clearInterval(esperar); montar(); } }, 300);
