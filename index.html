@@ -738,6 +738,7 @@ async function entrar() {
   const filtroConvs = yo.rol === 'asesora' ? { filter: 'asignada_a=eq.' + yo.id } : {};
   canal = sb.channel('crm-' + yo.id)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'conversaciones', ...filtroConvs }, (p) => cambioChat(p.eventType === 'DELETE' ? null : p.new?.id, p.eventType === 'DELETE' ? p.old?.id : null))
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'conversaciones', filter: 'rescatista_id=eq.' + yo.id }, (p) => { if (yo.rol === 'asesora') cambioChat(p.eventType === 'DELETE' ? null : p.new?.id, p.eventType === 'DELETE' ? p.old?.id : null); })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'comentarios' }, () => { if (vistaActual === 'comentarios') recargarComentarios(); })
     .subscribe(estadoCanalChat);
   iniciarRecuperacionChat();
@@ -769,6 +770,9 @@ async function entrar() {
 }
 const recargar = debounce(async () => { await cargarConvs(); if (vistaActual === 'embudo') vistaEmbudo(true); }, 400);
 // Actualiza solo los chats que cambiaron (en lote), en vez de volver a descargar los 500 chats en cada mensaje.
+// Rescate compartido: el chat es de la asesora del pedido y también de la rescatista (Unbox System › Rescatista)
+const esDe = (c, id) => !!c && !!id && (c.asignada_a === id || c.rescatista_id === id);
+const filtroDe = (id) => `asignada_a.eq.${id},rescatista_id.eq.${id}`;
 const CAMPOS_CONV = '*, contactos(id,nombre,telefono,dni,riesgo,notas,created_at), conversacion_etiquetas(etiqueta_id)';
 const chatsCambiados = new Set();
 function cambioChat(id, borradoId) {
@@ -787,7 +791,7 @@ const traerChatsCambiados = debounce(async () => {
   const porId = new Map((data || []).map((c) => [c.id, c]));
   for (const id of ids) {
     const n = porId.get(id), i = convs.findIndex((c) => c.id === id);
-    const fuera = !n || (vista?.rol === 'asesora' && n.asignada_a !== vista.id);
+    const fuera = !n || (vista?.rol === 'asesora' && !esDe(n, vista.id));
     if (fuera) { if (i >= 0 && !COBRO_IDS.has(id)) convs.splice(i, 1); continue; }
     if (i >= 0) convs[i] = n; else convs.unshift(n);
   }
@@ -888,7 +892,8 @@ function registrarEntranteVentana(c, mensajes) {
 const sinResponder = (c) => c.no_leidos > 0 && c.ultimo_entrante && new Date(c.ultima_actividad) <= new Date(c.ultimo_entrante);
 const CARPETAS = [
   { id: 'todo', t: 'Todo', i: 'todo', f: () => true },
-  { id: 'mios', t: 'Mi bandeja', i: 'bandeja', f: (c) => c.asignada_a === yo.id },
+  { id: 'mios', t: 'Mi bandeja', i: 'bandeja', f: (c) => esDe(c, yo.id) },
+  { id: 'rescates', t: '🛟 Mis rescates', i: 'bandeja', f: (c) => c.rescatista_id === yo.id, solo: () => convs.some((c) => c.rescatista_id === (VER_COMO || yo).id) },
   { id: 'cobro_eq', t: '💰 Clientes de cobranza (equipo)', i: 'bandeja', f: (c) => COBRO_IDS.has(c.id), solo: () => veCobranza() },
   { id: 'redes', t: 'Messenger / Instagram', i: 'todo', f: (c) => ['messenger', 'instagram'].includes(c.canal) },
   { id: 'redes_mios', t: 'Mis Messenger / Instagram', i: 'bandeja', f: (c) => ['messenger', 'instagram'].includes(c.canal) && c.asignada_a === yo.id },
@@ -906,7 +911,7 @@ async function cargarConvs() {
   const revision = revisionAsignacionChat, vista = VER_COMO, primera = !convs.length;
   const consulta = (desde, hasta) => {
     let q = sb.from('conversaciones').select(CAMPOS_CONV);
-    if (vista?.rol === 'asesora') q = q.eq('asignada_a', vista.id);
+    if (vista?.rol === 'asesora') q = q.or(filtroDe(vista.id));
     return q.order('ultima_actividad', { ascending: false }).range(desde, hasta);
   };
   const vigente = () => vista === VER_COMO && revision === revisionAsignacionChat; // Una lectura vieja no revierte una asignación ya confirmada.
@@ -948,7 +953,7 @@ async function sincronizarChats() {
     const revision = revisionAsignacionChat, vista = VER_COMO;
     const margen = new Date(Date.parse(ultimaSyncChats) - 3000).toISOString(); // margen por escrituras que terminan un poco después
     let q = sb.from('conversaciones').select(CAMPOS_CONV).gt('actualizado_at', margen);
-    if (vista?.rol === 'asesora') q = q.eq('asignada_a', vista.id);
+    if (vista?.rol === 'asesora') q = q.or(filtroDe(vista.id));
     const { data, error } = await q.order('actualizado_at', { ascending: true }).limit(100);
     if (vista !== VER_COMO || revision !== revisionAsignacionChat) return;
     if (error) { recargar(); return; }
@@ -967,7 +972,7 @@ async function sincronizarChats() {
       const ids = convs.filter((c) => !COBRO_IDS.has(c.id) && !(sel && sel.id === c.id)).slice(0, 150).map((c) => c.id);
       if (ids.length) {
         let qv = sb.from('conversaciones').select('id').in('id', ids);
-        if (vista?.rol === 'asesora') qv = qv.eq('asignada_a', vista.id);
+        if (vista?.rol === 'asesora') qv = qv.or(filtroDe(vista.id));
         const r = await qv;
         if (vista !== VER_COMO || revision !== revisionAsignacionChat) return;
         if (!r.error) { const ok = new Set((r.data || []).map((x) => x.id)); const antes = convs.length; convs = convs.filter((c) => !ids.includes(c.id) || ok.has(c.id)); if (convs.length !== antes) cambio = true; }
@@ -977,13 +982,13 @@ async function sincronizarChats() {
   } finally { sincronizando = false; }
 }
 function contarNoLeidos() {
-  const nl = convs.filter((c) => c.no_leidos > 0 && (esJefa() || c.asignada_a === yo.id || !c.asignada_a) && !(ocultaPostventa() && POSTVENTA.has(c.id))).length;
+  const nl = convs.filter((c) => c.no_leidos > 0 && (esJefa() || esDe(c, yo.id) || !c.asignada_a) && !(ocultaPostventa() && POSTVENTA.has(c.id))).length;
   const n = $('#n-chats'); if (n) { n.textContent = nl; n.classList.toggle('hidden', !nl); }
 }
 document.addEventListener('visibilitychange', () => { if (!VER_COMO && !document.hidden && sel && sel.no_leidos && vistaActual === 'chats') { sel.no_leidos = 0; sb.rpc('marcar_leido', { p_conv: sel.id }); pintarLista(); contarNoLeidos(); } });
 // Líneas de WhatsApp con asesoras fijas (ej. TikTok): un chat sin asignar de esa línea solo lo ven ellas
 const lineaAjena = (c) => { const n = c?.wa_numero_id && numerosWA[c.wa_numero_id]; return !!(n && (n.asesoras || []).length && !(n.asesoras || []).includes(yo.id)); };
-function visiblesBase() { return veTodosLosChats() ? convs : convs.filter((c) => (!c.asignada_a && !lineaAjena(c)) || c.asignada_a === yo.id || COBRO_IDS.has(c.id)); }
+function visiblesBase() { return veTodosLosChats() ? convs : convs.filter((c) => (!c.asignada_a && !lineaAjena(c)) || esDe(c, yo.id) || COBRO_IDS.has(c.id)); }
 // Asesoras: los clientes con pedido ya confirmado / en camino / entregado (sin venta nueva en curso) los siguen Cobranza y Logística.
 // No salen en su lista (solo en la bandeja «📦 Postventa»), salvo el chat que tiene abierto en ese momento.
 let POSTVENTA = new Set(), _pvAt = 0;
@@ -1307,7 +1312,7 @@ function pintarCabecera() {
   const guardandoAsig = asignacionesPendientes.has(c.id);
   const nombreAsig = a?.nombre || (c.asignada_a ? 'Asesora asignada' : 'Sin asignar');
   const asig = esJefa() ? `<span class="chip">Atiende: ${esc(nombreAsig)}</span>${VER_COMO ? '' : `<button type="button" class="btn sm" id="reasignar-chat" ${guardandoAsig ? 'disabled' : ''}>Reasignar chat</button>`}`
-    : (c.asignada_a === yo.id ? `<span class="chip">Es tuyo</span>` : c.asignada_a ? `<span class="chip">Lo atiende ${esc(a?.nombre || '')}</span>` : `<button class="btn sm pri" id="tomar" ${guardandoAsig ? 'disabled' : ''}>Tomar este chat</button>`);
+    : (c.rescatista_id === yo.id && c.asignada_a !== yo.id ? `<span class="chip">🛟 Rescate · compartido con ${esc(a?.nombre || 'la asesora')}</span>` : c.asignada_a === yo.id ? `<span class="chip">Es tuyo</span>${c.rescatista_id ? `<span class="chip">🛟 En rescate con ${esc(equipo.find((e) => e.id === c.rescatista_id)?.nombre || 'rescatista')}</span>` : ''}` : c.asignada_a ? `<span class="chip">Lo atiende ${esc(a?.nombre || '')}</span>` : `<button class="btn sm pri" id="tomar" ${guardandoAsig ? 'disabled' : ''}>Tomar este chat</button>`);
   const bot = c.modo_ia !== 'copiloto';
   $('#chat-head').innerHTML = `<button class="btn ico" id="volver" title="Volver" style="display:none">←</button>
     <div class="av">${esc(iniciales(c.contactos?.nombre || c.contactos?.telefono))}<span class="wa ${c.canal || ''}"></span></div>
@@ -4544,7 +4549,7 @@ pintarEmbudo = function (...a) {
 let VER_COMO = null;
 function enBandejaSeleccionada(c, vista) {
   if (!vista) return true;
-  if (c.asignada_a === vista.id) return true;
+  if (c.asignada_a === vista.id || c.rescatista_id === vista.id) return true;
   return vista.rol === 'cobranza' ? COBRO_IDS.has(c.id) : vista.rol !== 'asesora' && !c.asignada_a;
 }
 function actualizarNumeroPendientes(){
@@ -4616,7 +4621,8 @@ function aplicarVistaBandeja() {
   contarNoLeidos = function () { if (!VER_COMO) return _cnl(); const nl = visibles().filter((c) => c.no_leidos > 0).length; const n = $('#n-chats'); if (n) { n.textContent = nl; n.classList.toggle('hidden', !nl); } };
   const quien = () => VER_COMO || yo;
   for (const k of CARPETAS) {
-    if (k.id === 'mios') k.f = (c) => c.asignada_a === quien().id;
+    if (k.id === 'mios') k.f = (c) => esDe(c, quien().id);
+    if (k.id === 'rescates') k.f = (c) => c.rescatista_id === quien().id;
     if (k.id === 'redes_mios') k.f = (c) => ['messenger', 'instagram'].includes(c.canal) && c.asignada_a === quien().id;
     if (k.id === 'postventa') k.solo = () => ocultaPostventa() || (VER_COMO && VER_COMO.rol === 'asesora');
     if (k.id === 'cobro') { const s0 = k.solo; k.solo = () => !VER_COMO && (!s0 || s0()); }
@@ -4734,7 +4740,7 @@ document.addEventListener('keydown', (e) => { const t = e.target; if (t && t.id 
 <script>
 /* ===== Avisos del bot a la asesora: sonido + notificación + carpeta "Por atender" ===== */
 ICON.campana = '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>';
-CARPETAS.splice(1, 0, { id: 'alerta', t: 'Por atender', i: 'campana', f: (c) => !!c.alerta_asesora && (c.asignada_a === yo.id || !c.asignada_a || veTodosLosChats()) });
+CARPETAS.splice(1, 0, { id: 'alerta', t: 'Por atender', i: 'campana', f: (c) => !!c.alerta_asesora && (esDe(c, yo.id) || !c.asignada_a || veTodosLosChats()) });
 const alertasVistas = new Map(); let alertasListas = false;
 function sonarAviso() {
   try {
@@ -4760,11 +4766,11 @@ function revisarAlertas() {
     if (!c.alerta_asesora) { alertasVistas.delete(c.id); continue; }
     if (alertasVistas.get(c.id) === c.alerta_asesora) continue;
     alertasVistas.set(c.id, c.alerta_asesora);
-    const mia = c.asignada_a === yo.id || (!c.asignada_a && yo.rol !== 'cobranza') || (yo.rol === 'supervisora' || yo.rol === 'admin');
+    const mia = esDe(c, yo.id) || (!c.asignada_a && yo.rol !== 'cobranza') || (yo.rol === 'supervisora' || yo.rol === 'admin');
     if (alertasListas && mia) avisarAsesora(c);
   }
   alertasListas = true;
-  const n = convs.filter((c) => c.alerta_asesora && (c.asignada_a === yo.id || !c.asignada_a || veTodosLosChats())).length;
+  const n = convs.filter((c) => c.alerta_asesora && (esDe(c, yo.id) || !c.asignada_a || veTodosLosChats())).length;
   const b = $('#nav button[data-v="chats"] .n'); if (b && n) { b.classList.remove('hidden'); b.style.background = '#DC2626'; b.title = n + ' por atender'; }
 }
 const _cargarConvsA = cargarConvs;
