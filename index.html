@@ -305,10 +305,11 @@ tr:last-child td{border-bottom:0}
 
 <div id="app" class="hidden">
   <aside id="side">
-    <div class="top"><div class="logo"><div class="u marca-letra" style="width:32px;height:32px;font-size:16px">U</div><b class="marca-nombre txt" style="font-size:16px">CRM</b></div></div>
+    <div class="top"><div class="logo"><div class="u marca-letra" style="width:32px;height:32px;font-size:16px">U</div><b class="marca-nombre txt" style="font-size:16px">CRM</b></div><button class="btn ico" id="plegar" title="Plegar menú"></button></div>
     <nav id="nav"></nav>
     <div class="pie"><div class="temas txt" id="temas"><button data-t="claro" title="Modo claro"></button><button data-t="suave" title="Modo suave (intermedio)"></button><button data-t="oscuro" title="Modo oscuro"></button><button data-t="auto" title="Igual que mi compu"></button></div>
-      <div class="fila" style="gap:6px;flex-wrap:nowrap"><button class="btn ico" id="tema" title="Cambiar modo claro / oscuro"></button><button class="btn ico" id="plegar" title="Plegar menú">⇤</button><button class="btn ico" id="salir" title="Salir"></button></div></div>
+      <div class="fila" style="gap:6px;flex-wrap:nowrap"><button class="btn ico" id="tema" title="Cambiar modo claro / oscuro"></button><button class="btn ico" id="salir" title="Salir"></button></div>
+      <div class="yo-side"><div class="av" id="yo-av2"></div><div class="txt"><b id="yo-nombre2"></b><span id="yo-rol2"></span></div><button class="btn ico" id="salir-side" title="Cerrar sesión"></button></div></div>
   </aside>
   <div id="main">
     <div id="topbar"><div class="busca"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg><input id="q-global" placeholder="Buscar pedidos, clientes, teléfono o DNI…" autocomplete="off"><div id="res-busca" class="hidden"></div></div>
@@ -457,6 +458,16 @@ const ICON = {
   ficha: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="11" r="2.5"/><path d="M14 9h4M14 13h4M6 17h6"/>',
   check: '<path d="M20 6 9 17l-5-5"/>',
   recargar: '<path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/>',
+  plegar: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18M16 15l-3-3 3-3"/>',
+  dinero: '<rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01M18 12h.01"/>',
+  camion: '<path d="M14 18V6a1 1 0 0 0-1-1H3a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h1"/><path d="M14 9h4l4 4v4a1 1 0 0 1-1 1h-1"/><circle cx="7" cy="18" r="2"/><circle cx="17" cy="18" r="2"/><path d="M9 18h6"/>',
+  carrito: '<circle cx="9" cy="20" r="1.5"/><circle cx="18" cy="20" r="1.5"/><path d="M2 3h3l2.7 12.4a2 2 0 0 0 2 1.6h8.6a2 2 0 0 0 2-1.5L22 8H6"/>',
+  sobre: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>',
+  megafono: '<path d="m3 11 18-5v12L3 14z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/>',
+  barras: '<path d="M3 3v18h18"/><path d="M7 16v-4M12 16V8M17 16v-7"/>',
+  tendencia: '<path d="m22 7-8.5 8.5-5-5L2 17"/><path d="M16 7h6v6"/>',
+  escudo: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/>',
+  inicio: '<rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/>',
   pin: '<path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0z"/><circle cx="12" cy="10" r="3"/>',
   cara: '<circle cx="12" cy="12" r="9"/><path d="M8 14s1.5 2 4 2 4-2 4-2M9 9h.01M15 9h.01"/>',
   candado: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
@@ -620,6 +631,7 @@ function pintarTema() { $$('#temas button').forEach((b) => { b.innerHTML = b.dat
 function ponerTema(t) { temaElegido = t; aplicarTema(temaReal(t)); guardarLocal('crm_tema', t); pintarTema(); }
 $('#tema').onclick = () => ponerTema({ claro: 'suave', suave: 'oscuro', oscuro: 'claro' }[temaActual()]);
 $('#temas').onclick = (e) => { const b = e.target.closest('button'); if (b) ponerTema(b.dataset.t); };
+$('#plegar').innerHTML = ic('plegar'); $('#salir-side').innerHTML = ic('salir'); $('#salir-side').onclick = () => $('#salir').click();
 $('#plegar').onclick = () => { $('#side').classList.toggle('mini'); guardarLocal('crm_mini', $('#side').classList.contains('mini') ? '1' : ''); };
 if (leerLocal('crm_mini')) $('#side').classList.add('mini');
 pintarTema();
@@ -628,23 +640,23 @@ $('#salir2').innerHTML = ic('salir'); $('#salir2').onclick = () => $('#salir').c
 
 const MENU = [
   { sec: 'Principal' },
-  { v: 'dashboard', t: 'Dashboard', i: 'metricas' },
-  { v: 'chats', t: 'BOXY CHAT', i: 'chat' },
+  { v: 'dashboard', t: 'Dashboard', i: 'inicio' },
+  { v: 'chats', t: 'Boxy Chat', i: 'chat' },
   { sec: 'Ventas' },
   { v: 'pedidos', t: 'Pedidos', i: 'pedido' },
-  { v: 'cobranza', t: 'Cobranza', i: 'check' },
-  { v: 'guias', t: 'Guías por enviar', i: 'enviar' },
-  { v: 'carritos', t: 'Carritos abandonados', i: 'shopify', sub: true },
-  { v: 'correos', t: 'Correos (email marketing)', i: 'enviar', sub: true },
+  { v: 'cobranza', t: 'Cobranza', i: 'dinero' },
+  { v: 'guias', t: 'Guías por enviar', i: 'camion' },
+  { v: 'carritos', t: 'Carritos abandonados', i: 'carrito', sub: true },
+  { v: 'correos', t: 'Email marketing', i: 'sobre', sub: true },
   { v: 'embudo', t: 'CRM de clientes', i: 'embudo' },
-  { v: 'metricas', t: 'Métricas del chat', i: 'reloj' },
-  { v: 'ventasbot', t: 'Ventas del bot', i: 'ia' },
+  { v: 'metricas', t: 'Métricas del chat', i: 'barras' },
+  { v: 'ventasbot', t: 'Ventas del bot', i: 'tendencia' },
   { sec: 'Tienda y bot' },
   { v: 'catalogo', t: 'Productos', i: 'catalogo' },
   { v: 'multimedia', t: 'Multimedia', i: 'multimedia', sub: true },
   { v: 'rapidas', t: 'Respuestas rápidas', i: 'rapidas' },
-  { v: 'confirmacion', t: 'Confirmar pedidos web', i: 'check' },
-  { v: 'ia', t: 'Agente IA', i: 'ia' },
+  { v: 'confirmacion', t: 'Confirmar pedidos web', i: 'escudo' },
+  { v: 'ia', t: 'Agente IA', i: 'bot' },
   { sec: 'Equipo' },
   { v: 'supervision', t: 'Supervisión en vivo', i: 'supervision' },
   { v: 'comentarios', t: 'Comentarios de redes', i: 'comentarios' },
@@ -725,7 +737,7 @@ async function entrar() {
   if (!p || !p.activo) { await sb.auth.signOut(); mostrar('vista-login'); $('#e-login').textContent = 'Tu usuario no tiene acceso. Habla con el administrador.'; return; }
   yo = p; mostrar('app'); window.__paso = 'perfil';
   configurarPrioridadBandeja();
-  $('#yo-nombre').textContent = p.nombre; $('#yo-rol').textContent = CONFIG.roles[p.rol]; $('#yo-av').textContent = iniciales(p.nombre);
+  $('#yo-nombre').textContent = p.nombre; $('#yo-rol').textContent = CONFIG.roles[p.rol]; $('#yo-av').textContent = iniciales(p.nombre); $('#yo-nombre2').textContent = p.nombre; $('#yo-rol2').textContent = CONFIG.roles[p.rol]; $('#yo-av2').textContent = iniciales(p.nombre);
   const [{ data: eq }, { data: pr }] = await Promise.all([sb.from('perfiles').select('id,nombre,usuario,rol,activo,erp_perfil_id'), sb.from('productos').select('id,nombre,precio,imagen_url,vende_ia,activo').order('nombre')]);
   equipo = eq || []; productos = pr || [];
   const [{ data: pm }, { data: et }] = await Promise.all([sb.rpc('leer_permisos'), sb.from('etiquetas').select('*').order('orden').order('nombre')]); permisos = pm || {}; ETIQ_TODAS = et || [];
@@ -4404,7 +4416,7 @@ async function revisarRemarketing() {
 }
 setInterval(() => { if (yo) revisarRemarketing(); }, 10 * 60 * 1000);
 
-MENU.splice(MENU.findIndex((m) => m.v === 'embudo') + 1, 0, { v: 'remarketing', t: 'Remarketing', i: 'enviar' });
+MENU.splice(MENU.findIndex((m) => m.v === 'embudo') + 1, 0, { v: 'remarketing', t: 'Remarketing', i: 'megafono' });
 SECCIONES.splice(0, SECCIONES.length, ...MENU.filter((m) => m.v));
 VISTAS.remarketing = () => vistaRemarketing();
 document.querySelector('#main').insertAdjacentHTML('beforeend', '<div class="vista hidden" id="v-remarketing"><div class="pagina" id="p-remarketing"></div></div>');
