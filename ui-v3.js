@@ -86,5 +86,11 @@
   new MutationObserver(() => { const h = document.getElementById('chat-head'); if (!h) return;
     h.querySelectorAll('.v2-acc > .chip, .v2-nom > div, .v2-nom > .muted').forEach((x) => { const t = x.textContent.trim(); if (t && x.title !== t) x.title = t; });
   }).observe(document.body, { childList: true, subtree: true });
+
+  /* columnas de los tableros (CRM de clientes y pedidos): cada una toma el color de su etapa */
+  new MutationObserver(() => { document.querySelectorAll('.colk:not([data-v3c])').forEach((c) => {
+    const p = c.querySelector('.h .punto'); if (!p) return; const col = p.style.background || getComputedStyle(p).backgroundColor;
+    if (col) { c.style.setProperty('--c', col); c.dataset.v3c = '1'; }
+  }); }).observe(document.body, { childList: true, subtree: true });
   document.documentElement.classList.add('v3');
 })();
