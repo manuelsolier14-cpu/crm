@@ -1,0 +1,34 @@
+/* DISEÑO v4 (solo prueba) */
+/* ---------- Historial del cliente ---------- */
+:root.v4 .v4-res{display:flex;flex-wrap:wrap;gap:6px;margin:2px 0 4px;width:100%}
+:root.v4 .entre:has(> .v4-res){flex-wrap:wrap}
+:root.v4 .v4-res span{font-size:11.5px;color:var(--mu);background:var(--p3);border-radius:999px;padding:2px 9px}
+:root.v4 .v4-res b{color:var(--tx);font-weight:750}
+:root.v4 .v4-res .ok{background:var(--ok2)} :root.v4 .v4-res .ok b{color:var(--ok)}
+:root.v4 .v4-res .mal{background:var(--rd2)} :root.v4 .v4-res .mal b{color:var(--rd)}
+:root.v4 .v4-res .rec{background:var(--marca2);color:var(--marca-tx);font-weight:650}
+:root.v4 .v4-tl{position:relative;display:flex;flex-direction:column;gap:10px;padding-left:18px}
+:root.v4 .v4-tl::before{content:"";position:absolute;left:5px;top:8px;bottom:8px;width:2px;border-radius:2px;background:var(--bd)}
+:root.v4 .v4-ped{position:relative;--e:#64748B;border:1px solid var(--bd)!important;border-left:3px solid var(--e)!important;border-radius:10px!important;background:var(--p1)}
+:root.v4 .v4-ped::before{content:"";position:absolute;left:-19px;top:12px;width:10px;height:10px;border-radius:50%;background:var(--e);box-shadow:0 0 0 3px var(--p1),0 0 0 4px color-mix(in srgb,var(--e) 40%,transparent)}
+:root.v4 .v4-fecha{font-size:11px;font-weight:650;color:var(--mu);letter-spacing:.01em}
+:root.v4 .v4-ped > .entre:first-of-type b:first-child{font-size:14.5px}
+/* ---------- Dashboard: tendencia 7 días ---------- */
+:root.v4 .v4-tend{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+@media (max-width:900px){:root.v4 .v4-tend{grid-template-columns:1fr}}
+:root.v4 .v4-tend-c{background:var(--p1);border:1px solid var(--bd);border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:2px;box-shadow:var(--sh-xs)}
+:root.v4 .v4-tend-t{font-size:12px;font-weight:650;color:var(--mu)}
+:root.v4 .v4-tend-n{font-size:24px;font-weight:800;letter-spacing:-.02em;color:var(--tx)}
+:root.v4 .v4-vs{font-size:12px;color:var(--mu)}
+:root.v4 .v4-vs b{color:var(--tx)}
+:root.v4 .v4-vs .sube{color:var(--ok);font-weight:700;margin-left:4px}
+:root.v4 .v4-vs .baja{color:var(--rd);font-weight:700;margin-left:4px}
+:root.v4 .v4-spark{width:100%;height:40px;margin-top:6px}
+:root.v4 .v4-tend-nota{grid-column:1/-1;font-size:11.5px;color:var(--mu);margin-top:-4px}
+/* tarjetas de métricas más compactas */
+:root.v4 #d-cuerpo .met{padding:12px 14px;gap:4px;justify-content:flex-start;align-self:start}
+:root.v4 #d-cuerpo .met .gr{font-size:24px}
+:root.v4 .v4-dias{display:grid;grid-template-columns:repeat(7,1fr);font-size:10px;color:var(--mu);text-align:center;margin-top:2px;text-transform:capitalize}
+:root.v4 .v4-dias .hoy{color:var(--tx);font-weight:700}
+:root.v4 .v4-ped .fila:has(select[data-ped]){flex-wrap:wrap}
+:root.v4 .v4-ped .fila select[data-ped]{flex:1 1 100%!important}
