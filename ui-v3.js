@@ -81,5 +81,10 @@
     if (evCola) return; evCola = true;
     setTimeout(() => { evCola = false; try { if (typeof sel !== 'undefined' && sel) { if (eventos.id !== sel.id) cargarEventos(sel.id); else ponerEventos(); } } catch (e) {} }, 250);
   }).observe(document.body, { childList: true, subtree: true });
+
+  /* nombre completo al pasar el mouse cuando algo de la cabecera no entra */
+  new MutationObserver(() => { const h = document.getElementById('chat-head'); if (!h) return;
+    h.querySelectorAll('.v2-acc > .chip, .v2-nom > div, .v2-nom > .muted').forEach((x) => { const t = x.textContent.trim(); if (t && x.title !== t) x.title = t; });
+  }).observe(document.body, { childList: true, subtree: true });
   document.documentElement.classList.add('v3');
 })();

@@ -41,3 +41,9 @@
 
 /* ---------- CRM de clientes: las tarjetas no se aplastan cuando hay muchas ---------- */
 :root .colk .zona > *{flex-shrink:0}
+
+/* ---------- Cabecera del chat: el nombre nunca se aplasta ---------- */
+:root.v2 #chat-head > .v2-nom{flex:1 1 240px!important;min-width:200px!important}
+:root.v2 #chat-head > .v2-nom > .muted{white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important}
+:root.v2 #chat-head > .v2-acc{flex:0 1 auto;min-width:0;max-width:100%}
+:root.v2 #chat-head > .v2-acc > .chip{max-width:360px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:inline-block}
