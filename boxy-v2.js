@@ -163,7 +163,10 @@
       const tags = tagsDe(c), vis = tags.slice(0, 2), mas = tags.length - vis.length;
       const a = equipo.find((x) => x.id === c.asignada_a);
       const linea = `<div class="bx-l3"><span class="bx-ep" style="--c:${e.color}">${esc(e.nombre.replace(/s$/, ''))}</span>${vis.map((t) => `<span class="bx-et" style="--c:${hex(t.color)}">${esc(t.nombre)}</span>`).join('')}${mas > 0 ? `<span class="bx-masn">+${mas}</span>` : ''}${c.monto_en_juego > 0 ? `<span class="bx-monto">${din(c.monto_en_juego)}</span>` : ''}${a && tags.some((t) => sinTilde(t.nombre).includes(sinTilde(a.nombre.split(' ')[0]))) ? '' : `<span class="bx-quien">${a ? esc(a.nombre.split(' ')[0]) : 'Sin asignar'}</span>`}</div>`;
-      if (fila) fila.outerHTML = linea; else it.querySelector('.cuerpo')?.insertAdjacentHTML('beforeend', linea);
+      // Si ya tiene su línea de etiquetas (repaso de cada minuto), se reemplaza en vez de agregar otra: así no se repiten.
+      it.querySelectorAll('.bx-l3').forEach((x, i) => { if (i > 0) x.remove(); });
+      const previa = it.querySelector('.bx-l3');
+      if (previa) previa.outerHTML = linea; else if (fila) fila.outerHTML = linea; else it.querySelector('.cuerpo')?.insertAdjacentHTML('beforeend', linea);
       if (it.classList.contains('pend')) {
         const m = minutos(c), der = it.querySelector('.der');
         if (der && m >= 1) der.insertAdjacentHTML('afterbegin', `<span class="bx-esp ${m >= 15 ? 'rd' : 'am'}" title="Tiempo esperando respuesta">${ic('reloj')}${fmtMin(m)}</span>`);
