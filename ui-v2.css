@@ -20,7 +20,7 @@
 :root.v2 #chat-head > .av{flex:none}
 :root.v2 #chat-head > .v2-nom{flex:1 1 160px!important;min-width:0!important}
 :root.v2 #chat-head > .v2-nom > div:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:15.5px!important;letter-spacing:-.01em}
-:root.v2 #chat-head > .v2-nom > .muted{white-space:normal;margin-top:1px;line-height:1.35}
+:root.v2 #chat-head > .v2-nom > .muted{white-space:normal!important;overflow:visible!important;text-overflow:clip!important;margin-top:1px;line-height:1.35}
 :root.v2 #chat-head > .v2-acc{display:flex;align-items:center;gap:8px;flex:none;margin-left:auto;flex-wrap:wrap;justify-content:flex-end}
 :root.v2 #chat-head > .v2-acc > .chip{background:var(--p3);border:1px solid var(--bd);color:var(--tx);font-weight:600;font-size:12px;border-radius:999px;padding:3px 10px}
 :root.v2 #chat-head > .v2-acc > label{padding:4px 10px;border:1px solid var(--bd);border-radius:999px;background:var(--p1)}
