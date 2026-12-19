@@ -74,5 +74,16 @@
   new MutationObserver((ms) => { if (ms.some((m) => m.target.id === 'chips-rr') && !rrCambio) { rrCambio = true; requestAnimationFrame(() => { rrCambio = false; medirRapidas(); }); } })
     .observe(document.body, { childList: true, subtree: true });
   window.addEventListener('resize', () => medirRapidas());
+
+  /* ---------- Chats que esperan respuesta: reloj desde el primer momento ("ahora") ---------- */
+  function relojAhora() {
+    document.querySelectorAll('#chats .it.pend').forEach((it) => {
+      const der = it.querySelector('.der'); if (!der || der.querySelector('.bx-esp')) return;
+      der.insertAdjacentHTML('afterbegin', `<span class="bx-esp am v2-ahora" title="Esperando respuesta">${typeof ic === 'function' ? ic('reloj') : ''}ahora</span>`);
+    });
+  }
+  let relojCola = false;
+  new MutationObserver(() => { if (relojCola) return; relojCola = true; requestAnimationFrame(() => { relojCola = false; try { relojAhora(); } catch (e) {} }); })
+    .observe(document.body, { childList: true, subtree: true });
   document.documentElement.classList.add('v2');
 })();
