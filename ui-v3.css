@@ -47,3 +47,17 @@
 :root.v2 #chat-head > .v2-nom > .muted{white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important}
 :root.v2 #chat-head > .v2-acc{flex:0 1 auto;min-width:0;max-width:100%}
 :root.v2 #chat-head > .v2-acc > .chip{max-width:360px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:inline-block}
+
+/* ---------- Boxy Chat: contadores de etapa (Nuevos, Fríos, Tibios…) con su color ---------- */
+:root.v3 .bx-etapas{gap:6px;padding-top:3px!important;padding-bottom:4px!important}
+:root.v3 .bx-etapas button{min-width:76px;align-items:flex-start;gap:2px;padding:7px 10px 7px;border-radius:10px;border:1px solid color-mix(in srgb,var(--c) 26%,transparent);background:color-mix(in srgb,var(--c) 8%,var(--p1));transition:transform .12s,box-shadow .12s,background .12s}
+:root.v3 .bx-etapas button span{display:flex;align-items:center;gap:5px;font-size:11px;font-weight:650;color:color-mix(in srgb,var(--c) 70%,black)}
+:root.v3 .bx-etapas button span::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--c);flex:none}
+:root.v3 .bx-etapas button b{font-size:17px;font-weight:800;letter-spacing:-.02em;color:color-mix(in srgb,var(--c) 78%,black)}
+:root.v3 .bx-etapas button i{display:none}
+:root.v3 .bx-etapas button:hover{transform:translateY(-1px);box-shadow:0 3px 10px -4px color-mix(in srgb,var(--c) 45%,transparent);border-color:color-mix(in srgb,var(--c) 45%,transparent)}
+:root.v3 .bx-etapas button.on{background:color-mix(in srgb,var(--c) 20%,var(--p1));border-color:var(--c);box-shadow:0 0 0 1px var(--c),0 4px 12px -4px color-mix(in srgb,var(--c) 55%,transparent)}
+:root.v3[data-tema=oscuro] .bx-etapas button{background:color-mix(in srgb,var(--c) 14%,var(--p1));border-color:color-mix(in srgb,var(--c) 32%,transparent)}
+:root.v3[data-tema=oscuro] .bx-etapas button span{color:color-mix(in srgb,var(--c) 55%,white)}
+:root.v3[data-tema=oscuro] .bx-etapas button b{color:color-mix(in srgb,var(--c) 40%,white)}
+:root.v3[data-tema=oscuro] .bx-etapas button.on{background:color-mix(in srgb,var(--c) 30%,var(--p1));border-color:var(--c)}
