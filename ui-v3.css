@@ -38,3 +38,6 @@
 :root.v3 .v3-pen{color:var(--am);background:var(--am2)}
 :root.v3 .v3-est{--e:#64748B;color:color-mix(in srgb,var(--e) 80%,black);background:color-mix(in srgb,var(--e) 12%,transparent)}
 :root.v3[data-tema=oscuro] .v3-est{color:color-mix(in srgb,var(--e) 50%,white)}
+
+/* ---------- CRM de clientes: las tarjetas no se aplastan cuando hay muchas ---------- */
+:root .colk .zona > *{flex-shrink:0}
