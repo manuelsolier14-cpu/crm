@@ -42,5 +42,37 @@
   let cola = false;
   new MutationObserver(() => { if (cola) return; cola = true; requestAnimationFrame(() => { cola = false; try { pintarEstados(document); suavizar(document); } catch (e) {} }); })
     .observe(document.body, { childList: true, subtree: true });
+
+  /* ---------- Respuestas rápidas: una sola fila; el asesor las abre si quiere ---------- */
+  let rrAbierto = false; try { rrAbierto = localStorage.getItem('v2_rr_abierto') === '1'; } catch (_) {}
+  function ordenarRapidas() {
+    const box = document.getElementById('chips-rr'); if (!box) return;
+    let fila = box.parentElement;
+    if (!fila.classList.contains('v2-rr-fila')) {
+      fila = document.createElement('div'); fila.className = 'v2-rr-fila';
+      box.parentElement.insertBefore(fila, box); fila.appendChild(box);
+      const b = document.createElement('button'); b.type = 'button'; b.id = 'v2-rr-mas';
+      b.onclick = () => { rrAbierto = !rrAbierto; try { localStorage.setItem('v2_rr_abierto', rrAbierto ? '1' : ''); } catch (_) {} medirRapidas(); };
+      fila.appendChild(b);
+    }
+    medirRapidas();
+  }
+  function medirRapidas() {
+    const box = document.getElementById('chips-rr'), b = document.getElementById('v2-rr-mas'); if (!box || !b) return;
+    const chips = [...box.children].filter((x) => x.offsetParent !== null || x.style.display !== 'none');
+    box.classList.remove('v2-corto');
+    const top0 = chips[0]?.offsetTop ?? 0;
+    const ocultas = chips.filter((x) => x.offsetTop > top0 + 4).length;
+    box.classList.toggle('v2-corto', !rrAbierto);
+    b.hidden = !ocultas;
+    b.innerHTML = rrAbierto ? 'Ver menos ▴' : `+${ocultas} más ▾`;
+    b.title = rrAbierto ? 'Mostrar una sola fila' : `Ver las ${chips.length} respuestas rápidas`;
+  }
+  new MutationObserver(() => { requestAnimationFrame(() => { try { const box = document.getElementById('chips-rr'); if (box && !box.parentElement.classList.contains('v2-rr-fila')) ordenarRapidas(); } catch (e) {} }); })
+    .observe(document.body, { childList: true, subtree: true });
+  let rrCambio = false;
+  new MutationObserver((ms) => { if (ms.some((m) => m.target.id === 'chips-rr') && !rrCambio) { rrCambio = true; requestAnimationFrame(() => { rrCambio = false; medirRapidas(); }); } })
+    .observe(document.body, { childList: true, subtree: true });
+  window.addEventListener('resize', () => medirRapidas());
   document.documentElement.classList.add('v2');
 })();
