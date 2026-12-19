@@ -99,7 +99,7 @@ test('Cobranza: compromisos, avisos, cambio de día en Lima y cierre (sin servic
     await page.route('**/*', async (route) => {
       const url = route.request().url();
       if (url === 'http://crm.test/cobranza.html') await route.fulfill({ contentType: 'text/html', body: html });
-      else if (/^http:\/\/crm\.test\/(?:ui-pro|boxy-v2|contraste)[\w-]*\.(css|js)(\?|$)/.test(url)) { const f = url.slice('http://crm.test/'.length).split('?')[0]; await route.fulfill({ contentType: f.endsWith('.css') ? 'text/css' : 'application/javascript', body: fs.readFileSync(path.join(__dirname, '..', f), 'utf8') }); }
+      else if (/^http:\/\/crm\.test\/(?:ui-pro|ui-v2|boxy-v2|contraste)[\w-]*\.(css|js)(\?|$)/.test(url)) { const f = url.slice('http://crm.test/'.length).split('?')[0]; await route.fulfill({ contentType: f.endsWith('.css') ? 'text/css' : 'application/javascript', body: fs.readFileSync(path.join(__dirname, '..', f), 'utf8') }); }
       else if (url.startsWith('https://cdn.jsdelivr.net/') || url.startsWith('https://fonts.googleapis.com/') || url === 'http://crm.test/icono-unbox.jpg') await route.fulfill({ status: 204, body: '' });
       else { externos.push(url); await route.abort(); }
     });
