@@ -1,0 +1,93 @@
+/* =====================================================================
+   DISEÑO v2 · GRAFITO
+   Menú gris carbón, grises neutros y verde Unbox solo donde importa.
+   ===================================================================== */
+:root{--side1:#16191C;--side2:#121417;--side-tx:rgba(255,255,255,.72);--side-mu:rgba(255,255,255,.4);--side-hv:rgba(255,255,255,.06);--side-bd:rgba(255,255,255,.08)}
+:root[data-tema=claro]{--bg:#F4F5F7;--p1:#FFFFFF;--p2:#FFFFFF;--p3:#F2F3F5;--bd:#E3E5E8;--bd2:#D3D6DB;--tx:#111418;--mu:#5D6570;--in:#FFFFFF;
+  --chatbg:#F3F4F6;--hover:#F6F7F9;--burb-in:#FFFFFF;--burb-out:#DCF4E7;
+  --sh-xs:0 1px 2px rgba(17,20,24,.05);--sh-sm:0 1px 2px rgba(17,20,24,.04),0 1px 3px rgba(17,20,24,.06);--sh-md:0 6px 16px -4px rgba(17,20,24,.1),0 2px 4px -2px rgba(17,20,24,.05)}
+:root[data-tema=oscuro]:not([data-variante=suave]){--bg:#0B0C0E;--p1:#121417;--p2:#14171A;--p3:#1A1D21;--bd:#23272C;--bd2:#2E3339;--tx:#E9EBEE;--mu:#969DA7;--in:#15181B;
+  --chatbg:#0E1012;--hover:#191C20;--burb-in:#1C1F23;--burb-out:#0F3A28;--seg-on:#262A30;
+  --side1:#0F1113;--side2:#0D0E10}
+:root[data-variante=suave]{--side1:#1C2026;--side2:#191C21}
+:root #side{border-right:1px solid rgba(255,255,255,.05)}
+:root #nav button.on{background:rgba(47,211,139,.12);color:#fff;box-shadow:inset 2px 0 0 #2FD38B}
+:root #nav button.on svg.i{color:#3DDC97}
+:root #side .yo-side{background:rgba(255,255,255,.04);border-color:rgba(255,255,255,.07)}
+
+/* ---------- Chat: cabecera ordenada ---------- */
+:root.v2 #chat-head{flex-wrap:wrap!important;row-gap:6px;column-gap:12px;padding:10px 18px;align-items:center}
+:root.v2 #chat-head > .av{flex:none}
+:root.v2 #chat-head > .v2-nom{flex:1 1 160px!important;min-width:0!important}
+:root.v2 #chat-head > .v2-nom > div:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:15.5px!important;letter-spacing:-.01em}
+:root.v2 #chat-head > .v2-nom > .muted{white-space:normal;margin-top:1px;line-height:1.35}
+:root.v2 #chat-head > .v2-acc{display:flex;align-items:center;gap:8px;flex:none;margin-left:auto;flex-wrap:wrap;justify-content:flex-end}
+:root.v2 #chat-head > .v2-acc > .chip{background:var(--p3);border:1px solid var(--bd);color:var(--tx);font-weight:600;font-size:12px;border-radius:999px;padding:3px 10px}
+:root.v2 #chat-head > .v2-acc > label{padding:4px 10px;border:1px solid var(--bd);border-radius:999px;background:var(--p1)}
+:root.v2 #chat-head > .bx-htags{flex-basis:100%;margin:0 0 0 52px;gap:6px}
+:root.v2 .bx-htags [data-quitar-tag],:root.v2 .bx-htags .bx-ep{font-size:11.5px!important;padding:2px 8px!important;border-radius:999px!important;font-weight:650}
+:root.v2 .bx-htags #add-tag{border-radius:999px;padding:1px 9px}
+
+/* ---------- Chat: avisos y mensajes ---------- */
+:root.v2 #banner .banner{margin:8px auto 0;width:max-content;max-width:calc(100% - 32px);border-radius:999px;padding:5px 14px;font-size:12.5px;font-weight:600;border:1px solid color-mix(in srgb,currentColor 20%,transparent)}
+:root.v2 #msgs{padding:18px 26px;gap:6px}
+:root.v2 .m{border-radius:14px;padding:8px 12px 6px;box-shadow:0 1px 2px rgba(17,20,24,.06);max-width:min(68%,560px)}
+:root.v2 .m .w{font-size:11px;font-weight:700;margin-bottom:2px}
+
+:root.v2 .dia{margin:10px auto;background:var(--p1);color:var(--mu)}
+:root.v2 .it.pend{background:color-mix(in srgb,#F59E0B 3%,transparent)}
+
+/* ---------- Chat: caja para escribir ---------- */
+:root.v2 #composer{padding:8px 18px 14px;display:flex;flex-direction:column;gap:8px}
+:root.v2 #chips-rr{display:flex;gap:6px;flex-wrap:wrap;padding:0}
+:root.v2 #chips-rr button{border-radius:999px;font-size:12px;padding:4px 11px;background:var(--p1);border:1px solid var(--bd);color:var(--tx)}
+:root.v2 #modo-comp{display:flex;align-items:center;gap:8px}
+:root.v2 #modo-comp > button[data-m]{background:transparent;border:1px solid transparent;color:var(--mu);border-radius:8px;padding:5px 11px;box-shadow:none}
+:root.v2 #modo-comp > button[data-m]:hover{color:var(--tx);background:var(--p3)}
+:root.v2 #modo-comp > button.on[data-m=resp]{background:var(--p1)!important;border-color:var(--bd)!important;color:var(--tx)!important;box-shadow:var(--sh-xs)}
+:root.v2 #modo-comp > button.on[data-m=resp] svg{color:var(--marca)}
+:root.v2 #modo-comp > button.on[data-m=nota]{background:var(--am2)!important;border-color:color-mix(in srgb,var(--am) 35%,transparent)!important;color:var(--am)!important}
+/* el texto y la barra de herramientas forman una sola caja */
+:root.v2 #composer > textarea{margin:0;border:1px solid var(--bd2);border-bottom:0;border-radius:14px 14px 0 0;box-shadow:none!important;padding:11px 14px 6px;min-height:46px;background:var(--in)}
+:root.v2 #composer > textarea:focus{outline:0;box-shadow:none}
+:root.v2 #composer > .entre{margin-top:-8px;border:1px solid var(--bd2);border-top:0;border-radius:0 0 14px 14px;background:var(--in);padding:4px 6px 6px 8px}
+:root.v2 #composer:has(> textarea:focus) > textarea,:root.v2 #composer:has(> textarea:focus) > .entre{border-color:var(--marca)}
+:root.v2 #composer:has(> textarea:focus) > .entre{box-shadow:0 3px 0 -1px transparent,0 0 0 3px rgba(15,169,104,.14)}
+:root.v2 #composer:has(> textarea:focus) > textarea{box-shadow:0 0 0 3px rgba(15,169,104,.14)!important;clip-path:inset(-4px -4px 0 -4px)}
+:root.v2 #composer.nota > textarea,:root.v2 #composer.nota > .entre{border-color:#E9B949}
+:root.v2 #composer.nota > .entre{background:#FFF8E6}
+:root.v2[data-tema=oscuro] #composer.nota > .entre{background:#2A2108}
+:root.v2[data-variante=suave] #composer.nota > .entre{background:#3E3624}
+:root.v2 #composer #enviar{border-radius:10px;padding:7px 16px}
+:root.v2 #sug-cob{margin:0 18px;border:1px solid var(--bd)!important;border-left:3px solid var(--am)!important;border-radius:10px;background:var(--p1)!important}
+
+/* ---------- Toda la app: acabado profesional ---------- */
+:root.v2 .pagina h1,:root.v2 .pagina > .entre h2,:root.v2 .vista > .pagina > h2{letter-spacing:-.02em}
+:root.v2 .chip{border-radius:999px}
+:root.v2 table th{font-size:11px;letter-spacing:.05em;text-transform:uppercase;color:var(--mu);font-weight:650;background:var(--p3)}
+:root.v2 table td{vertical-align:middle}
+:root.v2 table tbody tr{transition:background .1s}
+:root.v2 table tbody tr:hover{background:var(--hover)}
+/* resumen de etapas del dashboard: filas parejas */
+:root.v2 .etapas-grid{display:grid!important;grid-template-columns:repeat(5,minmax(0,1fr))!important;gap:12px}
+@media (max-width:1100px){:root.v2 .etapas-grid{grid-template-columns:repeat(3,minmax(0,1fr))!important}}
+@media (max-width:700px){:root.v2 .etapas-grid{grid-template-columns:repeat(2,minmax(0,1fr))!important}}
+:root.v2 .etapa-card{box-shadow:inset 0 3px 0 var(--c),var(--sh-xs)}
+:root.v2 .etapa-card .n{font-size:28px}
+/* pedidos: número, total y fecha sin cortarse */
+:root.v2 #v-pedidos td:nth-child(2),:root.v2 #v-pedidos td:nth-child(6){white-space:nowrap}
+:root.v2 #v-pedidos td:nth-child(1){min-width:92px}
+:root.v2 #v-pedidos td:nth-child(4){min-width:150px}
+:root.v2 #v-pedidos td:nth-child(5){min-width:160px}
+:root.v2 #v-pedidos td{padding-top:11px;padding-bottom:11px}
+:root.v2 #v-pedidos td:nth-child(2) b{font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+/* estado del pedido como píldora de color (sigue siendo el mismo selector) */
+:root.v2 select.v2-est{--e:#64748B;color:var(--e)!important;background-color:color-mix(in srgb,var(--e) 11%,transparent)!important;border:1px solid color-mix(in srgb,var(--e) 30%,transparent)!important;border-radius:999px!important;font-weight:650;padding:4px 26px 4px 10px!important}
+:root.v2[data-tema=oscuro] select.v2-est{color:color-mix(in srgb,var(--e) 55%,white)!important}
+:root.v2 select.v2-est option{color:var(--tx);background:var(--p1)}
+/* etiquetas de color sólido → versión suave, más fácil de leer */
+:root.v2 .v2-suave{background:color-mix(in srgb,var(--c) 13%,transparent)!important;border-color:color-mix(in srgb,var(--c) 24%,transparent)!important;color:color-mix(in srgb,var(--c) 72%,black)!important;font-weight:650}
+:root.v2[data-tema=oscuro] .v2-suave{color:color-mix(in srgb,var(--c) 55%,white)!important;background:color-mix(in srgb,var(--c) 20%,transparent)!important}
+/* barra superior */
+:root.v2 .topbar input[type=search],:root.v2 #busqueda-global,:root.v2 header input[type=search]{background:var(--p3);border-color:transparent}
+:root.v2[data-tema=oscuro] .bx-est{color:color-mix(in srgb,var(--e) 50%,white)}
