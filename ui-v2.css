@@ -110,3 +110,6 @@
 :root.v2 .it.pend .nom{font-weight:750}
 :root.v2 .it.pend .ult{color:var(--tx);font-weight:550}
 :root.v2 #chats .it + .it{margin-top:2px}
+/* sin responder: punto ámbar junto al nombre (se ve aunque lleve menos de 1 minuto esperando) */
+:root.v2 .it.pend .nom{display:inline-flex;align-items:center;gap:6px}
+:root.v2 .it.pend .nom::before{content:"";width:8px;height:8px;border-radius:50%;background:#F59E0B;flex:none;box-shadow:0 0 0 3px color-mix(in srgb,#F59E0B 20%,transparent)}
