@@ -36,7 +36,7 @@
 :root.v2 .m .w{font-size:11px;font-weight:700;margin-bottom:2px}
 
 :root.v2 .dia{margin:10px auto;background:var(--p1);color:var(--mu)}
-:root.v2 .it.pend{background:color-mix(in srgb,#F59E0B 3%,transparent)}
+
 
 /* ---------- Chat: caja para escribir ---------- */
 :root.v2 #composer{padding:8px 18px 14px;display:flex;flex-direction:column;gap:8px}
@@ -101,3 +101,12 @@
 /* barra superior */
 :root.v2 .topbar input[type=search],:root.v2 #busqueda-global,:root.v2 header input[type=search]{background:var(--p3);border-color:transparent}
 :root.v2[data-tema=oscuro] .bx-est{color:color-mix(in srgb,var(--e) 50%,white)}
+
+/* ---------- Lista de chats: sin franjas de color al costado ---------- */
+:root.v2 .it,:root.v2 .it.pend{background:transparent;box-shadow:none!important;border:1px solid transparent}
+:root.v2 .it:hover,:root.v2 .it.pend:hover{background:var(--hover)}
+:root.v2 .it.sel,:root.v2 .it.pend.sel{background:var(--marca2);border-color:var(--marca3)}
+/* sin responder: se nota por el nombre y el mensaje en negrita, más el contador de espera */
+:root.v2 .it.pend .nom{font-weight:750}
+:root.v2 .it.pend .ult{color:var(--tx);font-weight:550}
+:root.v2 #chats .it + .it{margin-top:2px}
