@@ -2,15 +2,16 @@
    DISEÑO v2 · GRAFITO
    Menú gris carbón, grises neutros y verde Unbox solo donde importa.
    ===================================================================== */
-:root{--side1:#16191C;--side2:#121417;--side-tx:rgba(255,255,255,.72);--side-mu:rgba(255,255,255,.4);--side-hv:rgba(255,255,255,.06);--side-bd:rgba(255,255,255,.08)}
+:root{--side1:#0C2419;--side2:#071610;--side-tx:rgba(255,255,255,.72);--side-mu:rgba(255,255,255,.4);--side-hv:rgba(255,255,255,.06);--side-bd:rgba(255,255,255,.08)}
 :root[data-tema=claro]{--bg:#F4F5F7;--p1:#FFFFFF;--p2:#FFFFFF;--p3:#F2F3F5;--bd:#E3E5E8;--bd2:#D3D6DB;--tx:#111418;--mu:#5D6570;--in:#FFFFFF;
   --chatbg:#F3F4F6;--hover:#F6F7F9;--burb-in:#FFFFFF;--burb-out:#DCF4E7;
   --sh-xs:0 1px 2px rgba(17,20,24,.05);--sh-sm:0 1px 2px rgba(17,20,24,.04),0 1px 3px rgba(17,20,24,.06);--sh-md:0 6px 16px -4px rgba(17,20,24,.1),0 2px 4px -2px rgba(17,20,24,.05)}
 :root[data-tema=oscuro]:not([data-variante=suave]){--bg:#0B0C0E;--p1:#121417;--p2:#14171A;--p3:#1A1D21;--bd:#23272C;--bd2:#2E3339;--tx:#E9EBEE;--mu:#969DA7;--in:#15181B;
   --chatbg:#0E1012;--hover:#191C20;--burb-in:#1C1F23;--burb-out:#0F3A28;--seg-on:#262A30;
-  --side1:#0F1113;--side2:#0D0E10}
-:root[data-variante=suave]{--side1:#1C2026;--side2:#191C21}
-:root #side{border-right:1px solid rgba(255,255,255,.05)}
+  --side1:#0C2419;--side2:#071610}
+:root[data-variante=suave]{--side1:#0E2A1D;--side2:#0A1F15}
+:root #side{border-right:1px solid rgba(255,255,255,.06)}
+:root[data-tema=oscuro] #side{border-right-color:rgba(47,211,139,.12)}
 :root #nav button.on{background:rgba(47,211,139,.12);color:#fff;box-shadow:inset 2px 0 0 #2FD38B}
 :root #nav button.on svg.i{color:#3DDC97}
 :root #side .yo-side{background:rgba(255,255,255,.04);border-color:rgba(255,255,255,.07)}
