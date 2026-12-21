@@ -5092,3 +5092,122 @@ body.redim iframe{pointer-events:none}
 <script src="ui-v3.js?v=9"></script>
 <link rel="stylesheet" href="ui-v4.css?v=10">
 <script src="ui-v4.js?v=10"></script>
+
+<script>
+/* ===== Alerta: clientes que YA ADELANTARON y su pedido no está subido en Unbox System =====
+   La asesora ve los suyos (no se puede cerrar: desaparece sola cuando el pedido se sube/confirma).
+   Supervisora/admin ven todos, los que no tienen asesora en rojo, y pueden asignar o cerrar con nota (devolución, duplicado). */
+(() => {
+  let pendAd = [], idsAvisados = new Set(), ultimoRecordatorio = 0, cargandoAd = false;
+  const esJefaAd = () => ['admin', 'supervisora'].includes(yo?.rol);
+  const hace = (h) => (h >= 48 ? Math.floor(h / 24) + ' días' : h >= 1 ? Math.floor(h) + ' h' : Math.round(h * 60) + ' min');
+  const MOTIVO = {
+    no_subido: ['NO ESTÁ en Unbox System', '#B91C1C'],
+    sin_confirmar: ['En Unbox System sin confirmar', '#B45309'],
+    cancelado_con_pago: ['Cancelado pero PAGÓ: devolver o reactivar', '#7C3AED'],
+  };
+  function estilos() {
+    if (document.getElementById('ad-css')) return;
+    document.head.insertAdjacentHTML('beforeend', `<style id="ad-css">
+      #ad-bar{position:fixed;left:50%;transform:translateX(-50%);bottom:14px;z-index:60;background:#B91C1C;color:#fff;border-radius:999px;padding:9px 16px;font-weight:700;font-size:13.5px;box-shadow:0 6px 20px rgba(0,0,0,.25);cursor:pointer;display:flex;gap:10px;align-items:center;animation:adlat 1.6s ease-in-out infinite}
+      #ad-bar.hidden{display:none}
+      @keyframes adlat{0%,100%{box-shadow:0 6px 20px rgba(185,28,28,.35)}50%{box-shadow:0 6px 28px rgba(185,28,28,.75)}}
+      .ad-fila{display:flex;gap:10px;align-items:flex-start;justify-content:space-between;border:1px solid var(--borde,#E4E7EC);border-radius:10px;padding:9px 11px;margin-bottom:8px}
+      .ad-fila.sinas{border:2px solid #DC2626;background:#FEF2F2}
+      .ad-tag{display:inline-block;color:#fff;border-radius:999px;padding:1px 8px;font-size:11.5px;font-weight:700}
+    </style>`);
+  }
+  function pintarBarra() {
+    estilos();
+    let b = document.getElementById('ad-bar');
+    if (!b) { document.body.insertAdjacentHTML('beforeend', '<div id="ad-bar" class="hidden" role="alert"></div>'); b = document.getElementById('ad-bar'); b.onclick = verListaAdelantos; }
+    if (!pendAd.length) { b.classList.add('hidden'); return; }
+    const sinAs = pendAd.filter((x) => x.sin_asesora).length, viejos = pendAd.filter((x) => x.horas >= 24).length;
+    b.innerHTML = `💰 ${pendAd.length} cliente${pendAd.length > 1 ? 's' : ''} ya adelantó y su pedido NO está subido${viejos ? ` · ${viejos} con más de 24 h` : ''}${esJefaAd() && sinAs ? ` · ${sinAs} SIN ASESORA` : ''} <u>Ver</u>`;
+    b.classList.remove('hidden');
+  }
+  function avisar(nuevos) {
+    try { sonarAviso(); } catch (e) {}
+    const txt = nuevos.length === 1 ? `${nuevos[0].cliente || 'Un cliente'} pagó ${din(nuevos[0].pagado)} y su pedido no está subido` : `${nuevos.length} clientes pagaron y su pedido no está subido`;
+    try { parpadearTitulo('Pedido pagado sin subir'); } catch (e) {}
+    if (window.Notification && Notification.permission === 'granted') {
+      try { const n = new Notification('💰 Cliente pagó: sube su pedido', { body: txt, tag: 'adelantos', requireInteraction: true }); n.onclick = () => { window.focus(); verListaAdelantos(); }; } catch (e) {}
+    }
+    toast('💰 ' + txt);
+  }
+  async function revisarAdelantos() {
+    if (!yo || cargandoAd || ['cobranza', 'despacho'].includes(yo.rol)) return;
+    cargandoAd = true;
+    try {
+      const { data, error } = await sb.rpc('pedidos_adelanto_pendientes');
+      if (error) return;
+      pendAd = data || [];
+      const nuevos = pendAd.filter((x) => !idsAvisados.has(x.pedido_id));
+      const primeraVez = idsAvisados.size === 0 && !ultimoRecordatorio;
+      pendAd.forEach((x) => idsAvisados.add(x.pedido_id));
+      // Aviso al aparecer uno nuevo y recordatorio cada 30 min mientras haya pendientes
+      if (pendAd.length && (nuevos.length && !primeraVez || Date.now() - ultimoRecordatorio > 30 * 60e3)) { avisar(nuevos.length && !primeraVez ? nuevos : pendAd); ultimoRecordatorio = Date.now(); }
+      pintarBarra();
+      if (sel && $('#banner')) pintarBanner();
+    } finally { cargandoAd = false; }
+  }
+  window.revisarAdelantos = revisarAdelantos;
+  function fila(x) {
+    const [m, color] = MOTIVO[x.motivo] || [x.motivo, '#475467'];
+    const jefa = esJefaAd();
+    const asesoras = (equipo || []).filter((p) => p.activo !== false && ['asesora', 'supervisora'].includes(p.rol));
+    return `<div class="ad-fila ${x.sin_asesora ? 'sinas' : ''}">
+      <div style="min-width:0">
+        <b>${esc(x.cliente || '+' + (x.telefono || ''))}</b> · pedido ${esc(x.numero)}${x.numero_unbox ? ` (Unbox ${esc(x.numero_unbox)})` : ''}<br>
+        <span class="ad-tag" style="background:${color}">${esc(m)}</span>
+        <span style="font-size:12.5px"> Pagó <b>${din(x.pagado)}</b> de ${din(x.total)} · hace <b style="color:${x.horas >= 24 ? '#B91C1C' : 'inherit'}">${hace(Number(x.horas))}</b></span>
+        ${x.posible_duplicado ? '<br><span style="font-size:12px;color:#B45309">⚠ Este cliente tiene otro pedido ya subido: puede ser duplicado</span>' : ''}
+        ${jefa ? `<br><span style="font-size:12.5px">${x.sin_asesora ? '<b style="color:#B91C1C">SIN ASESORA</b>' : 'Asesora: <b>' + esc(x.asesora || '') + '</b>'}</span>` : ''}
+      </div>
+      <div style="display:flex;flex-direction:column;gap:6px;flex:none">
+        ${x.conversacion_id ? `<button class="btn sm ok" data-ad-chat="${esc(x.conversacion_id)}">Abrir chat</button>` : ''}
+        ${jefa ? `<select class="sm" data-ad-asignar="${esc(x.pedido_id)}" data-conv="${esc(x.conversacion_id || '')}"><option value="">Asignar a…</option>${asesoras.map((p) => `<option value="${esc(p.id)}">${esc(p.nombre)}</option>`).join('')}</select>
+        <button class="btn sm" data-ad-cerrar="${esc(x.pedido_id)}">Cerrar con nota</button>` : ''}
+      </div></div>`;
+  }
+  async function verListaAdelantos() {
+    await revisarAdelantos();
+    const jefa = esJefaAd();
+    const orden = [...pendAd].sort((a, b) => (b.sin_asesora - a.sin_asesora) || (b.horas - a.horas));
+    const c = abrirModal(`<h3>💰 Clientes que ya pagaron y su pedido no está subido</h3>
+      <div class="muted" style="font-size:12.5px;margin-bottom:8px">${jefa ? 'Ves los de todo el equipo. Los que no tienen asesora salen en rojo: asígnalos.' : 'Sube o confirma estos pedidos en Unbox System hoy mismo. La alerta se quita sola cuando el pedido queda subido.'}</div>
+      ${orden.length ? orden.map(fila).join('') : '<p>✅ No hay pendientes. ¡Bien!</p>'}
+      <div class="fila" style="justify-content:flex-end"><button class="btn" data-cerrar>Cerrar</button></div>`, true);
+    c.onclick = async (e) => {
+      const ch = e.target.closest('[data-ad-chat]'); if (ch) { cerrarModal(); ir('chats'); abrir(ch.dataset.adChat); return; }
+      const ce = e.target.closest('[data-ad-cerrar]');
+      if (ce) {
+        const nota = prompt('¿Por qué se cierra sin subir el pedido? (ej. se devolvió el adelanto, pedido duplicado, cliente desistió y se reembolsó)');
+        if (!nota) return;
+        const { error } = await sb.rpc('resolver_alerta_adelanto', { p_pedido: ce.dataset.adCerrar, p_nota: nota });
+        toast(error ? error.message : 'Alerta cerrada con nota'); if (!error) verListaAdelantos();
+      }
+    };
+    c.onchange = async (e) => {
+      const s = e.target.closest('[data-ad-asignar]'); if (!s || !s.value) return;
+      const r1 = await sb.from('pedidos').update({ asesora_id: s.value }).eq('id', s.dataset.adAsignar);
+      const r2 = s.dataset.conv ? await sb.from('conversaciones').update({ asignada_a: s.value }).eq('id', s.dataset.conv) : { error: null };
+      toast(r1.error || r2.error ? (r1.error || r2.error).message : 'Asignado: la asesora ya lo ve en su alerta');
+      verListaAdelantos();
+    };
+  }
+  window.verListaAdelantos = verListaAdelantos;
+  // Banner dentro del chat del cliente
+  const _pb = pintarBanner;
+  pintarBanner = function (...a) {
+    _pb.apply(this, a);
+    const x = sel && pendAd.find((p) => p.conversacion_id === sel.id);
+    if (!x || !$('#banner')) return;
+    const [m] = MOTIVO[x.motivo] || [''];
+    $('#banner').insertAdjacentHTML('afterbegin', `<div class="banner" style="background:#B91C1C;color:#fff;text-align:left;font-weight:700">💰 Este cliente YA PAGÓ ${din(x.pagado)} (pedido ${esc(x.numero)}) hace ${hace(Number(x.horas))}: ${esc(m)}. ${x.motivo === 'cancelado_con_pago' ? 'Reactiva el pedido o avisa a la supervisora para devolverle.' : 'Súbelo/confírmalo en Unbox System ahora: el cliente puede pensar que es una estafa.'}</div>`);
+  };
+  // Revisa al entrar y cada 3 minutos
+  const arrancar = () => { if (yo) { revisarAdelantos(); setInterval(revisarAdelantos, 3 * 60e3); } else setTimeout(arrancar, 3000); };
+  arrancar();
+})();
+</script>
