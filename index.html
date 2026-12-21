@@ -5103,7 +5103,8 @@ body.redim iframe{pointer-events:none}
   const hace = (h) => (h >= 48 ? Math.floor(h / 24) + ' días' : h >= 1 ? Math.floor(h) + ' h' : Math.round(h * 60) + ' min');
   const MOTIVO = {
     no_subido: ['NO ESTÁ en Unbox System', '#B91C1C'],
-    sin_confirmar: ['En Unbox System sin confirmar', '#B45309'],
+    sin_confirmar: ['En Unbox System, más de 24 h sin confirmar', '#B45309'],
+    adelanto_no_registrado: ['Subido, pero SIN el adelanto en Unbox System', '#C2410C'],
     cancelado_con_pago: ['Cancelado pero PAGÓ: devolver o reactivar', '#7C3AED'],
   };
   function estilos() {
