@@ -1607,12 +1607,14 @@ function prepararArchivo(f, conv = sel) {
     const cerrar = () => { if (m.isConnected) cerrarModal(); };
     const nombre = f.name && f.name !== 'image.png' ? f.name : `captura-${Date.now()}.${(f.type.split('/')[1] || 'png').replace('jpeg', 'jpg')}`;
     const file = f.name === nombre ? f : new File([f], nombre, { type: f.type });
+    archivosSubiendo++;
     try {
       const a = await subirArchivo(file);
       await enviarArchivoA(conv, { tipo: a.tipo, media_url: a.url, media_mime: a.mime, media_nombre: a.nombre }, texto, actor);
       if ($('#pa-txt', m) && caja && caja.value === previo) caja.value = ''; // lo escrito ya salió como descripción
       cerrar(); URL.revokeObjectURL(url); toast(sel?.id === conv.id ? 'Enviado ✅' : `Enviado a ${nombreChat(conv)} ✅`);
     } catch (e) { b.disabled = false; b.textContent = 'Enviar'; toast(sel?.id === conv.id ? e.message : `No se envió a ${nombreChat(conv)}: ${e.message}`); }
+    finally { archivosSubiendo--; }
   };
 }
 async function adjuntar() {
@@ -1648,6 +1650,7 @@ function barraGrabar(html) {
 function quitarBarraGrabar() { const b = $('#rec-bar'); if (b) { const a = b.querySelector('audio'); if (a?.src) URL.revokeObjectURL(a.src); b.remove(); } }
 // Audios grabados y aún no enviados: cada uno queda en SU chat, aunque se abra otro. { idDelChat: { blob, seg, conv, actor, enviando } }
 const AUDIOS_CHAT = {};
+let archivosSubiendo = 0;
 const duracionAudio = (n) => `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`;
 function mostrarAudioChat() {
   const p = sel && AUDIOS_CHAT[sel.id]; if (!p || VER_COMO || p.actor !== yo?.id || !$('#composer')) return;
@@ -2669,7 +2672,7 @@ async function avisoPrimerosPasos() {
   let base = null;
   const huella = (t) => { let h = 0; for (let i = 0; i < t.length; i += 7) h = (h * 31 + t.charCodeAt(i)) | 0; return t.length + ':' + h; };
   const leer = async () => { try { return huella(await (await fetch(location.pathname + '?v=' + Date.now(), { cache: 'no-store' })).text()); } catch { return null; } };
-  const ocupado = () => [...document.querySelectorAll('textarea, input[type=text], input:not([type])')].some((x) => x.offsetParent && String(x.value || '').trim().length > 0 && x.id !== 'q' && !/buscar/i.test(x.placeholder || '')) || document.querySelector('.modal:not(.hidden), dialog[open]');
+  const ocupado = () => [...document.querySelectorAll('textarea, input[type=text], input:not([type])')].some((x) => x.offsetParent && String(x.value || '').trim().length > 0 && x.id !== 'q' && !/buscar/i.test(x.placeholder || '')) || document.querySelector('.modal:not(.hidden), #modal:not(.hidden), dialog[open]') || grabadora || archivosSubiendo > 0 || Object.keys(AUDIOS_CHAT).length; // no recargar con un audio sin enviar o un archivo subiendo
   const revisar = async () => {
     const h = await leer(); if (!h) return; if (!base) { base = h; return; }
     if (h === base) return;
