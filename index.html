@@ -1289,6 +1289,16 @@ function iniciarRecuperacionChat() {
   document.addEventListener('visibilitychange', () => { if (!document.hidden) reanudarChatEnVivo(); });
 }
 
+// Modo «Nota interna» por chat: se queda puesto (también al salir, volver o recargar) hasta que la asesora toque «Responder al cliente».
+// Guarda además la nota a medio escribir. { idDelChat: textoSinGuardar }
+const NOTAS_MODO = (() => { try { return JSON.parse(localStorage.getItem('crm_modo_nota')) || {}; } catch { return {}; } })();
+function recordarModoNota(id, texto) {
+  delete NOTAS_MODO[id]; if (texto !== null) NOTAS_MODO[id] = String(texto || '').slice(0, 4000);
+  const ids = Object.keys(NOTAS_MODO); while (ids.length > 200) delete NOTAS_MODO[ids.shift()];
+  try { localStorage.setItem('crm_modo_nota', JSON.stringify(NOTAS_MODO)); } catch { /* sin almacenamiento: vale para esta pestaña */ }
+}
+const enModoNota = () => !!$('#interna')?.checked;
+function avisoModoNota() { toast('Estás en Nota interna: no se envió nada. Toca «Responder al cliente» para escribirle.'); }
 async function abrir(id) {
   const intento = ++intentoAbrirChat;
   let c = convs.find((x) => x.id === id);
@@ -1317,13 +1327,15 @@ async function abrir(id) {
         <label class="fila" style="flex-direction:row;gap:6px;margin-left:6px;font-size:12px"><input type="checkbox" id="interna">Nota interna</label>
       </div><button class="btn pri" id="enviar">${ic('enviar')}Enviar</button></div>
     </div>`;
+  // Antes de cargar nada: si este chat quedó en nota interna, sigue en nota interna
+  if (!VER_COMO && id in NOTAS_MODO) { $('#interna').checked = true; $('#composer').classList.add('nota'); $('#txt').value = NOTAS_MODO[id]; }
   const historial = comenzarHistorialChat(id, $('#msgs')); aplicarVistaBandeja();
   pintarCabecera(); pintarBanner(); pintarSugerencia();
   if (teniaNL) sb.rpc('marcar_leido', { p_conv: id });
-  $('#enviar').onclick = enviar;
+  $('#enviar').onclick = () => enviar(); // sin pasar el evento del clic: antes se tomaba como «adjunto» y la nota interna le llegaba al cliente
   $('#txt').onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if ($('#pop')) { const b = $('#pop button[data-id]'); if (b) b.click(); return; } enviar(); } if (e.key === 'Escape') cerrarPop(); };
-  $('#txt').oninput = () => { const v = $('#txt').value; if (v.startsWith('/')) abrirRapidas(v.slice(1)); else cerrarPop(); };
-  $('#interna').onchange = () => $('#composer').classList.toggle('nota', $('#interna').checked);
+  $('#txt').oninput = () => { const v = $('#txt').value; if (enModoNota()) { recordarModoNota(id, v); cerrarPop(); return; } if (v.startsWith('/')) abrirRapidas(v.slice(1)); else cerrarPop(); };
+  $('#interna').onchange = () => { const n = $('#interna').checked; $('#composer').classList.toggle('nota', n); recordarModoNota(id, n ? $('#txt').value : null); };
   $('#b-rapidas').onclick = () => $('#pop') ? cerrarPop() : abrirRapidas('');
   $('#b-ia').onclick = pedirSugerencia;
   $('#b-adj').onclick = adjuntar;
@@ -1518,6 +1530,7 @@ function actualizarMensaje(m) {
 }
 async function enviar(extra) {
   if (VER_COMO) return;
+  if (extra && enModoNota()) return avisoModoNota(); // en nota interna no sale ningún archivo ni audio al cliente
   const cajaEl = $('#txt'); const t = cajaEl?.value.trim(); if ((!t && !extra) || !sel || !cajaEl) return;
   const conv = sel, esInterna = $('#interna').checked && !extra;
   if (!esInterna && ventanaWhatsAppCerrada(conv)) { actualizarVentanaChat(); return toast('Ventana cerrada: elige una plantilla aprobada.'); }
@@ -1531,6 +1544,7 @@ async function enviar(extra) {
         historialChat.cambios?.set(String(nota.id), nota);
         aplicarHistorialChat(historialChat, [nota]);
       }
+      if (conv.id in NOTAS_MODO) recordarModoNota(conv.id, sel?.id === conv.id ? cajaEl.value : '');
       toast('📝 Nota interna guardada (el cliente no la ve)');
     } else {
       await llamar('whatsapp-enviar', { conversacion_id: conv.id, texto: t, ...(extra || {}) });
@@ -1557,6 +1571,7 @@ function abrirEmojis() {
 // Captura pegada o archivo arrastrado: vista previa y enviar (el texto escrito va como descripción)
 function prepararArchivo(f) {
   if (!sel || ventanaWhatsAppCerrada(sel)) return;
+  if (enModoNota()) return avisoModoNota();
   if (f.size > 16 * 1024 * 1024) return toast('El archivo pesa más de 16 MB (límite de WhatsApp)');
   if (/^image\//.test(f.type) && f.size > 5 * 1024 * 1024) return toast('La foto pesa más de 5 MB (límite de WhatsApp)');
   const url = URL.createObjectURL(f), img = /^image\//.test(f.type), vid = /^video\//.test(f.type), aud = /^audio\//.test(f.type);
@@ -3811,13 +3826,26 @@ abrir = async function (...a) {
   activarDesplazamientoPlantillas($('#tpl-chat-rail'));
   aplicarPermisoComposer();
   const ph = $('#txt').placeholder;
+  const ponerModo = (nota) => {
+    chk.checked = nota; comp.classList.toggle('nota', nota);
+    $$('#modo-comp button[data-m]').forEach((x) => x.classList.toggle('on', (x.dataset.m === 'nota') === nota));
+    $('#txt').placeholder = nota ? 'Nota para tu equipo: el cliente NO la ve…' : ph; $('#enviar').innerHTML = nota ? '📝 Guardar nota' : `${ic('enviar')}Enviar`;
+  };
+  if (chk.checked) ponerModo(true);
   $('#modo-comp').onclick = (e) => {
     const plantilla = e.target.closest('#tpl-chat-fila button');
     if (plantilla) { if (!VER_COMO) enviarPlantillaChat(plantilla.dataset.tpl || null); return; }
-    const b = e.target.closest('button[data-m]'); if (!b) return; const nota = b.dataset.m === 'nota'; chk.checked = nota; comp.classList.toggle('nota', nota);
-    $$('#modo-comp button').forEach((x) => x.classList.toggle('on', x === b)); $('#txt').placeholder = nota ? 'Nota para tu equipo: el cliente NO la ve…' : ph; $('#enviar').innerHTML = nota ? '📝 Guardar nota' : `${ic('enviar')}Enviar`; $('#txt').focus(); };
+    const b = e.target.closest('button[data-m]'); if (!b || !sel) return; const nota = b.dataset.m === 'nota';
+    ponerModo(nota); recordarModoNota(sel.id, nota ? $('#txt').value : null); $('#txt').focus(); };
   return r;
 };
+
+// En nota interna, los botones que escriben o mandan algo al cliente no hacen nada hasta tocar «Responder al cliente».
+document.addEventListener('click', (e) => {
+  if (!enModoNota() || VER_COMO) return;
+  if (!e.target.closest?.('#chips-rr button,#b-rapidas,#b-adj,#b-mic,#b-ia,#sug-usar,#pop button[data-id],#ficha-r [data-env],#ficha-r [data-usar]')) return;
+  e.preventDefault(); e.stopImmediatePropagation(); avisoModoNota();
+}, true);
 
 /* ---------- ficha: sin datos repetidos ---------- */
 const _pintarFicha2 = pintarFicha;
