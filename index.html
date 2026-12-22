@@ -1349,6 +1349,8 @@ async function abrir(id) {
   $('#txt').addEventListener('paste', (e) => { const f = [...(e.clipboardData?.files || [])].find((x) => /^(image|video|audio)\/|pdf/.test(x.type)); if (f) { e.preventDefault(); prepararArchivo(f); } });
   $('#msgs').addEventListener('dragover', (e) => e.preventDefault());
   $('#msgs').addEventListener('drop', (e) => { e.preventDefault(); if (VER_COMO) return; const f = e.dataTransfer?.files?.[0]; if (f) prepararArchivo(f); });
+  // Si se estaba grabando en otro chat, la grabación se detiene y queda en ese chat; aquí solo aparece el audio de este cliente
+  audioAlAbrirChat();
   pintarFicha();
   await recuperarHistorialChat(historial, true);
 }
@@ -1531,6 +1533,17 @@ function actualizarMensaje(m) {
   const img = el.querySelector('[data-ver]'); if (img) img.onclick = () => ver(img.dataset.ver, 'imagen');
   const cb = el.querySelector('[data-corr]'); if (cb) cb.onclick = () => corregirBot(m);
 }
+// Archivos, fotos y audios: el chat de destino se fija al tocar Enviar. Convertir y subir tarda unos segundos;
+// si mientras tanto se abre otro chat, sigue saliendo al cliente original (nunca al que esté abierto en ese momento).
+const nombreChat = (c) => c?.contactos?.nombre || telVer(c?.contactos?.telefono) || 'el cliente';
+async function enviarArchivoA(conv, extra, texto = '', actor = yo?.id) {
+  if (!conv?.id) throw new Error('No hay un chat de destino');
+  if (VER_COMO || !yo || yo.id !== actor) throw new Error('Cambió la sesión: no se envió');
+  const vigente = sel?.id === conv.id ? sel : convs.find((x) => x.id === conv.id) || conv;
+  if (ventanaWhatsAppCerrada(vigente)) { if (sel?.id === conv.id) actualizarVentanaChat(); throw new Error('Ventana cerrada: elige una plantilla aprobada.'); }
+  await llamar('whatsapp-enviar', { ...extra, texto, conversacion_id: conv.id });
+  vigente.ultima_actividad = new Date().toISOString(); vigente.modo_ia = 'copiloto'; pintarLista(); if (sel?.id === conv.id) pintarCabecera?.();
+}
 async function enviar(extra) {
   if (VER_COMO) return;
   if (extra && enModoNota()) return avisoModoNota(); // en nota interna no sale ningún archivo ni audio al cliente
@@ -1556,7 +1569,7 @@ async function enviar(extra) {
   } catch (e) {
     // Si falla, se devuelve el texto solo si la caja sigue vacía (no se pisa lo que la persona escribió después)
     if (!cajaEl.value) cajaEl.value = t;
-    toast(e.message);
+    toast(sel?.id === conv.id ? e.message : `No se envió a ${nombreChat(conv)}: ${e.message}`);
   }
 }
 const EMOJIS = '😊 😁 😂 🤣 😍 🥰 😘 😉 😎 🤗 🤩 🙏 👍 👌 👏 🙌 💪 👋 🤝 ✌️ ❤️ 💚 💙 💛 🧡 💜 🔥 ✨ 🎉 🎁 ✅ ☑️ ❌ ⚠️ ❗ ❓ 💯 ⭐ 🌟 📦 🚚 🛵 🏪 🏠 📍 🗺️ 📞 📲 💬 📝 📸 🧾 💰 💵 💳 🏦 ⏰ 📅 ⏳ 🕐 👉 👇 ☝️ 😢 😔 😅 🤔 😮 🥳 😴 🌿 🍃 💊 🩺 🫶 💐 🙋‍♀️ 🙋‍♂️ 👩 👨'.split(' ');
@@ -1572,8 +1585,10 @@ function abrirEmojis() {
   setTimeout(() => document.addEventListener('click', function fuera(e) { if (!e.target.closest('#pop-emo,#b-emoji')) { $('#pop-emo')?.remove(); document.removeEventListener('click', fuera); } }), 0);
 }
 // Captura pegada o archivo arrastrado: vista previa y enviar (el texto escrito va como descripción)
-function prepararArchivo(f) {
-  if (!sel || ventanaWhatsAppCerrada(sel)) return;
+function prepararArchivo(f, conv = sel) {
+  if (!conv || VER_COMO || ventanaWhatsAppCerrada(conv)) return;
+  if (sel?.id !== conv.id) return toast('Cambiaste de chat: el archivo no se envió');
+  const actor = yo?.id;
   if (enModoNota()) return avisoModoNota();
   if (f.size > 16 * 1024 * 1024) return toast('El archivo pesa más de 16 MB (límite de WhatsApp)');
   if (/^image\//.test(f.type) && f.size > 5 * 1024 * 1024) return toast('La foto pesa más de 5 MB (límite de WhatsApp)');
@@ -1581,28 +1596,29 @@ function prepararArchivo(f) {
   const vista = img ? `<img src="${url}" style="max-width:100%;max-height:52vh;border-radius:10px;display:block;margin:0 auto;background:#000">`
     : vid ? `<video src="${url}" controls style="max-width:100%;max-height:52vh;border-radius:10px;display:block;margin:0 auto;background:#000"></video>`
     : aud ? `<audio src="${url}" controls style="width:100%"></audio>` : `<div class="card">📄 ${esc(f.name || 'archivo')}</div>`;
-  const m = abrirModal(`<div class="entre"><h3>Enviar ${img ? 'foto' : vid ? 'video' : aud ? 'audio' : 'archivo'}</h3><button class="btn ico sm" data-cerrar>✕</button></div>
+  const m = abrirModal(`<div class="entre"><h3>Enviar ${img ? 'foto' : vid ? 'video' : aud ? 'audio' : 'archivo'} a ${esc(nombreChat(conv))}</h3><button class="btn ico sm" data-cerrar>✕</button></div>
     ${vista}
     ${aud ? '' : `<label>Mensaje que va con ${img ? 'la foto' : vid ? 'el video' : 'el archivo'} (opcional)<textarea id="pa-txt" rows="2" placeholder="Escribe un mensaje… (Enter envía · Shift+Enter salto)" style="resize:vertical">${esc($('#txt')?.value || '')}</textarea></label>`}
     <div class="fila" style="justify-content:flex-end"><button class="btn" data-cerrar>Cancelar</button><button class="btn ok" id="pa-ok">Enviar</button></div>`);
   setTimeout(() => ($('#pa-txt', m) || $('#pa-ok', m))?.focus(), 50);
   if ($('#pa-txt', m)) $('#pa-txt', m).onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('#pa-ok', m).click(); } };
   $('#pa-ok', m).onclick = async () => {
-    const b = $('#pa-ok', m); b.disabled = true; b.textContent = 'Enviando…';
+    const b = $('#pa-ok', m), texto = ($('#pa-txt', m)?.value || '').trim(), caja = $('#txt'), previo = caja?.value; b.disabled = true; b.textContent = 'Enviando…';
+    const cerrar = () => { if (m.isConnected) cerrarModal(); };
     const nombre = f.name && f.name !== 'image.png' ? f.name : `captura-${Date.now()}.${(f.type.split('/')[1] || 'png').replace('jpeg', 'jpg')}`;
     const file = f.name === nombre ? f : new File([f], nombre, { type: f.type });
     try {
-      const a = await subirArchivo(file); $('#txt').value = $('#pa-txt', m)?.value || ''; cerrarModal(); URL.revokeObjectURL(url);
-      await enviar({ tipo: a.tipo, media_url: a.url, media_mime: a.mime, media_nombre: a.nombre }); toast('Enviado ✅');
-    } catch (e) { b.disabled = false; b.textContent = 'Enviar'; toast(e.message); }
+      const a = await subirArchivo(file);
+      await enviarArchivoA(conv, { tipo: a.tipo, media_url: a.url, media_mime: a.mime, media_nombre: a.nombre }, texto, actor);
+      if ($('#pa-txt', m) && caja && caja.value === previo) caja.value = ''; // lo escrito ya salió como descripción
+      cerrar(); URL.revokeObjectURL(url); toast(sel?.id === conv.id ? 'Enviado ✅' : `Enviado a ${nombreChat(conv)} ✅`);
+    } catch (e) { b.disabled = false; b.textContent = 'Enviar'; toast(sel?.id === conv.id ? e.message : `No se envió a ${nombreChat(conv)}: ${e.message}`); }
   };
 }
 async function adjuntar() {
+  const conv = sel;
   const f = await elegirArchivo('image/*,video/*,audio/*,application/pdf'); if (!f) return;
-  return prepararArchivo(f); // vista previa + mensaje antes de enviar
-  toast('Subiendo archivo…');
-  try { const a = await subirArchivo(f); await enviar({ tipo: a.tipo, media_url: a.url, media_mime: a.mime, media_nombre: a.nombre }); toast('Archivo enviado'); }
-  catch (e) { toast(e.message); }
+  return prepararArchivo(f, conv); // vista previa + mensaje antes de enviar
 }
 // Notas de voz: el navegador graba en WebM/Opus (WhatsApp no lo acepta) → se convierte a MP3 antes de enviar
 let lameCarga = null;
@@ -1630,8 +1646,35 @@ function barraGrabar(html) {
   bar.innerHTML = html; return bar;
 }
 function quitarBarraGrabar() { const b = $('#rec-bar'); if (b) { const a = b.querySelector('audio'); if (a?.src) URL.revokeObjectURL(a.src); b.remove(); } }
+// Audios grabados y aún no enviados: cada uno queda en SU chat, aunque se abra otro. { idDelChat: { blob, seg, conv, actor, enviando } }
+const AUDIOS_CHAT = {};
+const duracionAudio = (n) => `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`;
+function mostrarAudioChat() {
+  const p = sel && AUDIOS_CHAT[sel.id]; if (!p || VER_COMO || p.actor !== yo?.id || !$('#composer')) return;
+  quitarBarraGrabar();
+  const id = sel.id, bar = barraGrabar(`<audio controls src="${URL.createObjectURL(p.blob)}"></audio><span class="muted">${duracionAudio(p.seg)}</span>
+      <button class="btn" id="rec-del" title="Borrar sin enviar">🗑️ Borrar</button><button class="btn pri" id="rec-ok" title="Enviar al cliente">${p.enviando ? 'Enviando…' : '➤ Enviar'}</button>`);
+  const del = bar.querySelector('#rec-del'), ok = bar.querySelector('#rec-ok');
+  del.disabled = ok.disabled = !!p.enviando;
+  del.onclick = () => { delete AUDIOS_CHAT[id]; quitarBarraGrabar(); toast('Audio borrado 🗑️'); };
+  ok.onclick = async () => {
+    if (p.enviando) return;
+    if (enModoNota()) return avisoModoNota();
+    p.enviando = true; del.disabled = ok.disabled = true; toast('Enviando nota de voz…');
+    try {
+      const file = await aMp3(p.blob), a = await subirArchivo(file);
+      await enviarArchivoA(p.conv, { tipo: 'audio', media_url: a.url, media_mime: 'audio/mpeg', media_nombre: a.nombre }, '', p.actor);
+      delete AUDIOS_CHAT[id]; if (sel?.id === id) quitarBarraGrabar();
+      toast(sel?.id === id ? 'Nota de voz enviada ✅' : `Nota de voz enviada a ${nombreChat(p.conv)} ✅`);
+    } catch (e) {
+      p.enviando = false; if (sel?.id === id) mostrarAudioChat();
+      toast(`No se envió el audio a ${nombreChat(p.conv)}: ${e.message}`);
+    }
+  };
+}
+function audioAlAbrirChat() { if (grabadora && grabadora.state !== 'inactive') grabadora.stop(); mostrarAudioChat(); }
 async function grabar() {
-  const chatGrabado = sel;
+  const chatGrabado = sel, actor = yo?.id;
   const b = $('#b-mic');
   if (!chatGrabado || VER_COMO || ventanaWhatsAppCerrada(chatGrabado)) return;
   if (grabadora) { if (grabadora.state !== 'inactive') grabadora.stop(); return; }
@@ -1643,26 +1686,15 @@ async function grabar() {
   try { st = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch { return toast('No tengo permiso para usar el micrófono'); }
   if (sel?.id !== chatGrabado.id || VER_COMO || ventanaWhatsAppCerrada(sel)) { st.getTracks().forEach(t => t.stop()); return; }
   const partes = []; let descartar = false, seg = 0, reloj = null;
-  const fmt = (n) => `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`;
-  const tic = () => { const t = $('#rec-t'); if (t) t.textContent = fmt(seg); };
+  const tic = () => { const t = $('#rec-t'); if (t) t.textContent = duracionAudio(seg); };
   grabadora = new MediaRecorder(st, tipo ? { mimeType: tipo } : undefined);
   grabadora.ondataavailable = (e) => { if (e.data?.size) partes.push(e.data); };
   grabadora.onstop = () => {
     clearInterval(reloj); st.getTracks().forEach((x) => x.stop()); b.style.color = ''; b.title = 'Grabar nota de voz'; grabadora = null;
-    if (sel?.id !== chatGrabado.id) return;
-    if (descartar || !partes.length) { quitarBarraGrabar(); if (descartar) toast('Audio borrado 🗑️'); return; }
-    const blob = new Blob(partes, { type: (tipo || 'audio/webm').split(';')[0] });
-    const bar = barraGrabar(`<audio controls src="${URL.createObjectURL(blob)}"></audio><span class="muted">${fmt(seg)}</span>
-      <button class="btn" id="rec-del" title="Borrar sin enviar">🗑️ Borrar</button><button class="btn pri" id="rec-ok" title="Enviar al cliente">➤ Enviar</button>`);
-    bar.querySelector('#rec-del').onclick = () => { quitarBarraGrabar(); toast('Audio borrado 🗑️'); };
-    bar.querySelector('#rec-ok').onclick = async (ev) => {
-      ev.target.disabled = true; bar.querySelector('#rec-del').disabled = true; toast('Enviando nota de voz…');
-      try {
-        const file = await aMp3(blob);
-        const a = await subirArchivo(file); await enviar({ tipo: 'audio', media_url: a.url, media_mime: 'audio/mpeg', media_nombre: a.nombre });
-        quitarBarraGrabar(); toast('Nota de voz enviada ✅');
-      } catch (e) { ev.target.disabled = false; bar.querySelector('#rec-del').disabled = false; toast('No se pudo enviar el audio: ' + e.message); }
-    };
+    const aqui = sel?.id === chatGrabado.id;
+    if (descartar || !partes.length) { if (aqui) quitarBarraGrabar(); if (descartar) toast('Audio borrado 🗑️'); return; }
+    AUDIOS_CHAT[chatGrabado.id] = { blob: new Blob(partes, { type: (tipo || 'audio/webm').split(';')[0] }), seg, conv: chatGrabado, actor, enviando: false };
+    if (aqui) mostrarAudioChat(); else toast(`Tu audio para ${nombreChat(chatGrabado)} quedó guardado en su chat, sin enviar`);
   };
   const bar = barraGrabar(`<span class="rec-dot"></span><b id="rec-t">0:00</b><span class="muted" id="rec-est">Grabando…</span>
     <button class="btn" id="rec-pausa" title="Pausar">⏸ Pausar</button><button class="btn" id="rec-borrar" title="Borrar sin enviar">🗑️ Borrar</button><button class="btn pri" id="rec-stop" title="Detener y escuchar antes de enviar">⏹ Detener</button>`);

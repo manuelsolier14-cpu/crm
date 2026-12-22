@@ -55,7 +55,7 @@ function escena() {
     navigator: { onLine: true }, $: obtener, ultimoDia: null, vistaActual: 'chats', yo: { id: 'operador' },
     sel: null, convs: [{ id: 'A', no_leidos: 0 }, { id: 'B', no_leidos: 0 }],
     recargar: () => recargas.push(1), pintarLista() {}, contarNoLeidos() {}, ic: String, toast() {},
-    pintarCabecera() {}, pintarBanner() {}, pintarSugerencia() {}, pintarFicha() {},
+    pintarCabecera() {}, pintarBanner() {}, pintarSugerencia() {}, pintarFicha() {}, audioAlAbrirChat() {},
     enviar() { throw new Error('Ninguna prueba debe enviar mensajes'); }, pedirSugerencia() {}, adjuntar() {}, grabar() {}, abrirEmojis() {},
     pintarMensaje(m) { const rows = obtener('#msgs').rows; if (!rows.some((x) => x.id === m.id)) rows.push(m); },
     actualizarMensaje(m) { const rows = obtener('#msgs').rows; const i = rows.findIndex((x) => x.id === m.id); if (i >= 0) rows[i] = m; },
