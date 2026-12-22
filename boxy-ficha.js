@@ -94,7 +94,8 @@
     const pct = Math.round(llenos / (campos.length + 1) * 100);
     const ase = equipo.find((e) => e.id === (conv?.asignada_a || c.asignada_a));
     const sumaProd = () => B.productos.reduce((s, p) => s + Number(p.precio_total || 0), 0);
-    const lima = /lima|callao/i.test(`${B.departamento || ''} ${B.provincia || ''}`);
+    if (!B.departamento && esLimaProvincia(B.provincia)) B.departamento = 'LIMA';
+    const lima = esLimaCiudad(B.departamento, B.provincia);
     const total = Number(B.total ?? sumaProd()) || sumaProd();
     const adelantoDef = lima || !B.departamento ? 0 : 30;
     const pagosPed = (pagos || []).filter((p) => !ped || !p.pedido_id || p.pedido_id === ped.id);

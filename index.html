@@ -414,6 +414,9 @@ const FALLO = 'No pude conectarme con el servidor. Abre el CRM en Google Chrome 
 if (!window.supabase) { document.getElementById('cargando-txt').textContent = FALLO; throw new Error('sin libreria'); }
 const sb = supabase.createClient(CONFIG.supabaseUrl, CONFIG.supabaseKey);
 const $ = (s, r = document) => r.querySelector(s);
+// Lima = solo Lima ciudad y Callao. Cañete, Huaral, Huacho, Barranca... son del departamento de Lima pero van por agencia (igual que en la base: es_lima_provincia)
+const esLimaProvincia = (prov) => /\b(canete|huaral|huaura|huacho|barranca|canta|yauyos|cajatambo|oyon)\b/i.test(String(prov ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, ''));
+const esLimaCiudad = (dep, prov) => /lima|callao/i.test(`${dep || ''} ${prov || ''}`) && !esLimaProvincia(prov);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const din = (n) => CONFIG.moneda + ' ' + Number(n || 0).toLocaleString('es-PE', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
@@ -1965,7 +1968,7 @@ async function modalPedido(ped = null) {
   const k = sel.contactos || {}, b = sel.borrador || {}, P = ped || {}, conversacionId = sel.id, registrador = yo.id;
   const v = (x) => esc(x ?? '');
   const prod0 = (P.productos || [])[0] || (b.productos || [])[0] || {};
-  const lima0 = /lima|callao/i.test(`${P.departamento || b.departamento || ''} ${P.provincia || b.provincia || ''}`);
+  const lima0 = esLimaCiudad(P.departamento || b.departamento, P.provincia || b.provincia);
   const ent0 = P.tipo_entrega === 'agencia' ? 'agencia' : P.tipo_entrega === 'domicilio' && !lima0 ? 'domicilio' : (P.id || b.departamento) ? (lima0 ? 'lima' : (b.tipo_entrega === 'domicilio' ? 'domicilio' : 'agencia')) : 'lima';
   const { data: imgs } = await sb.from('mensajes').select('id, media_url, created_at').eq('conversacion_id', conversacionId).eq('direccion', 'entrante').eq('tipo', 'imagen').not('media_url', 'is', null).order('id', { ascending: false }).limit(6);
   const { data: pagosPrev, error: errorPagosPrev } = P.id ? await sb.from('pagos').select('*').eq('pedido_id', P.id).order('created_at', { ascending: false }).limit(1) : { data: [] };
@@ -2730,7 +2733,7 @@ async function vistaDashboard() {
 
   const agrupar = (l, fn) => { const o = {}; l.forEach((p) => { const k = fn(p) || '—'; o[k] = o[k] || { n: 0, m: 0 }; o[k].n++; o[k].m += Number(p.total || 0); }); return Object.entries(o).sort((a, b) => b[1].n - a[1].n); };
   const bloqueLista = (titulo, icono, datos, vacio) => { const mx = Math.max(1, ...datos.map(([, v]) => v.n)); return `<div class="card col"><h3>${icono} ${titulo}</h3><div class="lista-top">${datos.slice(0, 6).map(([k, v]) => `<div class="f"><span style="width:150px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(k)}</span><div class="bar"><i style="width:${v.n / mx * 100}%"></i></div><b style="width:110px;text-align:right">${v.n} · ${din(v.m)}</b></div>`).join('') || `<div class="muted">${vacio}</div>`}</div></div>`; };
-  const tipoEnvio = bloqueLista('Por tipo de envío', '🚚', agrupar(P, (p) => /lima|callao/i.test(`${p.departamento} ${p.provincia}`) ? 'Lima · contraentrega' : p.courier === 'agencia' || !p.courier ? 'Provincia · agencia' : 'Provincia · ' + p.courier), 'Sin pedidos con estos filtros.');
+  const tipoEnvio = bloqueLista('Por tipo de envío', '🚚', agrupar(P, (p) => esLimaCiudad(p.departamento, p.provincia) ? 'Lima · contraentrega' : p.courier === 'agencia' || !p.courier ? 'Provincia · agencia' : 'Provincia · ' + p.courier), 'Sin pedidos con estos filtros.');
   const zonas = bloqueLista('Top 5 zonas', '📍', agrupar(P, (p) => [p.departamento, p.provincia].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join(' › ')), 'Sin pedidos con estos filtros.');
   const prodsAg = {}; P.forEach((p) => (p.productos || []).forEach((x) => { const k = x.nombre; prodsAg[k] = prodsAg[k] || { n: 0, m: 0 }; prodsAg[k].n += Number(x.cantidad || 1); prodsAg[k].m += Number(x.precio_total || 0); }));
   const topProds = bloqueLista('Productos más pedidos (unidades)', '📦', Object.entries(prodsAg).sort((a, b) => b[1].n - a[1].n), 'Sin productos.');
@@ -2861,7 +2864,7 @@ function repintarPedidosVivo() {
 }
 function pedidosFiltrados(sinEstado) {
   const q = pf.q.toLowerCase();
-  let l = pedidosCache.filter((p) => (!pf.origen || origenDe(p) === pf.origen) && (!pf.asesora || p.asesora_id === pf.asesora) && (!pf.envio || (pf.envio === 'lima' ? /lima|callao/i.test(`${p.departamento} ${p.provincia}`) : !/lima|callao/i.test(`${p.departamento} ${p.provincia}`)))
+  let l = pedidosCache.filter((p) => (!pf.origen || origenDe(p) === pf.origen) && (!pf.asesora || p.asesora_id === pf.asesora) && (!pf.envio || (pf.envio === 'lima' ? esLimaCiudad(p.departamento, p.provincia) : !esLimaCiudad(p.departamento, p.provincia)))
     && (!q || `${p.numero} ${p.contactos?.nombre} ${p.contactos?.telefono} ${p.contactos?.dni} ${(p.productos || []).map((x) => x.nombre).join(' ')}`.toLowerCase().includes(q)));
   if (!sinEstado && pedFiltro !== 'todos') { const c = CONFIG.columnasPedidos.find((x) => x.id === pedFiltro); l = l.filter((p) => c ? c.estados.includes(p.estado) : p.estado === pedFiltro); }
   const ord = { reciente: (a, b) => new Date(b.created_at) - new Date(a.created_at), antiguo: (a, b) => new Date(a.created_at) - new Date(b.created_at), monto: (a, b) => b.total - a.total };
@@ -3761,7 +3764,7 @@ async function montarEcom() {
         <b style="font-size:12px" class="muted">PRODUCTOS</b>
         <div class="col" style="gap:6px" id="ec-prods">${B.productos.map((p, i) => `<div class="pr"><input value="${esc(p.nombre)}" data-pn="${i}"><input type="number" min="1" value="${p.cantidad || 1}" data-pc="${i}"><input type="number" step="0.1" value="${p.precio_total || 0}" data-pp="${i}"><button class="btn ico sm" data-px="${i}">✕</button></div>`).join('') || '<div class="muted" style="font-size:12px">Sin productos todavía.</div>'}</div>
         <select id="ec-add"><option value="">+ Agregar producto del catálogo</option>${prodsCat.map((p) => `<option value="${p.id}">${esc(p.nombre)} · S/${p.precio}</option>`).join('')}</select>
-        <div class="g2"><label>Total<input data-b="total" type="number" step="0.1" value="${B.total ?? total()}"></label><label>Adelanto<input data-b="adelanto" type="number" step="0.1" value="${B.adelanto ?? (/lima|callao/i.test(`${B.departamento} ${B.provincia}`) || !B.departamento ? 0 : 30)}"></label></div>
+        <div class="g2"><label>Total<input data-b="total" type="number" step="0.1" value="${B.total ?? total()}"></label><label>Adelanto<input data-b="adelanto" type="number" step="0.1" value="${B.adelanto ?? (esLimaCiudad(B.departamento, B.provincia) || !B.departamento ? 0 : 30)}"></label></div>
         <label>Nota para el despacho<textarea data-b="nota" rows="2">${esc(B.nota || '')}</textarea></label>`}
     </div></div>`;
   $('#ecom')?.remove();
@@ -3778,10 +3781,11 @@ async function montarEcom() {
   const add = $('#ec-add'); if (add) add.onchange = () => { const p = prodsCat.find((q) => q.id === add.value); if (!p) return; B.productos.push({ nombre: p.nombre, cantidad: 1, precio_total: Number(p.precio) }); recalc(); };
   $('#ec-ia').onclick = async () => { const b = $('#ec-ia'); b.disabled = true; b.textContent = 'Leyendo el chat…'; try { const r = await llamar('agente', { conversacion_id: c.id, extraer: true }); toast(r.campos ? `✓ ${r.campos} datos completados` : 'No encontré datos nuevos en el chat'); } catch (e) { toast(e.message); } montarEcom(); };
   $('#ec-crear').onclick = async () => {
+    if (!B.departamento && esLimaProvincia(B.provincia)) B.departamento = 'LIMA';
     const falta = ['recibe', 'departamento', 'provincia', 'distrito', 'direccion'].filter((x) => !B[x]);
     if (!B.productos.length) falta.push('productos');
     if (falta.length && !confirm(`Faltan: ${falta.join(', ')}. ¿Guardar igual?`)) return;
-    const lima = /lima|callao/i.test(`${B.departamento} ${B.provincia}`);
+    const lima = esLimaCiudad(B.departamento, B.provincia);
     const fila = { recibe: B.recibe, celular: B.celular, departamento: B.departamento, provincia: B.provincia, distrito: B.distrito, direccion: B.direccion, referencia: B.referencia || null, courier: B.courier || (lima ? 'motorizado' : null), tipo_entrega: B.tipo_entrega || null, productos: B.productos, total: Number(B.total ?? total()), adelanto: Number(B.adelanto || 0), metodo_pago: lima ? 'contraentrega' : 'adelanto', nota: B.nota || null };
     const { error } = ped ? await sb.from('pedidos').update(fila).eq('id', ped.id) : await sb.from('pedidos').insert({ ...fila, contacto_id: k.id, conversacion_id: c.id, estado: lima ? 'pendiente' : 'por_adelantar', asesora_id: yo.id });
     if (error) return toast(error.message);
@@ -5120,7 +5124,7 @@ body.redim iframe{pointer-events:none}
 <link rel="stylesheet" href="ui-pro.css?v=2">
 <link rel="stylesheet" href="boxy-v2.css?v=5">
 <script src="boxy-v2.js?v=6"></script>
-<script src="boxy-ficha.js?v=5"></script>
+<script src="boxy-ficha.js?v=6"></script>
 <script src="contraste.js?v=5"></script>
 <script src="ui-pro.js?v=1"></script>
 <link rel="stylesheet" href="ui-v2.css?v=7">
