@@ -682,7 +682,9 @@ function puede(v) {
   if (!p) return yo.rol === 'supervisora' ? v !== 'equipo' : ['embudo', 'pedidos', 'rapidas'].includes(v);
   return (p.secciones || []).includes(v);
 }
-const veTodosLosChats = () => yo.rol === 'admin' || (permisos[yo.rol]?.chats ?? (yo.rol === 'supervisora' ? 'todos' : 'suyos')) === 'todos';
+// Permiso personal (perfiles.ve_todos_chats): una asesora que ve los chats de todas, sin cambiar de rol.
+const asesoraVeTodo = () => !!yo && yo.rol === 'asesora' && yo.ve_todos_chats === true;
+const veTodosLosChats = () => yo.rol === 'admin' || asesoraVeTodo() || (permisos[yo.rol]?.chats ?? (yo.rol === 'supervisora' ? 'todos' : 'suyos')) === 'todos';
 function pintarMenu() {
   const items = []; let sec = null;
   for (const m of MENU) { if (m.sec) { sec = m; continue; } if (!puede(m.v)) continue; if (sec) { items.push(sec); sec = null; } items.push(m); }
@@ -757,7 +759,7 @@ async function entrar() {
   await cargarConvs(); window.__paso = 'listo';
   // Rendimiento: cada pantalla escucha solo lo suyo (la asesora, sus chats) y al cambiar un chat se trae solo ese chat,
   // no la lista entera. Los mensajes en vivo se escuchan solo del chat abierto (ver escucharChatAbierto).
-  const filtroConvs = yo.rol === 'asesora' ? { filter: 'asignada_a=eq.' + yo.id } : {};
+  const filtroConvs = yo.rol === 'asesora' && !asesoraVeTodo() ? { filter: 'asignada_a=eq.' + yo.id } : {};
   canal = sb.channel('crm-' + yo.id)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'conversaciones', ...filtroConvs }, (p) => cambioChat(p.eventType === 'DELETE' ? null : p.new?.id, p.eventType === 'DELETE' ? p.old?.id : null))
     .on('postgres_changes', { event: '*', schema: 'public', table: 'conversaciones', filter: 'rescatista_id=eq.' + yo.id }, (p) => { if (yo.rol === 'asesora') cambioChat(p.eventType === 'DELETE' ? null : p.new?.id, p.eventType === 'DELETE' ? p.old?.id : null); })
@@ -948,6 +950,13 @@ async function cargarConvs() {
     if (r.error) break;
     todas = todas.concat(r.data || []);
   }
+  // Asesora que ve todo: la lista trae los más recientes de todas; los suyos más antiguos se agregan para que no pierda ninguno.
+  if (!vista && asesoraVeTodo()) {
+    const r = await sb.from('conversaciones').select(CAMPOS_CONV).or(filtroDe(yo.id)).order('ultima_actividad', { ascending: false }).limit(MAX_CHATS);
+    if (!vigente()) return;
+    const ya = new Set(todas.map((c) => c.id));
+    todas = todas.concat((r.data || []).filter((c) => !ya.has(c.id)));
+  }
   // Lo que llegó en vivo mientras se cargaba el resto no se pierde.
   const vistos = new Set(todas.map((c) => c.id));
   const enVivo = primera ? convs.filter((c) => !vistos.has(c.id) && (!ultimaSyncChats || (c.actualizado_at || '') >= ultimaSyncChats)) : [];
@@ -1014,7 +1023,7 @@ function visiblesBase() { return veTodosLosChats() ? convs : convs.filter((c) =>
 // Asesoras: los clientes con pedido ya confirmado / en camino / entregado (sin venta nueva en curso) los siguen Cobranza y Logística.
 // No salen en su lista (solo en la bandeja «📦 Postventa»), salvo el chat que tiene abierto en ese momento.
 let POSTVENTA = new Set(), _pvAt = 0;
-const ocultaPostventa = () => yo && yo.rol === 'asesora';
+const ocultaPostventa = () => yo && yo.rol === 'asesora' && !asesoraVeTodo();
 async function cargarPostventa() {
   if (!ocultaPostventa() || Date.now() - _pvAt < 60000) return;
   _pvAt = Date.now();
@@ -2519,7 +2528,7 @@ async function vistaEquipo() {
       <div class="av" style="width:64px;height:64px;flex-basis:64px;font-size:22px;background:var(--marca);color:#fff;border:0">${esc(iniciales(u.nombre))}</div>
       <div><b style="font-size:15px">${esc(u.nombre)}</b><div class="muted" style="font-size:12px">@${esc(u.usuario)}</div></div>
       <span class="chip">${CONFIG.roles[u.rol]}</span>
-      <div style="width:100%;text-align:left" class="col"><div class="dato"><span>Puede hacer</span><span style="font-size:12px;text-align:right">${puedeTexto(u.rol)}</span></div>
+      <div style="width:100%;text-align:left" class="col"><div class="dato"><span>Puede hacer</span><span style="font-size:12px;text-align:right">${u.rol === 'asesora' && u.ve_todos_chats ? 'Ve todos los chats (permiso personal) · escribe en los suyos y los libres' : puedeTexto(u.rol)}</span></div>
         <div class="dato"><span>Reparto de leads</span><b>${u.reparto_pct ? u.reparto_pct + '%' : '—'}</b></div>
         <div class="dato"><span>Chats asignados</span><b>${convs.filter((c) => c.asignada_a === u.id).length}</b></div>
         <div class="dato"><span>Estado</span>${u.activo ? '<span class="chip" style="color:var(--ok)">Activo</span>' : '<span class="chip" style="color:var(--rd)">Sin acceso</span>'}</div></div>
