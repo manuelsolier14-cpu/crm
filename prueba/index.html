@@ -415,6 +415,9 @@ const FALLO = 'No pude conectarme con el servidor. Abre el CRM en Google Chrome 
 if (!window.supabase) { document.getElementById('cargando-txt').textContent = FALLO; throw new Error('sin libreria'); }
 const sb = supabase.createClient(CONFIG.supabaseUrl, CONFIG.supabaseKey);
 const $ = (s, r = document) => r.querySelector(s);
+// Lima = solo Lima ciudad y Callao. Cañete, Huaral, Huacho, Barranca... son del departamento de Lima pero van por agencia (igual que en la base: es_lima_provincia)
+const esLimaProvincia = (prov) => /\b(canete|huaral|huaura|huacho|barranca|canta|yauyos|cajatambo|oyon)\b/i.test(String(prov ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, ''));
+const esLimaCiudad = (dep, prov) => /lima|callao/i.test(`${dep || ''} ${prov || ''}`) && !esLimaProvincia(prov);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const din = (n) => CONFIG.moneda + ' ' + Number(n || 0).toLocaleString('es-PE', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
@@ -683,7 +686,9 @@ function puede(v) {
   if (!p) return yo.rol === 'supervisora' ? v !== 'equipo' : ['embudo', 'pedidos', 'rapidas'].includes(v);
   return (p.secciones || []).includes(v);
 }
-const veTodosLosChats = () => yo.rol === 'admin' || (permisos[yo.rol]?.chats ?? (yo.rol === 'supervisora' ? 'todos' : 'suyos')) === 'todos';
+// Permiso personal (perfiles.ve_todos_chats): una asesora que ve los chats de todas, sin cambiar de rol.
+const asesoraVeTodo = () => !!yo && yo.rol === 'asesora' && yo.ve_todos_chats === true;
+const veTodosLosChats = () => yo.rol === 'admin' || asesoraVeTodo() || (permisos[yo.rol]?.chats ?? (yo.rol === 'supervisora' ? 'todos' : 'suyos')) === 'todos';
 function pintarMenu() {
   const items = []; let sec = null;
   for (const m of MENU) { if (m.sec) { sec = m; continue; } if (!puede(m.v)) continue; if (sec) { items.push(sec); sec = null; } items.push(m); }
@@ -758,7 +763,7 @@ async function entrar() {
   await cargarConvs(); window.__paso = 'listo';
   // Rendimiento: cada pantalla escucha solo lo suyo (la asesora, sus chats) y al cambiar un chat se trae solo ese chat,
   // no la lista entera. Los mensajes en vivo se escuchan solo del chat abierto (ver escucharChatAbierto).
-  const filtroConvs = yo.rol === 'asesora' ? { filter: 'asignada_a=eq.' + yo.id } : {};
+  const filtroConvs = yo.rol === 'asesora' && !asesoraVeTodo() ? { filter: 'asignada_a=eq.' + yo.id } : {};
   canal = sb.channel('crm-' + yo.id)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'conversaciones', ...filtroConvs }, (p) => cambioChat(p.eventType === 'DELETE' ? null : p.new?.id, p.eventType === 'DELETE' ? p.old?.id : null))
     .on('postgres_changes', { event: '*', schema: 'public', table: 'conversaciones', filter: 'rescatista_id=eq.' + yo.id }, (p) => { if (yo.rol === 'asesora') cambioChat(p.eventType === 'DELETE' ? null : p.new?.id, p.eventType === 'DELETE' ? p.old?.id : null); })
@@ -949,6 +954,13 @@ async function cargarConvs() {
     if (r.error) break;
     todas = todas.concat(r.data || []);
   }
+  // Asesora que ve todo: la lista trae los más recientes de todas; los suyos más antiguos se agregan para que no pierda ninguno.
+  if (!vista && asesoraVeTodo()) {
+    const r = await sb.from('conversaciones').select(CAMPOS_CONV).or(filtroDe(yo.id)).order('ultima_actividad', { ascending: false }).limit(MAX_CHATS);
+    if (!vigente()) return;
+    const ya = new Set(todas.map((c) => c.id));
+    todas = todas.concat((r.data || []).filter((c) => !ya.has(c.id)));
+  }
   // Lo que llegó en vivo mientras se cargaba el resto no se pierde.
   const vistos = new Set(todas.map((c) => c.id));
   const enVivo = primera ? convs.filter((c) => !vistos.has(c.id) && (!ultimaSyncChats || (c.actualizado_at || '') >= ultimaSyncChats)) : [];
@@ -1015,7 +1027,7 @@ function visiblesBase() { return veTodosLosChats() ? convs : convs.filter((c) =>
 // Asesoras: los clientes con pedido ya confirmado / en camino / entregado (sin venta nueva en curso) los siguen Cobranza y Logística.
 // No salen en su lista (solo en la bandeja «📦 Postventa»), salvo el chat que tiene abierto en ese momento.
 let POSTVENTA = new Set(), _pvAt = 0;
-const ocultaPostventa = () => yo && yo.rol === 'asesora';
+const ocultaPostventa = () => yo && yo.rol === 'asesora' && !asesoraVeTodo();
 async function cargarPostventa() {
   if (!ocultaPostventa() || Date.now() - _pvAt < 60000) return;
   _pvAt = Date.now();
@@ -1281,6 +1293,16 @@ function iniciarRecuperacionChat() {
   document.addEventListener('visibilitychange', () => { if (!document.hidden) reanudarChatEnVivo(); });
 }
 
+// Modo «Nota interna» por chat: se queda puesto (también al salir, volver o recargar) hasta que la asesora toque «Responder al cliente».
+// Guarda además la nota a medio escribir. { idDelChat: textoSinGuardar }
+const NOTAS_MODO = (() => { try { return JSON.parse(localStorage.getItem('crm_modo_nota')) || {}; } catch { return {}; } })();
+function recordarModoNota(id, texto) {
+  delete NOTAS_MODO[id]; if (texto !== null) NOTAS_MODO[id] = String(texto || '').slice(0, 4000);
+  const ids = Object.keys(NOTAS_MODO); while (ids.length > 200) delete NOTAS_MODO[ids.shift()];
+  try { localStorage.setItem('crm_modo_nota', JSON.stringify(NOTAS_MODO)); } catch { /* sin almacenamiento: vale para esta pestaña */ }
+}
+const enModoNota = () => !!$('#interna')?.checked;
+function avisoModoNota() { toast('Estás en Nota interna: no se envió nada. Toca «Responder al cliente» para escribirle.'); }
 async function abrir(id) {
   const intento = ++intentoAbrirChat;
   let c = convs.find((x) => x.id === id);
@@ -1309,13 +1331,15 @@ async function abrir(id) {
         <label class="fila" style="flex-direction:row;gap:6px;margin-left:6px;font-size:12px"><input type="checkbox" id="interna">Nota interna</label>
       </div><button class="btn pri" id="enviar">${ic('enviar')}Enviar</button></div>
     </div>`;
+  // Antes de cargar nada: si este chat quedó en nota interna, sigue en nota interna
+  if (!VER_COMO && id in NOTAS_MODO) { $('#interna').checked = true; $('#composer').classList.add('nota'); $('#txt').value = NOTAS_MODO[id]; }
   const historial = comenzarHistorialChat(id, $('#msgs')); aplicarVistaBandeja();
   pintarCabecera(); pintarBanner(); pintarSugerencia();
   if (teniaNL) sb.rpc('marcar_leido', { p_conv: id });
-  $('#enviar').onclick = enviar;
+  $('#enviar').onclick = () => enviar(); // sin pasar el evento del clic: antes se tomaba como «adjunto» y la nota interna le llegaba al cliente
   $('#txt').onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if ($('#pop')) { const b = $('#pop button[data-id]'); if (b) b.click(); return; } enviar(); } if (e.key === 'Escape') cerrarPop(); };
-  $('#txt').oninput = () => { const v = $('#txt').value; if (v.startsWith('/')) abrirRapidas(v.slice(1)); else cerrarPop(); };
-  $('#interna').onchange = () => $('#composer').classList.toggle('nota', $('#interna').checked);
+  $('#txt').oninput = () => { const v = $('#txt').value; if (enModoNota()) { recordarModoNota(id, v); cerrarPop(); return; } if (v.startsWith('/')) abrirRapidas(v.slice(1)); else cerrarPop(); };
+  $('#interna').onchange = () => { const n = $('#interna').checked; $('#composer').classList.toggle('nota', n); recordarModoNota(id, n ? $('#txt').value : null); };
   $('#b-rapidas').onclick = () => $('#pop') ? cerrarPop() : abrirRapidas('');
   $('#b-ia').onclick = pedirSugerencia;
   $('#b-adj').onclick = adjuntar;
@@ -1326,6 +1350,8 @@ async function abrir(id) {
   $('#txt').addEventListener('paste', (e) => { const f = [...(e.clipboardData?.files || [])].find((x) => /^(image|video|audio)\/|pdf/.test(x.type)); if (f) { e.preventDefault(); prepararArchivo(f); } });
   $('#msgs').addEventListener('dragover', (e) => e.preventDefault());
   $('#msgs').addEventListener('drop', (e) => { e.preventDefault(); if (VER_COMO) return; const f = e.dataTransfer?.files?.[0]; if (f) prepararArchivo(f); });
+  // Si se estaba grabando en otro chat, la grabación se detiene y queda en ese chat; aquí solo aparece el audio de este cliente
+  audioAlAbrirChat();
   pintarFicha();
   await recuperarHistorialChat(historial, true);
 }
@@ -1414,9 +1440,11 @@ async function guardarAsesoraChat(chat, nueva) {
   }
 }
 async function actualizarConv(cambios) {
-  const { error } = await sb.from('conversaciones').update(cambios).eq('id', sel.id);
+  const conv = sel; if (!conv) return; // el cambio queda en este chat aunque se abra otro mientras se guarda
+  const { error } = await sb.from('conversaciones').update(cambios).eq('id', conv.id);
   if (error) return toast('No se pudo: ' + error.message);
-  Object.assign(sel, cambios); pintarCabecera(); pintarBanner(); recargar();
+  Object.assign(conv, cambios); const enLista = convs.find((x) => x.id === conv.id); if (enLista) Object.assign(enLista, cambios);
+  if (sel?.id === conv.id) { Object.assign(sel, cambios); pintarCabecera(); pintarBanner(); } recargar();
 }
 let ultimoDia = null;
 function cuerpoMensaje(m) {
@@ -1508,8 +1536,20 @@ function actualizarMensaje(m) {
   const img = el.querySelector('[data-ver]'); if (img) img.onclick = () => ver(img.dataset.ver, 'imagen');
   const cb = el.querySelector('[data-corr]'); if (cb) cb.onclick = () => corregirBot(m);
 }
+// Archivos, fotos y audios: el chat de destino se fija al tocar Enviar. Convertir y subir tarda unos segundos;
+// si mientras tanto se abre otro chat, sigue saliendo al cliente original (nunca al que esté abierto en ese momento).
+const nombreChat = (c) => c?.contactos?.nombre || telVer(c?.contactos?.telefono) || 'el cliente';
+async function enviarArchivoA(conv, extra, texto = '', actor = yo?.id) {
+  if (!conv?.id) throw new Error('No hay un chat de destino');
+  if (VER_COMO || !yo || yo.id !== actor) throw new Error('Cambió la sesión: no se envió');
+  const vigente = sel?.id === conv.id ? sel : convs.find((x) => x.id === conv.id) || conv;
+  if (ventanaWhatsAppCerrada(vigente)) { if (sel?.id === conv.id) actualizarVentanaChat(); throw new Error('Ventana cerrada: elige una plantilla aprobada.'); }
+  await llamar('whatsapp-enviar', { ...extra, texto, conversacion_id: conv.id });
+  vigente.ultima_actividad = new Date().toISOString(); vigente.modo_ia = 'copiloto'; pintarLista(); if (sel?.id === conv.id) pintarCabecera?.();
+}
 async function enviar(extra) {
   if (VER_COMO) return;
+  if (extra && enModoNota()) return avisoModoNota(); // en nota interna no sale ningún archivo ni audio al cliente
   const cajaEl = $('#txt'); const t = cajaEl?.value.trim(); if ((!t && !extra) || !sel || !cajaEl) return;
   const conv = sel, esInterna = $('#interna').checked && !extra;
   if (!esInterna && ventanaWhatsAppCerrada(conv)) { actualizarVentanaChat(); return toast('Ventana cerrada: elige una plantilla aprobada.'); }
@@ -1523,6 +1563,7 @@ async function enviar(extra) {
         historialChat.cambios?.set(String(nota.id), nota);
         aplicarHistorialChat(historialChat, [nota]);
       }
+      if (conv.id in NOTAS_MODO) recordarModoNota(conv.id, sel?.id === conv.id ? cajaEl.value : '');
       toast('📝 Nota interna guardada (el cliente no la ve)');
     } else {
       await llamar('whatsapp-enviar', { conversacion_id: conv.id, texto: t, ...(extra || {}) });
@@ -1531,7 +1572,7 @@ async function enviar(extra) {
   } catch (e) {
     // Si falla, se devuelve el texto solo si la caja sigue vacía (no se pisa lo que la persona escribió después)
     if (!cajaEl.value) cajaEl.value = t;
-    toast(e.message);
+    toast(sel?.id === conv.id ? e.message : `No se envió a ${nombreChat(conv)}: ${e.message}`);
   }
 }
 const EMOJIS = '😊 😁 😂 🤣 😍 🥰 😘 😉 😎 🤗 🤩 🙏 👍 👌 👏 🙌 💪 👋 🤝 ✌️ ❤️ 💚 💙 💛 🧡 💜 🔥 ✨ 🎉 🎁 ✅ ☑️ ❌ ⚠️ ❗ ❓ 💯 ⭐ 🌟 📦 🚚 🛵 🏪 🏠 📍 🗺️ 📞 📲 💬 📝 📸 🧾 💰 💵 💳 🏦 ⏰ 📅 ⏳ 🕐 👉 👇 ☝️ 😢 😔 😅 🤔 😮 🥳 😴 🌿 🍃 💊 🩺 🫶 💐 🙋‍♀️ 🙋‍♂️ 👩 👨'.split(' ');
@@ -1547,36 +1588,42 @@ function abrirEmojis() {
   setTimeout(() => document.addEventListener('click', function fuera(e) { if (!e.target.closest('#pop-emo,#b-emoji')) { $('#pop-emo')?.remove(); document.removeEventListener('click', fuera); } }), 0);
 }
 // Captura pegada o archivo arrastrado: vista previa y enviar (el texto escrito va como descripción)
-function prepararArchivo(f) {
-  if (!sel || ventanaWhatsAppCerrada(sel)) return;
+function prepararArchivo(f, conv = sel) {
+  if (!conv || VER_COMO || ventanaWhatsAppCerrada(conv)) return;
+  if (sel?.id !== conv.id) return toast('Cambiaste de chat: el archivo no se envió');
+  const actor = yo?.id;
+  if (enModoNota()) return avisoModoNota();
   if (f.size > 16 * 1024 * 1024) return toast('El archivo pesa más de 16 MB (límite de WhatsApp)');
   if (/^image\//.test(f.type) && f.size > 5 * 1024 * 1024) return toast('La foto pesa más de 5 MB (límite de WhatsApp)');
   const url = URL.createObjectURL(f), img = /^image\//.test(f.type), vid = /^video\//.test(f.type), aud = /^audio\//.test(f.type);
   const vista = img ? `<img src="${url}" style="max-width:100%;max-height:52vh;border-radius:10px;display:block;margin:0 auto;background:#000">`
     : vid ? `<video src="${url}" controls style="max-width:100%;max-height:52vh;border-radius:10px;display:block;margin:0 auto;background:#000"></video>`
     : aud ? `<audio src="${url}" controls style="width:100%"></audio>` : `<div class="card">📄 ${esc(f.name || 'archivo')}</div>`;
-  const m = abrirModal(`<div class="entre"><h3>Enviar ${img ? 'foto' : vid ? 'video' : aud ? 'audio' : 'archivo'}</h3><button class="btn ico sm" data-cerrar>✕</button></div>
+  const m = abrirModal(`<div class="entre"><h3>Enviar ${img ? 'foto' : vid ? 'video' : aud ? 'audio' : 'archivo'} a ${esc(nombreChat(conv))}</h3><button class="btn ico sm" data-cerrar>✕</button></div>
     ${vista}
     ${aud ? '' : `<label>Mensaje que va con ${img ? 'la foto' : vid ? 'el video' : 'el archivo'} (opcional)<textarea id="pa-txt" rows="2" placeholder="Escribe un mensaje… (Enter envía · Shift+Enter salto)" style="resize:vertical">${esc($('#txt')?.value || '')}</textarea></label>`}
     <div class="fila" style="justify-content:flex-end"><button class="btn" data-cerrar>Cancelar</button><button class="btn ok" id="pa-ok">Enviar</button></div>`);
   setTimeout(() => ($('#pa-txt', m) || $('#pa-ok', m))?.focus(), 50);
   if ($('#pa-txt', m)) $('#pa-txt', m).onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('#pa-ok', m).click(); } };
   $('#pa-ok', m).onclick = async () => {
-    const b = $('#pa-ok', m); b.disabled = true; b.textContent = 'Enviando…';
+    const b = $('#pa-ok', m), texto = ($('#pa-txt', m)?.value || '').trim(), caja = $('#txt'), previo = caja?.value; b.disabled = true; b.textContent = 'Enviando…';
+    const cerrar = () => { if (m.isConnected) cerrarModal(); };
     const nombre = f.name && f.name !== 'image.png' ? f.name : `captura-${Date.now()}.${(f.type.split('/')[1] || 'png').replace('jpeg', 'jpg')}`;
     const file = f.name === nombre ? f : new File([f], nombre, { type: f.type });
+    archivosSubiendo++;
     try {
-      const a = await subirArchivo(file); $('#txt').value = $('#pa-txt', m)?.value || ''; cerrarModal(); URL.revokeObjectURL(url);
-      await enviar({ tipo: a.tipo, media_url: a.url, media_mime: a.mime, media_nombre: a.nombre }); toast('Enviado ✅');
-    } catch (e) { b.disabled = false; b.textContent = 'Enviar'; toast(e.message); }
+      const a = await subirArchivo(file);
+      await enviarArchivoA(conv, { tipo: a.tipo, media_url: a.url, media_mime: a.mime, media_nombre: a.nombre }, texto, actor);
+      if ($('#pa-txt', m) && caja && caja.value === previo) caja.value = ''; // lo escrito ya salió como descripción
+      cerrar(); URL.revokeObjectURL(url); toast(sel?.id === conv.id ? 'Enviado ✅' : `Enviado a ${nombreChat(conv)} ✅`);
+    } catch (e) { b.disabled = false; b.textContent = 'Enviar'; toast(sel?.id === conv.id ? e.message : `No se envió a ${nombreChat(conv)}: ${e.message}`); }
+    finally { archivosSubiendo--; }
   };
 }
 async function adjuntar() {
+  const conv = sel;
   const f = await elegirArchivo('image/*,video/*,audio/*,application/pdf'); if (!f) return;
-  return prepararArchivo(f); // vista previa + mensaje antes de enviar
-  toast('Subiendo archivo…');
-  try { const a = await subirArchivo(f); await enviar({ tipo: a.tipo, media_url: a.url, media_mime: a.mime, media_nombre: a.nombre }); toast('Archivo enviado'); }
-  catch (e) { toast(e.message); }
+  return prepararArchivo(f, conv); // vista previa + mensaje antes de enviar
 }
 // Notas de voz: el navegador graba en WebM/Opus (WhatsApp no lo acepta) → se convierte a MP3 antes de enviar
 let lameCarga = null;
@@ -1604,8 +1651,36 @@ function barraGrabar(html) {
   bar.innerHTML = html; return bar;
 }
 function quitarBarraGrabar() { const b = $('#rec-bar'); if (b) { const a = b.querySelector('audio'); if (a?.src) URL.revokeObjectURL(a.src); b.remove(); } }
+// Audios grabados y aún no enviados: cada uno queda en SU chat, aunque se abra otro. { idDelChat: { blob, seg, conv, actor, enviando } }
+const AUDIOS_CHAT = {};
+let archivosSubiendo = 0;
+const duracionAudio = (n) => `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`;
+function mostrarAudioChat() {
+  const p = sel && AUDIOS_CHAT[sel.id]; if (!p || VER_COMO || p.actor !== yo?.id || !$('#composer')) return;
+  quitarBarraGrabar();
+  const id = sel.id, bar = barraGrabar(`<audio controls src="${URL.createObjectURL(p.blob)}"></audio><span class="muted">${duracionAudio(p.seg)}</span>
+      <button class="btn" id="rec-del" title="Borrar sin enviar">🗑️ Borrar</button><button class="btn pri" id="rec-ok" title="Enviar al cliente">${p.enviando ? 'Enviando…' : '➤ Enviar'}</button>`);
+  const del = bar.querySelector('#rec-del'), ok = bar.querySelector('#rec-ok');
+  del.disabled = ok.disabled = !!p.enviando;
+  del.onclick = () => { delete AUDIOS_CHAT[id]; quitarBarraGrabar(); toast('Audio borrado 🗑️'); };
+  ok.onclick = async () => {
+    if (p.enviando) return;
+    if (enModoNota()) return avisoModoNota();
+    p.enviando = true; del.disabled = ok.disabled = true; toast('Enviando nota de voz…');
+    try {
+      const file = await aMp3(p.blob), a = await subirArchivo(file);
+      await enviarArchivoA(p.conv, { tipo: 'audio', media_url: a.url, media_mime: 'audio/mpeg', media_nombre: a.nombre }, '', p.actor);
+      delete AUDIOS_CHAT[id]; if (sel?.id === id) quitarBarraGrabar();
+      toast(sel?.id === id ? 'Nota de voz enviada ✅' : `Nota de voz enviada a ${nombreChat(p.conv)} ✅`);
+    } catch (e) {
+      p.enviando = false; if (sel?.id === id) mostrarAudioChat();
+      toast(`No se envió el audio a ${nombreChat(p.conv)}: ${e.message}`);
+    }
+  };
+}
+function audioAlAbrirChat() { if (grabadora && grabadora.state !== 'inactive') grabadora.stop(); mostrarAudioChat(); }
 async function grabar() {
-  const chatGrabado = sel;
+  const chatGrabado = sel, actor = yo?.id;
   const b = $('#b-mic');
   if (!chatGrabado || VER_COMO || ventanaWhatsAppCerrada(chatGrabado)) return;
   if (grabadora) { if (grabadora.state !== 'inactive') grabadora.stop(); return; }
@@ -1617,26 +1692,15 @@ async function grabar() {
   try { st = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch { return toast('No tengo permiso para usar el micrófono'); }
   if (sel?.id !== chatGrabado.id || VER_COMO || ventanaWhatsAppCerrada(sel)) { st.getTracks().forEach(t => t.stop()); return; }
   const partes = []; let descartar = false, seg = 0, reloj = null;
-  const fmt = (n) => `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`;
-  const tic = () => { const t = $('#rec-t'); if (t) t.textContent = fmt(seg); };
+  const tic = () => { const t = $('#rec-t'); if (t) t.textContent = duracionAudio(seg); };
   grabadora = new MediaRecorder(st, tipo ? { mimeType: tipo } : undefined);
   grabadora.ondataavailable = (e) => { if (e.data?.size) partes.push(e.data); };
   grabadora.onstop = () => {
     clearInterval(reloj); st.getTracks().forEach((x) => x.stop()); b.style.color = ''; b.title = 'Grabar nota de voz'; grabadora = null;
-    if (sel?.id !== chatGrabado.id) return;
-    if (descartar || !partes.length) { quitarBarraGrabar(); if (descartar) toast('Audio borrado 🗑️'); return; }
-    const blob = new Blob(partes, { type: (tipo || 'audio/webm').split(';')[0] });
-    const bar = barraGrabar(`<audio controls src="${URL.createObjectURL(blob)}"></audio><span class="muted">${fmt(seg)}</span>
-      <button class="btn" id="rec-del" title="Borrar sin enviar">🗑️ Borrar</button><button class="btn pri" id="rec-ok" title="Enviar al cliente">➤ Enviar</button>`);
-    bar.querySelector('#rec-del').onclick = () => { quitarBarraGrabar(); toast('Audio borrado 🗑️'); };
-    bar.querySelector('#rec-ok').onclick = async (ev) => {
-      ev.target.disabled = true; bar.querySelector('#rec-del').disabled = true; toast('Enviando nota de voz…');
-      try {
-        const file = await aMp3(blob);
-        const a = await subirArchivo(file); await enviar({ tipo: 'audio', media_url: a.url, media_mime: 'audio/mpeg', media_nombre: a.nombre });
-        quitarBarraGrabar(); toast('Nota de voz enviada ✅');
-      } catch (e) { ev.target.disabled = false; bar.querySelector('#rec-del').disabled = false; toast('No se pudo enviar el audio: ' + e.message); }
-    };
+    const aqui = sel?.id === chatGrabado.id;
+    if (descartar || !partes.length) { if (aqui) quitarBarraGrabar(); if (descartar) toast('Audio borrado 🗑️'); return; }
+    AUDIOS_CHAT[chatGrabado.id] = { blob: new Blob(partes, { type: (tipo || 'audio/webm').split(';')[0] }), seg, conv: chatGrabado, actor, enviando: false };
+    if (aqui) mostrarAudioChat(); else toast(`Tu audio para ${nombreChat(chatGrabado)} quedó guardado en su chat, sin enviar`);
   };
   const bar = barraGrabar(`<span class="rec-dot"></span><b id="rec-t">0:00</b><span class="muted" id="rec-est">Grabando…</span>
     <button class="btn" id="rec-pausa" title="Pausar">⏸ Pausar</button><button class="btn" id="rec-borrar" title="Borrar sin enviar">🗑️ Borrar</button><button class="btn pri" id="rec-stop" title="Detener y escuchar antes de enviar">⏹ Detener</button>`);
@@ -1942,7 +2006,7 @@ async function modalPedido(ped = null) {
   const k = sel.contactos || {}, b = sel.borrador || {}, P = ped || {}, conversacionId = sel.id, registrador = yo.id;
   const v = (x) => esc(x ?? '');
   const prod0 = (P.productos || [])[0] || (b.productos || [])[0] || {};
-  const lima0 = /lima|callao/i.test(`${P.departamento || b.departamento || ''} ${P.provincia || b.provincia || ''}`);
+  const lima0 = esLimaCiudad(P.departamento || b.departamento, P.provincia || b.provincia);
   const ent0 = P.tipo_entrega === 'agencia' ? 'agencia' : P.tipo_entrega === 'domicilio' && !lima0 ? 'domicilio' : (P.id || b.departamento) ? (lima0 ? 'lima' : (b.tipo_entrega === 'domicilio' ? 'domicilio' : 'agencia')) : 'lima';
   const { data: imgs } = await sb.from('mensajes').select('id, media_url, created_at').eq('conversacion_id', conversacionId).eq('direccion', 'entrante').eq('tipo', 'imagen').not('media_url', 'is', null).order('id', { ascending: false }).limit(6);
   const { data: pagosPrev, error: errorPagosPrev } = P.id ? await sb.from('pagos').select('*').eq('pedido_id', P.id).order('created_at', { ascending: false }).limit(1) : { data: [] };
@@ -2520,7 +2584,7 @@ async function vistaEquipo() {
       <div class="av" style="width:64px;height:64px;flex-basis:64px;font-size:22px;background:var(--marca);color:#fff;border:0">${esc(iniciales(u.nombre))}</div>
       <div><b style="font-size:15px">${esc(u.nombre)}</b><div class="muted" style="font-size:12px">@${esc(u.usuario)}</div></div>
       <span class="chip">${CONFIG.roles[u.rol]}</span>
-      <div style="width:100%;text-align:left" class="col"><div class="dato"><span>Puede hacer</span><span style="font-size:12px;text-align:right">${puedeTexto(u.rol)}</span></div>
+      <div style="width:100%;text-align:left" class="col"><div class="dato"><span>Puede hacer</span><span style="font-size:12px;text-align:right">${u.rol === 'asesora' && u.ve_todos_chats ? 'Ve todos los chats (permiso personal) · escribe en los suyos y los libres' : puedeTexto(u.rol)}</span></div>
         <div class="dato"><span>Reparto de leads</span><b>${u.reparto_pct ? u.reparto_pct + '%' : '—'}</b></div>
         <div class="dato"><span>Chats asignados</span><b>${convs.filter((c) => c.asignada_a === u.id).length}</b></div>
         <div class="dato"><span>Estado</span>${u.activo ? '<span class="chip" style="color:var(--ok)">Activo</span>' : '<span class="chip" style="color:var(--rd)">Sin acceso</span>'}</div></div>
@@ -2611,7 +2675,7 @@ async function avisoPrimerosPasos() {
   let base = null;
   const huella = (t) => { let h = 0; for (let i = 0; i < t.length; i += 7) h = (h * 31 + t.charCodeAt(i)) | 0; return t.length + ':' + h; };
   const leer = async () => { try { return huella(await (await fetch(location.pathname + '?v=' + Date.now(), { cache: 'no-store' })).text()); } catch { return null; } };
-  const ocupado = () => [...document.querySelectorAll('textarea, input[type=text], input:not([type])')].some((x) => x.offsetParent && String(x.value || '').trim().length > 0 && x.id !== 'q' && !/buscar/i.test(x.placeholder || '')) || document.querySelector('.modal:not(.hidden), dialog[open]');
+  const ocupado = () => [...document.querySelectorAll('textarea, input[type=text], input:not([type])')].some((x) => x.offsetParent && String(x.value || '').trim().length > 0 && x.id !== 'q' && !/buscar/i.test(x.placeholder || '')) || document.querySelector('.modal:not(.hidden), #modal:not(.hidden), dialog[open]') || grabadora || archivosSubiendo > 0 || Object.keys(AUDIOS_CHAT).length; // no recargar con un audio sin enviar o un archivo subiendo
   const revisar = async () => {
     const h = await leer(); if (!h) return; if (!base) { base = h; return; }
     if (h === base) return;
@@ -2707,7 +2771,7 @@ async function vistaDashboard() {
 
   const agrupar = (l, fn) => { const o = {}; l.forEach((p) => { const k = fn(p) || '—'; o[k] = o[k] || { n: 0, m: 0 }; o[k].n++; o[k].m += Number(p.total || 0); }); return Object.entries(o).sort((a, b) => b[1].n - a[1].n); };
   const bloqueLista = (titulo, icono, datos, vacio) => { const mx = Math.max(1, ...datos.map(([, v]) => v.n)); return `<div class="card col"><h3>${icono} ${titulo}</h3><div class="lista-top">${datos.slice(0, 6).map(([k, v]) => `<div class="f"><span style="width:150px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(k)}</span><div class="bar"><i style="width:${v.n / mx * 100}%"></i></div><b style="width:110px;text-align:right">${v.n} · ${din(v.m)}</b></div>`).join('') || `<div class="muted">${vacio}</div>`}</div></div>`; };
-  const tipoEnvio = bloqueLista('Por tipo de envío', '🚚', agrupar(P, (p) => /lima|callao/i.test(`${p.departamento} ${p.provincia}`) ? 'Lima · contraentrega' : p.courier === 'agencia' || !p.courier ? 'Provincia · agencia' : 'Provincia · ' + p.courier), 'Sin pedidos con estos filtros.');
+  const tipoEnvio = bloqueLista('Por tipo de envío', '🚚', agrupar(P, (p) => esLimaCiudad(p.departamento, p.provincia) ? 'Lima · contraentrega' : p.courier === 'agencia' || !p.courier ? 'Provincia · agencia' : 'Provincia · ' + p.courier), 'Sin pedidos con estos filtros.');
   const zonas = bloqueLista('Top 5 zonas', '📍', agrupar(P, (p) => [p.departamento, p.provincia].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join(' › ')), 'Sin pedidos con estos filtros.');
   const prodsAg = {}; P.forEach((p) => (p.productos || []).forEach((x) => { const k = x.nombre; prodsAg[k] = prodsAg[k] || { n: 0, m: 0 }; prodsAg[k].n += Number(x.cantidad || 1); prodsAg[k].m += Number(x.precio_total || 0); }));
   const topProds = bloqueLista('Productos más pedidos (unidades)', '📦', Object.entries(prodsAg).sort((a, b) => b[1].n - a[1].n), 'Sin productos.');
@@ -2838,7 +2902,7 @@ function repintarPedidosVivo() {
 }
 function pedidosFiltrados(sinEstado) {
   const q = pf.q.toLowerCase();
-  let l = pedidosCache.filter((p) => (!pf.origen || origenDe(p) === pf.origen) && (!pf.asesora || p.asesora_id === pf.asesora) && (!pf.envio || (pf.envio === 'lima' ? /lima|callao/i.test(`${p.departamento} ${p.provincia}`) : !/lima|callao/i.test(`${p.departamento} ${p.provincia}`)))
+  let l = pedidosCache.filter((p) => (!pf.origen || origenDe(p) === pf.origen) && (!pf.asesora || p.asesora_id === pf.asesora) && (!pf.envio || (pf.envio === 'lima' ? esLimaCiudad(p.departamento, p.provincia) : !esLimaCiudad(p.departamento, p.provincia)))
     && (!q || `${p.numero} ${p.contactos?.nombre} ${p.contactos?.telefono} ${p.contactos?.dni} ${(p.productos || []).map((x) => x.nombre).join(' ')}`.toLowerCase().includes(q)));
   if (!sinEstado && pedFiltro !== 'todos') { const c = CONFIG.columnasPedidos.find((x) => x.id === pedFiltro); l = l.filter((p) => c ? c.estados.includes(p.estado) : p.estado === pedFiltro); }
   const ord = { reciente: (a, b) => new Date(b.created_at) - new Date(a.created_at), antiguo: (a, b) => new Date(a.created_at) - new Date(b.created_at), monto: (a, b) => b.total - a.total };
@@ -3738,7 +3802,7 @@ async function montarEcom() {
         <b style="font-size:12px" class="muted">PRODUCTOS</b>
         <div class="col" style="gap:6px" id="ec-prods">${B.productos.map((p, i) => `<div class="pr"><input value="${esc(p.nombre)}" data-pn="${i}"><input type="number" min="1" value="${p.cantidad || 1}" data-pc="${i}"><input type="number" step="0.1" value="${p.precio_total || 0}" data-pp="${i}"><button class="btn ico sm" data-px="${i}">✕</button></div>`).join('') || '<div class="muted" style="font-size:12px">Sin productos todavía.</div>'}</div>
         <select id="ec-add"><option value="">+ Agregar producto del catálogo</option>${prodsCat.map((p) => `<option value="${p.id}">${esc(p.nombre)} · S/${p.precio}</option>`).join('')}</select>
-        <div class="g2"><label>Total<input data-b="total" type="number" step="0.1" value="${B.total ?? total()}"></label><label>Adelanto<input data-b="adelanto" type="number" step="0.1" value="${B.adelanto ?? (/lima|callao/i.test(`${B.departamento} ${B.provincia}`) || !B.departamento ? 0 : 30)}"></label></div>
+        <div class="g2"><label>Total<input data-b="total" type="number" step="0.1" value="${B.total ?? total()}"></label><label>Adelanto<input data-b="adelanto" type="number" step="0.1" value="${B.adelanto ?? (esLimaCiudad(B.departamento, B.provincia) || !B.departamento ? 0 : 30)}"></label></div>
         <label>Nota para el despacho<textarea data-b="nota" rows="2">${esc(B.nota || '')}</textarea></label>`}
     </div></div>`;
   $('#ecom')?.remove();
@@ -3755,10 +3819,11 @@ async function montarEcom() {
   const add = $('#ec-add'); if (add) add.onchange = () => { const p = prodsCat.find((q) => q.id === add.value); if (!p) return; B.productos.push({ nombre: p.nombre, cantidad: 1, precio_total: Number(p.precio) }); recalc(); };
   $('#ec-ia').onclick = async () => { const b = $('#ec-ia'); b.disabled = true; b.textContent = 'Leyendo el chat…'; try { const r = await llamar('agente', { conversacion_id: c.id, extraer: true }); toast(r.campos ? `✓ ${r.campos} datos completados` : 'No encontré datos nuevos en el chat'); } catch (e) { toast(e.message); } montarEcom(); };
   $('#ec-crear').onclick = async () => {
+    if (!B.departamento && esLimaProvincia(B.provincia)) B.departamento = 'LIMA';
     const falta = ['recibe', 'departamento', 'provincia', 'distrito', 'direccion'].filter((x) => !B[x]);
     if (!B.productos.length) falta.push('productos');
     if (falta.length && !confirm(`Faltan: ${falta.join(', ')}. ¿Guardar igual?`)) return;
-    const lima = /lima|callao/i.test(`${B.departamento} ${B.provincia}`);
+    const lima = esLimaCiudad(B.departamento, B.provincia);
     const fila = { recibe: B.recibe, celular: B.celular, departamento: B.departamento, provincia: B.provincia, distrito: B.distrito, direccion: B.direccion, referencia: B.referencia || null, courier: B.courier || (lima ? 'motorizado' : null), tipo_entrega: B.tipo_entrega || null, productos: B.productos, total: Number(B.total ?? total()), adelanto: Number(B.adelanto || 0), metodo_pago: lima ? 'contraentrega' : 'adelanto', nota: B.nota || null };
     const { error } = ped ? await sb.from('pedidos').update(fila).eq('id', ped.id) : await sb.from('pedidos').insert({ ...fila, contacto_id: k.id, conversacion_id: c.id, estado: lima ? 'pendiente' : 'por_adelantar', asesora_id: yo.id });
     if (error) return toast(error.message);
@@ -3793,7 +3858,7 @@ function fmtWA(t) {
 
 /* ---------- modo Responder / Nota interna (más claro que el check) ---------- */
 // Plantillas aprobadas que el equipo usa para iniciar conversaciones.
-const TPL_PREFERIDAS = ['unbox_ultimo_mensaje','unbox_habilitar_conversacion','unbox_recuperacion','unbox_adelanto_pendiente','unbox_mensaje_carrito'];
+const TPL_PREFERIDAS = ['unbox_ultimo_mensaje','unbox_habilitar_conversacion','unbox_recuperacion_ventas','unbox_envio_lima','unbox_recuperacion','unbox_adelanto_pendiente','unbox_mensaje_carrito'];
 const _abrirChat2 = abrir;
 abrir = async function (...a) {
   const r = await _abrirChat2.apply(this, a);
@@ -3803,13 +3868,26 @@ abrir = async function (...a) {
   activarDesplazamientoPlantillas($('#tpl-chat-rail'));
   aplicarPermisoComposer();
   const ph = $('#txt').placeholder;
+  const ponerModo = (nota) => {
+    chk.checked = nota; comp.classList.toggle('nota', nota);
+    $$('#modo-comp button[data-m]').forEach((x) => x.classList.toggle('on', (x.dataset.m === 'nota') === nota));
+    $('#txt').placeholder = nota ? 'Nota para tu equipo: el cliente NO la ve…' : ph; $('#enviar').innerHTML = nota ? '📝 Guardar nota' : `${ic('enviar')}Enviar`;
+  };
+  if (chk.checked) ponerModo(true);
   $('#modo-comp').onclick = (e) => {
     const plantilla = e.target.closest('#tpl-chat-fila button');
     if (plantilla) { if (!VER_COMO) enviarPlantillaChat(plantilla.dataset.tpl || null); return; }
-    const b = e.target.closest('button[data-m]'); if (!b) return; const nota = b.dataset.m === 'nota'; chk.checked = nota; comp.classList.toggle('nota', nota);
-    $$('#modo-comp button').forEach((x) => x.classList.toggle('on', x === b)); $('#txt').placeholder = nota ? 'Nota para tu equipo: el cliente NO la ve…' : ph; $('#enviar').innerHTML = nota ? '📝 Guardar nota' : `${ic('enviar')}Enviar`; $('#txt').focus(); };
+    const b = e.target.closest('button[data-m]'); if (!b || !sel) return; const nota = b.dataset.m === 'nota';
+    ponerModo(nota); recordarModoNota(sel.id, nota ? $('#txt').value : null); $('#txt').focus(); };
   return r;
 };
+
+// En nota interna, los botones que escriben o mandan algo al cliente no hacen nada hasta tocar «Responder al cliente».
+document.addEventListener('click', (e) => {
+  if (!enModoNota() || VER_COMO) return;
+  if (!e.target.closest?.('#chips-rr button,#b-rapidas,#b-adj,#b-mic,#b-ia,#sug-usar,#pop button[data-id],#ficha-r [data-env],#ficha-r [data-usar]')) return;
+  e.preventDefault(); e.stopImmediatePropagation(); avisoModoNota();
+}, true);
 
 /* ---------- ficha: sin datos repetidos ---------- */
 const _pintarFicha2 = pintarFicha;
@@ -4804,7 +4882,8 @@ pintarBanner = function (...a) {
   _pintarBannerA.apply(this, a);
   if (!sel || !$('#banner') || !sel.alerta_asesora) return;
   $('#banner').insertAdjacentHTML('afterbegin', `<div class="banner" style="background:#FEE2E2;color:#B91C1C;justify-content:space-between;text-align:left">🔔 ${esc((sel.alerta_texto || 'El bot pidió ayuda de una asesora').replace(/\. Resumen:.*/, ''))}<button class="btn sm" id="alerta-ok" style="flex:none">Ya lo atiendo</button></div>`);
-  $('#alerta-ok').onclick = async () => { await sb.from('conversaciones').update({ alerta_asesora: null, alerta_texto: null }).eq('id', sel.id); const et = etiquetas.find((e) => e.nombre === '🔔 Atender ya'); if (et) await sb.from('conversacion_etiquetas').delete().eq('conversacion_id', sel.id).eq('etiqueta_id', et.id); sel.alerta_asesora = null; pintarBanner(); recargar(); };
+  const conv = sel; // la alerta se cierra en este chat aunque se abra otro mientras se guarda
+  $('#alerta-ok').onclick = async () => { await sb.from('conversaciones').update({ alerta_asesora: null, alerta_texto: null }).eq('id', conv.id); const et = etiquetas.find((e) => e.nombre === '🔔 Atender ya'); if (et) await sb.from('conversacion_etiquetas').delete().eq('conversacion_id', conv.id).eq('etiqueta_id', et.id); conv.alerta_asesora = null; if (sel?.id === conv.id) { sel.alerta_asesora = null; pintarBanner(); } recargar(); };
 };
 
 // Gasto del bot (Claude) y de WhatsApp (Meta) + alerta de saldo
@@ -5084,7 +5163,7 @@ body.redim iframe{pointer-events:none}
 <link rel="stylesheet" href="ui-pro.css?v=2">
 <link rel="stylesheet" href="boxy-v2.css?v=5">
 <script src="boxy-v2.js?v=6"></script>
-<script src="boxy-ficha.js?v=5"></script>
+<script src="boxy-ficha.js?v=6"></script>
 <script src="contraste.js?v=5"></script>
 <script src="ui-pro.js?v=1"></script>
 <link rel="stylesheet" href="ui-v2.css?v=7">
@@ -5093,3 +5172,123 @@ body.redim iframe{pointer-events:none}
 <script src="ui-v3.js?v=9"></script>
 <link rel="stylesheet" href="ui-v4.css?v=10">
 <script src="ui-v4.js?v=10"></script>
+
+<script>
+/* ===== Alerta: clientes que YA ADELANTARON y su pedido no está subido en Unbox System =====
+   La asesora ve los suyos (no se puede cerrar: desaparece sola cuando el pedido se sube/confirma).
+   Supervisora/admin ven todos, los que no tienen asesora en rojo, y pueden asignar o cerrar con nota (devolución, duplicado). */
+(() => {
+  let pendAd = [], idsAvisados = new Set(), ultimoRecordatorio = 0, cargandoAd = false;
+  const esJefaAd = () => ['admin', 'supervisora'].includes(yo?.rol);
+  const hace = (h) => (h >= 48 ? Math.floor(h / 24) + ' días' : h >= 1 ? Math.floor(h) + ' h' : Math.round(h * 60) + ' min');
+  const MOTIVO = {
+    no_subido: ['NO ESTÁ en Unbox System', '#B91C1C'],
+    sin_confirmar: ['En Unbox System, más de 24 h sin confirmar', '#B45309'],
+    adelanto_no_registrado: ['Subido, pero SIN el adelanto en Unbox System', '#C2410C'],
+    cancelado_con_pago: ['Cancelado pero PAGÓ: devolver o reactivar', '#7C3AED'],
+  };
+  function estilos() {
+    if (document.getElementById('ad-css')) return;
+    document.head.insertAdjacentHTML('beforeend', `<style id="ad-css">
+      #ad-bar{position:fixed;left:50%;transform:translateX(-50%);bottom:14px;z-index:60;background:#B91C1C;color:#fff;border-radius:999px;padding:9px 16px;font-weight:700;font-size:13.5px;box-shadow:0 6px 20px rgba(0,0,0,.25);cursor:pointer;display:flex;gap:10px;align-items:center;animation:adlat 1.6s ease-in-out infinite}
+      #ad-bar.hidden{display:none}
+      @keyframes adlat{0%,100%{box-shadow:0 6px 20px rgba(185,28,28,.35)}50%{box-shadow:0 6px 28px rgba(185,28,28,.75)}}
+      .ad-fila{display:flex;gap:10px;align-items:flex-start;justify-content:space-between;border:1px solid var(--borde,#E4E7EC);border-radius:10px;padding:9px 11px;margin-bottom:8px}
+      .ad-fila.sinas{border:2px solid #DC2626;background:#FEF2F2}
+      .ad-tag{display:inline-block;color:#fff;border-radius:999px;padding:1px 8px;font-size:11.5px;font-weight:700}
+    </style>`);
+  }
+  function pintarBarra() {
+    estilos();
+    let b = document.getElementById('ad-bar');
+    if (!b) { document.body.insertAdjacentHTML('beforeend', '<div id="ad-bar" class="hidden" role="alert"></div>'); b = document.getElementById('ad-bar'); b.onclick = verListaAdelantos; }
+    if (!pendAd.length) { b.classList.add('hidden'); return; }
+    const sinAs = pendAd.filter((x) => x.sin_asesora).length, viejos = pendAd.filter((x) => x.horas >= 24).length;
+    b.innerHTML = `💰 ${pendAd.length} cliente${pendAd.length > 1 ? 's' : ''} ya adelantó y su pedido NO está subido${viejos ? ` · ${viejos} con más de 24 h` : ''}${esJefaAd() && sinAs ? ` · ${sinAs} SIN ASESORA` : ''} <u>Ver</u>`;
+    b.classList.remove('hidden');
+  }
+  function avisar(nuevos) {
+    try { sonarAviso(); } catch (e) {}
+    const txt = nuevos.length === 1 ? `${nuevos[0].cliente || 'Un cliente'} pagó ${din(nuevos[0].pagado)} y su pedido no está subido` : `${nuevos.length} clientes pagaron y su pedido no está subido`;
+    try { parpadearTitulo('Pedido pagado sin subir'); } catch (e) {}
+    if (window.Notification && Notification.permission === 'granted') {
+      try { const n = new Notification('💰 Cliente pagó: sube su pedido', { body: txt, tag: 'adelantos', requireInteraction: true }); n.onclick = () => { window.focus(); verListaAdelantos(); }; } catch (e) {}
+    }
+    toast('💰 ' + txt);
+  }
+  async function revisarAdelantos() {
+    if (!yo || cargandoAd || ['cobranza', 'despacho'].includes(yo.rol)) return;
+    cargandoAd = true;
+    try {
+      const { data, error } = await sb.rpc('pedidos_adelanto_pendientes');
+      if (error) return;
+      pendAd = data || [];
+      const nuevos = pendAd.filter((x) => !idsAvisados.has(x.pedido_id));
+      const primeraVez = idsAvisados.size === 0 && !ultimoRecordatorio;
+      pendAd.forEach((x) => idsAvisados.add(x.pedido_id));
+      // Aviso al aparecer uno nuevo y recordatorio cada 30 min mientras haya pendientes
+      if (pendAd.length && (nuevos.length && !primeraVez || Date.now() - ultimoRecordatorio > 30 * 60e3)) { avisar(nuevos.length && !primeraVez ? nuevos : pendAd); ultimoRecordatorio = Date.now(); }
+      pintarBarra();
+      if (sel && $('#banner')) pintarBanner();
+    } finally { cargandoAd = false; }
+  }
+  window.revisarAdelantos = revisarAdelantos;
+  function fila(x) {
+    const [m, color] = MOTIVO[x.motivo] || [x.motivo, '#475467'];
+    const jefa = esJefaAd();
+    const asesoras = (equipo || []).filter((p) => p.activo !== false && ['asesora', 'supervisora'].includes(p.rol));
+    return `<div class="ad-fila ${x.sin_asesora ? 'sinas' : ''}">
+      <div style="min-width:0">
+        <b>${esc(x.cliente || '+' + (x.telefono || ''))}</b> · pedido ${esc(x.numero)}${x.numero_unbox ? ` (Unbox ${esc(x.numero_unbox)})` : ''}<br>
+        <span class="ad-tag" style="background:${color}">${esc(m)}</span>
+        <span style="font-size:12.5px"> Pagó <b>${din(x.pagado)}</b> de ${din(x.total)} · hace <b style="color:${x.horas >= 24 ? '#B91C1C' : 'inherit'}">${hace(Number(x.horas))}</b></span>
+        ${x.posible_duplicado ? '<br><span style="font-size:12px;color:#B45309">⚠ Este cliente tiene otro pedido ya subido: puede ser duplicado</span>' : ''}
+        ${jefa ? `<br><span style="font-size:12.5px">${x.sin_asesora ? '<b style="color:#B91C1C">SIN ASESORA</b>' : 'Asesora: <b>' + esc(x.asesora || '') + '</b>'}</span>` : ''}
+      </div>
+      <div style="display:flex;flex-direction:column;gap:6px;flex:none">
+        ${x.conversacion_id ? `<button class="btn sm ok" data-ad-chat="${esc(x.conversacion_id)}">Abrir chat</button>` : ''}
+        ${jefa ? `<select class="sm" data-ad-asignar="${esc(x.pedido_id)}" data-conv="${esc(x.conversacion_id || '')}"><option value="">Asignar a…</option>${asesoras.map((p) => `<option value="${esc(p.id)}">${esc(p.nombre)}</option>`).join('')}</select>
+        <button class="btn sm" data-ad-cerrar="${esc(x.pedido_id)}">Cerrar con nota</button>` : ''}
+      </div></div>`;
+  }
+  async function verListaAdelantos() {
+    await revisarAdelantos();
+    const jefa = esJefaAd();
+    const orden = [...pendAd].sort((a, b) => (b.sin_asesora - a.sin_asesora) || (b.horas - a.horas));
+    const c = abrirModal(`<h3>💰 Clientes que ya pagaron y su pedido no está subido</h3>
+      <div class="muted" style="font-size:12.5px;margin-bottom:8px">${jefa ? 'Ves los de todo el equipo. Los que no tienen asesora salen en rojo: asígnalos.' : 'Sube o confirma estos pedidos en Unbox System hoy mismo. La alerta se quita sola cuando el pedido queda subido.'}</div>
+      ${orden.length ? orden.map(fila).join('') : '<p>✅ No hay pendientes. ¡Bien!</p>'}
+      <div class="fila" style="justify-content:flex-end"><button class="btn" data-cerrar>Cerrar</button></div>`, true);
+    c.onclick = async (e) => {
+      const ch = e.target.closest('[data-ad-chat]'); if (ch) { cerrarModal(); ir('chats'); abrir(ch.dataset.adChat); return; }
+      const ce = e.target.closest('[data-ad-cerrar]');
+      if (ce) {
+        const nota = prompt('¿Por qué se cierra sin subir el pedido? (ej. se devolvió el adelanto, pedido duplicado, cliente desistió y se reembolsó)');
+        if (!nota) return;
+        const { error } = await sb.rpc('resolver_alerta_adelanto', { p_pedido: ce.dataset.adCerrar, p_nota: nota });
+        toast(error ? error.message : 'Alerta cerrada con nota'); if (!error) verListaAdelantos();
+      }
+    };
+    c.onchange = async (e) => {
+      const s = e.target.closest('[data-ad-asignar]'); if (!s || !s.value) return;
+      const r1 = await sb.from('pedidos').update({ asesora_id: s.value }).eq('id', s.dataset.adAsignar);
+      const r2 = s.dataset.conv ? await sb.from('conversaciones').update({ asignada_a: s.value }).eq('id', s.dataset.conv) : { error: null };
+      toast(r1.error || r2.error ? (r1.error || r2.error).message : 'Asignado: la asesora ya lo ve en su alerta');
+      verListaAdelantos();
+    };
+  }
+  window.verListaAdelantos = verListaAdelantos;
+  // Banner dentro del chat del cliente
+  const _pb = pintarBanner;
+  pintarBanner = function (...a) {
+    _pb.apply(this, a);
+    const x = sel && pendAd.find((p) => p.conversacion_id === sel.id);
+    if (!x || !$('#banner')) return;
+    const [m] = MOTIVO[x.motivo] || [''];
+    $('#banner').insertAdjacentHTML('afterbegin', `<div class="banner" style="background:#B91C1C;color:#fff;text-align:left;font-weight:700">💰 Este cliente YA PAGÓ ${din(x.pagado)} (pedido ${esc(x.numero)}) hace ${hace(Number(x.horas))}: ${esc(m)}. ${x.motivo === 'cancelado_con_pago' ? 'Reactiva el pedido o avisa a la supervisora para devolverle.' : 'Súbelo/confírmalo en Unbox System ahora: el cliente puede pensar que es una estafa.'}</div>`);
+  };
+  // Revisa al entrar y cada 3 minutos
+  const arrancar = () => { if (yo) { revisarAdelantos(); setInterval(revisarAdelantos, 3 * 60e3); } else setTimeout(arrancar, 3000); };
+  arrancar();
+})();
+</script>

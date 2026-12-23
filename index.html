@@ -1439,9 +1439,11 @@ async function guardarAsesoraChat(chat, nueva) {
   }
 }
 async function actualizarConv(cambios) {
-  const { error } = await sb.from('conversaciones').update(cambios).eq('id', sel.id);
+  const conv = sel; if (!conv) return; // el cambio queda en este chat aunque se abra otro mientras se guarda
+  const { error } = await sb.from('conversaciones').update(cambios).eq('id', conv.id);
   if (error) return toast('No se pudo: ' + error.message);
-  Object.assign(sel, cambios); pintarCabecera(); pintarBanner(); recargar();
+  Object.assign(conv, cambios); const enLista = convs.find((x) => x.id === conv.id); if (enLista) Object.assign(enLista, cambios);
+  if (sel?.id === conv.id) { Object.assign(sel, cambios); pintarCabecera(); pintarBanner(); } recargar();
 }
 let ultimoDia = null;
 function cuerpoMensaje(m) {
@@ -4879,7 +4881,8 @@ pintarBanner = function (...a) {
   _pintarBannerA.apply(this, a);
   if (!sel || !$('#banner') || !sel.alerta_asesora) return;
   $('#banner').insertAdjacentHTML('afterbegin', `<div class="banner" style="background:#FEE2E2;color:#B91C1C;justify-content:space-between;text-align:left">🔔 ${esc((sel.alerta_texto || 'El bot pidió ayuda de una asesora').replace(/\. Resumen:.*/, ''))}<button class="btn sm" id="alerta-ok" style="flex:none">Ya lo atiendo</button></div>`);
-  $('#alerta-ok').onclick = async () => { await sb.from('conversaciones').update({ alerta_asesora: null, alerta_texto: null }).eq('id', sel.id); const et = etiquetas.find((e) => e.nombre === '🔔 Atender ya'); if (et) await sb.from('conversacion_etiquetas').delete().eq('conversacion_id', sel.id).eq('etiqueta_id', et.id); sel.alerta_asesora = null; pintarBanner(); recargar(); };
+  const conv = sel; // la alerta se cierra en este chat aunque se abra otro mientras se guarda
+  $('#alerta-ok').onclick = async () => { await sb.from('conversaciones').update({ alerta_asesora: null, alerta_texto: null }).eq('id', conv.id); const et = etiquetas.find((e) => e.nombre === '🔔 Atender ya'); if (et) await sb.from('conversacion_etiquetas').delete().eq('conversacion_id', conv.id).eq('etiqueta_id', et.id); conv.alerta_asesora = null; if (sel?.id === conv.id) { sel.alerta_asesora = null; pintarBanner(); } recargar(); };
 };
 
 // Gasto del bot (Claude) y de WhatsApp (Meta) + alerta de saldo
