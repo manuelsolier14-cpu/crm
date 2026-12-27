@@ -2195,6 +2195,24 @@ function pintarEmbudo() {
 
 // ---------- Ventas del bot ----------
 let vbRango = 'hoy', vbFiltro = 'cerradas';
+// Cierre del bot sin intervención humana (rpc bot_cierres): ninguna asesora escribió antes del cierre. KPIs del rango elegido y tabla día a día.
+async function pintarCierreSolo() {
+  const el = $('#vb-solo'); if (!el) return;
+  const lima = (d) => d.toLocaleDateString('en-CA', { timeZone: 'America/Lima' });
+  const dias = vbRango === 'hoy' ? 1 : Number(vbRango), ver = Math.max(dias, 14);
+  const { data, error } = await sb.rpc('bot_cierres', { p_desde: lima(new Date(Date.now() - (ver - 1) * 864e5)), p_hasta: lima(new Date()) });
+  if (!el.isConnected) return;
+  if (error) { el.innerHTML = `<div class="err">No pude cargar el cierre del bot sin intervención humana: ${esc(error.message)}</div>`; return; }
+  const F = data || [], R = F.slice(0, dias), S = (k) => R.reduce((t, x) => t + Number(x[k] || 0), 0);
+  const pc = (a, b) => b ? Math.round(a / b * 1000) / 10 + '%' : '—';
+  const ce = S('contraentrega'), ad = S('adelanto'), solo = ce + ad, tot = S('cerrados');
+  const k = (t, v, sub, col) => `<div class="card kpi"><div class="k">${t}</div><div class="v" style="${col ? 'color:' + col : ''}">${v}</div><div class="s">${sub}</div></div>`;
+  const barra = (x) => { const w = (n) => x.cerrados ? n / x.cerrados * 100 : 0; return `<div style="display:flex;height:8px;width:110px;border-radius:6px;overflow:hidden;background:var(--bd)"><i style="width:${w(x.contraentrega)}%;background:var(--ok)"></i><i style="width:${w(x.adelanto)}%;background:var(--mo)"></i></div>`; };
+  el.innerHTML = `<div class="card"><h3>Cierre del bot sin intervención humana</h3><p class="muted" style="margin:4px 0 12px;font-size:12.5px">Ventas que el bot cerró sin que ninguna asesora le escribiera antes al cliente. Contraentrega: el cliente confirmó. Adelanto: el cliente mandó su comprobante. Las llamadas no se detectan.</p>
+    <div class="kpis">${k('Cerró el bot solo', solo, pc(solo, tot) + ' de ' + tot + ' ventas cerradas · ' + din(S('contraentrega_monto') + S('adelanto_monto')), 'var(--ok)')}${k('Contraentrega', ce, pc(ce, solo) + ' de lo que cerró solo · ' + din(S('contraentrega_monto')))}${k('Con adelanto', ad, pc(ad, solo) + ' de lo que cerró solo · ' + din(S('adelanto_monto')), 'var(--mo)')}${k('Con asesora', S('asesora'), pc(S('asesora'), tot) + ' de las ventas cerradas')}</div>
+    ${S('por_revisar') ? `<div class="muted" style="margin-top:10px;font-size:12.5px"><b>${S('por_revisar')}</b> de las que cerró solo siguen sin confirmar por la asesora en Unbox System.</div>` : ''}
+    <div class="tabla" style="margin-top:12px"><table><thead><tr><th>Día</th><th>Entraron</th><th>Ventas cerradas</th><th>Contraentrega (bot)</th><th>Adelanto (bot)</th><th>Bot solo</th><th>% bot solo</th><th></th><th>Con asesora</th></tr></thead><tbody>${F.map((x) => { const b = x.contraentrega + x.adelanto; return `<tr><td><b>${new Date(x.dia + 'T12:00').toLocaleDateString('es-PE', { weekday: 'short', day: 'numeric', month: 'short' })}</b></td><td>${x.entraron}</td><td>${x.cerrados}</td><td>${x.contraentrega}</td><td>${x.adelanto}</td><td><b>${b}</b></td><td style="color:var(--ok);font-weight:700">${pc(b, x.cerrados)}</td><td>${barra(x)}</td><td>${x.asesora}</td></tr>`; }).join('')}</tbody></table></div></div>`;
+}
 async function vistaVentasBot() {
   const cont = $('#p-ventasbot'); cont.innerHTML = '<div class="muted">Calculando…</div>';
   const hasta = new Date(); const desde = new Date();
@@ -2228,8 +2246,9 @@ async function vistaVentasBot() {
   const topP = Object.entries(prod).sort((a, b) => b[1].m - a[1].m).slice(0, 8);
   const ETQ = { confirmada: ['✅ Confirmada', 'var(--ok)'], adelanto: ['💳 Adelanto recibido', 'var(--mo)'], abierto: ['⏳ Sin cerrar', 'var(--tx2, #888)'], cancelado: ['✖ Cancelada', 'var(--rd)'] };
   const vis = vbFiltro === 'cerradas' ? cerr : vbFiltro === 'todos' ? P : P.filter((p) => p._e === vbFiltro);
-  cont.innerHTML = `<div class="cab"><div><h2>🤖 Ventas del bot</h2><p>Pedidos que el bot creó y cerró solo: confirmados o con adelanto recibido.</p></div>
+  cont.innerHTML = `<div class="cab"><div><h2>🤖 Ventas del bot</h2><p>Arriba, lo que cerró sin ayuda. Abajo, todos los pedidos que creó el bot, con o sin ayuda de una asesora.</p></div>
       <div class="fila"><select id="vb-r" style="width:auto">${[['hoy', 'Hoy'], ['7', 'Últimos 7 días'], ['15', 'Últimos 15 días'], ['30', 'Últimos 30 días'], ['90', 'Últimos 90 días']].map(([v, t]) => `<option value="${v}" ${v === vbRango ? 'selected' : ''}>${t}</option>`).join('')}</select><button class="btn ico" id="vb-rec" title="Actualizar">${ic('recargar')}</button></div></div>
+    <div id="vb-solo"><div class="card muted">Calculando el cierre sin intervención humana…</div></div>
     <div class="kpis">${k('Ventas cerradas por el bot', cerr.length, din(sum(cerr)), 'var(--ok)')}${k('Confirmadas', conf.length, din(sum(conf)) + ' · Lima o adelanto validado', 'var(--ok)')}${k('Con adelanto por validar', adel.length, din(sum(adel)) + ' · falta que la asesora valide', 'var(--mo)')}${k('Adelantos recibidos', din(cobrado), pagos.length + ' comprobantes')}</div>
     <div class="kpis">${k('Pedidos creados por el bot', P.length, din(sum(P)))}${k('Tasa de cierre', pct(cerr.length, P.length), 'cerrados ÷ pedidos creados')}${k('Chats atendidos por el bot', chats, pct(cerr.length, chats) + ' terminaron en venta')}${k('Sin cerrar', abiertos.length, din(sum(abiertos)) + ' esperando adelanto o confirmación', abiertos.length ? 'var(--rd)' : '')}</div>
     <div class="grid2" style="align-items:start">
@@ -2240,6 +2259,7 @@ async function vistaVentasBot() {
     <div class="card"><div class="entre"><h3>Detalle de pedidos</h3><div class="tabs" id="vb-f">${[['cerradas', 'Cerradas'], ['confirmada', 'Confirmadas'], ['adelanto', 'Adelanto por validar'], ['abierto', 'Sin cerrar'], ['todos', 'Todos']].map(([v, t]) => `<button data-f="${v}" class="${v === vbFiltro ? 'on' : ''}">${t}</button>`).join('')}</div></div>
       ${vis.length ? `<div class="tabla" style="margin-top:10px"><table><thead><tr><th>Pedido</th><th>Cliente</th><th>Productos</th><th>Destino</th><th>Total</th><th>Adelanto</th><th>Estado</th><th>Fecha</th><th></th></tr></thead><tbody>${vis.map((p) => { const g = pagoDe[p.id] || []; const e = ETQ[p._e]; return `<tr><td><b>${esc(p.numero || '')}</b></td><td>${esc(p.contactos?.nombre || '')}<div class="muted" style="font-size:11.5px">${esc(p.contactos?.telefono || '')}</div></td><td style="font-size:12.5px">${((p.productos || [])).map((x) => `${x.cantidad} x ${esc(x.nombre)}`).join('<br>')}</td><td style="font-size:12.5px">${esc([p.provincia, p.departamento].filter(Boolean).join(', '))}${p.tipo_entrega ? `<div class="muted">${esc(p.tipo_entrega)}</div>` : ''}</td><td style="font-weight:700">${din(p.total)}</td><td>${g.length ? din(g.reduce((s, x) => s + Number(x.monto || 0), 0)) + (g.some((x) => x.verificacion === 'revisar') ? ' ⚠️' : ' ✅') : (Number(p.adelanto) ? '<span class="muted">' + din(p.adelanto) + ' pendiente</span>' : '—')}</td><td><span class="chip" style="color:${e[1]}">${e[0]}</span></td><td style="font-size:12px">${new Date(p.created_at).toLocaleString('es-PE', { timeZone: 'America/Lima', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</td><td>${p.conversacion_id ? `<button class="btn" data-abrir="${p.conversacion_id}">Ver chat</button>` : ''}</td></tr>`; }).join('')}</tbody></table></div>` : '<div class="muted" style="margin-top:10px">No hay pedidos en este filtro.</div>'}
     </div>`;
+  pintarCierreSolo();
   $('#vb-r').onchange = (e) => { vbRango = e.target.value; vistaVentasBot(); };
   $('#vb-rec').onclick = vistaVentasBot;
   $$('#vb-f button').forEach((b) => b.onclick = () => { vbFiltro = b.dataset.f; vistaVentasBot(); });
