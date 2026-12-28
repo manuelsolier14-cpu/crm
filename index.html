@@ -5324,7 +5324,7 @@ body.redim iframe{pointer-events:none}
 
 <script>
 /* ===== Alerta: clientes que YA ADELANTARON y su pedido no está subido en Unbox System =====
-   La asesora ve los suyos (no se puede cerrar: desaparece sola cuando el pedido se sube/confirma).
+   La asesora ve los suyos (la ✕ la oculta 30 min; vuelve antes si aparece otro cliente, y desaparece sola cuando el pedido se sube/confirma).
    Supervisora/admin ven todos, los que no tienen asesora en rojo, y pueden asignar o cerrar con nota (devolución, duplicado). */
 (() => {
   let pendAd = [], idsAvisados = new Set(), ultimoRecordatorio = 0, cargandoAd = false;
@@ -5339,21 +5339,34 @@ body.redim iframe{pointer-events:none}
   function estilos() {
     if (document.getElementById('ad-css')) return;
     document.head.insertAdjacentHTML('beforeend', `<style id="ad-css">
-      #ad-bar{position:fixed;left:50%;transform:translateX(-50%);bottom:14px;z-index:60;background:#B91C1C;color:#fff;border-radius:999px;padding:9px 16px;font-weight:700;font-size:13.5px;box-shadow:0 6px 20px rgba(0,0,0,.25);cursor:pointer;display:flex;gap:10px;align-items:center;animation:adlat 1.6s ease-in-out infinite}
+      #ad-bar{flex:none;background:#B91C1C;color:#fff;padding:7px 12px;font-weight:700;font-size:13.5px;display:flex;gap:10px;align-items:center;justify-content:center;animation:adlat 1.6s ease-in-out infinite}
+      #ad-bar .ad-ver{background:none;border:0;color:inherit;font:inherit;cursor:pointer;text-align:left;padding:2px 0}
+      #ad-bar .ad-x{flex:none;background:rgba(255,255,255,.18);border:0;color:#fff;border-radius:8px;width:28px;height:28px;font-size:15px;line-height:1;cursor:pointer}
+      #ad-bar .ad-x:hover{background:rgba(255,255,255,.34)}
       #ad-bar.hidden{display:none}
-      @keyframes adlat{0%,100%{box-shadow:0 6px 20px rgba(185,28,28,.35)}50%{box-shadow:0 6px 28px rgba(185,28,28,.75)}}
+      @keyframes adlat{0%,100%{background:#B91C1C}50%{background:#DC2626}}
       .ad-fila{display:flex;gap:10px;align-items:flex-start;justify-content:space-between;border:1px solid var(--borde,#E4E7EC);border-radius:10px;padding:9px 11px;margin-bottom:8px}
       .ad-fila.sinas{border:2px solid #DC2626;background:#FEF2F2}
       .ad-tag{display:inline-block;color:#fff;border-radius:999px;padding:1px 8px;font-size:11.5px;font-weight:700}
     </style>`);
   }
+  // ✕: se oculta 30 min y vuelve antes si aparece un cliente que no estaba cuando se cerró
+  const CLAVE_OCULTA = 'ad-bar-oculta', OCULTA_MS = 30 * 60e3;
+  let ocultaAd = null;
+  try { ocultaAd = JSON.parse(localStorage.getItem(CLAVE_OCULTA) || 'null'); } catch (e) {}
+  const barraOculta = () => !!ocultaAd && ocultaAd.yo === yo?.id && Date.now() - ocultaAd.t < OCULTA_MS && pendAd.every((x) => (ocultaAd.ids || []).includes(x.pedido_id));
+  function ocultarBarra() {
+    ocultaAd = { t: Date.now(), yo: yo?.id, ids: pendAd.map((x) => x.pedido_id) };
+    try { localStorage.setItem(CLAVE_OCULTA, JSON.stringify(ocultaAd)); } catch (e) {}
+    pintarBarra();
+  }
   function pintarBarra() {
     estilos();
     let b = document.getElementById('ad-bar');
-    if (!b) { document.body.insertAdjacentHTML('beforeend', '<div id="ad-bar" class="hidden" role="alert"></div>'); b = document.getElementById('ad-bar'); b.onclick = verListaAdelantos; }
-    if (!pendAd.length) { b.classList.add('hidden'); return; }
+    if (!b) { (document.getElementById('main') || document.body).insertAdjacentHTML('afterbegin', '<div id="ad-bar" class="hidden" role="alert"></div>'); b = document.getElementById('ad-bar'); b.onclick = (ev) => { if (ev.target.closest('.ad-x')) ocultarBarra(); else if (ev.target.closest('.ad-ver')) verListaAdelantos(); }; }
+    if (!pendAd.length || barraOculta()) { b.classList.add('hidden'); return; }
     const sinAs = pendAd.filter((x) => x.sin_asesora).length, viejos = pendAd.filter((x) => x.horas >= 24).length;
-    b.innerHTML = `💰 ${pendAd.length} cliente${pendAd.length > 1 ? 's' : ''} ya adelantó y su pedido NO está subido${viejos ? ` · ${viejos} con más de 24 h` : ''}${esJefaAd() && sinAs ? ` · ${sinAs} SIN ASESORA` : ''} <u>Ver</u>`;
+    b.innerHTML = `<button type="button" class="ad-ver">💰 ${pendAd.length} cliente${pendAd.length > 1 ? 's' : ''} ya ${pendAd.length > 1 ? 'adelantaron' : 'adelantó'} y su pedido NO está subido${viejos ? ` · ${viejos} con más de 24 h` : ''}${esJefaAd() && sinAs ? ` · ${sinAs} SIN ASESORA` : ''} <u>Ver</u></button><button type="button" class="ad-x" title="Ocultar 30 minutos" aria-label="Ocultar 30 minutos">✕</button>`;
     b.classList.remove('hidden');
   }
   function avisar(nuevos) {
