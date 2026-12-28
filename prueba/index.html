@@ -509,7 +509,7 @@ const canalTagMeta = (c) => c?.canal === 'messenger' || c?.canal === 'instagram'
 async function cargarPaginasMeta() { try { const { data } = await sb.rpc('meta_paginas_nombres'); paginasMeta = Object.fromEntries((data || []).map((x) => [x.page_id, { nombre: x.nombre, ig: x.ig_usuario }])); } catch {} cargarNumerosWA(); }
 // Varios números de WhatsApp: etiqueta de la línea a la que escribió el cliente (el principal no lleva etiqueta)
 let numerosWA = {};
-async function cargarNumerosWA() { try { const { data } = await sb.from('wa_numeros').select('id,telefono,nombre,etiqueta,color,principal,activo,coexistencia,calidad,estado,asesoras').order('created_at'); numerosWA = Object.fromEntries((data || []).map((x) => [x.id, x])); } catch {} }
+async function cargarNumerosWA() { try { const { data } = await sb.from('wa_numeros').select('id,telefono,nombre,etiqueta,color,principal,activo,coexistencia,calidad,estado,asesoras,phone_number_id').order('created_at'); numerosWA = Object.fromEntries((data || []).map((x) => [x.id, x])); } catch {} }
 const numeroTag = (c) => { const n = c?.wa_numero_id && numerosWA[c.wa_numero_id]; if (!n || n.principal) return ''; const col = n.color || '#0FA968'; return `<span class="canal-tag" style="background:${col}1F;color:${col};border:1px solid ${col}55">📱 ${esc(n.etiqueta || n.telefono || 'Otra línea')}</span>`; };
 async function llamar(fn, body) {
   // Los chats de Messenger e Instagram se responden por su propia conexión
@@ -860,9 +860,12 @@ function ventanaRestante(c, ahora = Date.now()) {
   return Number.isFinite(inicio) ? DURACION_VENTANA_WA - (ahora - inicio) : -1;
 }
 function ventanaWhatsAppCerrada(c, ahora = Date.now()) {
-  return esChatWhatsApp(c) && ventanaRestante(c, ahora) <= 0;
+  return esChatWhatsApp(c) && !esLineaQR(c) && ventanaRestante(c, ahora) <= 0;
 }
+// Las líneas por QR directo no tienen la ventana de 24 h de Meta
+function esLineaQR(c) { return !!c?.wa_numero_id && typeof numerosWA !== 'undefined' && String(numerosWA[c.wa_numero_id]?.phone_number_id || '').startsWith('qr-'); }
 function textoVentana(c) {
+  if (esLineaQR(c)) return 'Línea por QR';
   const r = ventanaRestante(c);
   if (r <= 0) return 'Ventana de 24 h cerrada';
   const h = Math.floor(r / 3600e3), m = Math.floor(r % 3600e3 / 60000);
@@ -2196,6 +2199,42 @@ function pintarEmbudo() {
 
 // ---------- Ventas del bot ----------
 let vbRango = 'hoy', vbFiltro = 'cerradas';
+// Porcentaje del bot sobre los pedidos de Shopify que llegan y recuperación de carritos (rpc bot_estadistica). "Solo" = ninguna asesora escribió antes del cierre.
+async function pintarCierreSolo() {
+  const el = $('#vb-solo'); if (!el) return;
+  const lima = (d) => d.toLocaleDateString('en-CA', { timeZone: 'America/Lima' });
+  const dias = vbRango === 'hoy' ? 1 : Number(vbRango), ver = Math.max(dias, 14);
+  const dia = (n) => lima(new Date(Date.now() - n * 864e5));
+  const [{ data, error }, { data: ases, error: errA }] = await Promise.all([sb.rpc('bot_estadistica', { p_desde: dia(ver - 1), p_hasta: dia(0) }), sb.rpc('bot_asesores', { p_desde: dia(dias - 1), p_hasta: dia(0) })]);
+  if (!el.isConnected) return;
+  if (error) { el.innerHTML = `<div class="err">No pude cargar la estadística del bot: ${esc(error.message)}</div>`; return; }
+  const pc = (a, b) => b ? Math.round(a / b * 1000) / 10 + '%' : '—';
+  const suma = (L) => (k) => L.slice(0, dias).reduce((t, x) => t + Number(x[k] || 0), 0);
+  const k = (t, v, sub, col) => `<div class="card kpi"><div class="k">${t}</div><div class="v" style="${col ? 'color:' + col : ''}">${v}</div><div class="s">${sub}</div></div>`;
+  const barra = (...p) => `<div style="display:flex;height:8px;width:110px;border-radius:6px;overflow:hidden;background:var(--bd)">${p.map(([w, c]) => `<i style="width:${w || 0}%;background:${c}"></i>`).join('')}</div>`;
+  const fecha = (d) => `<b>${new Date(d + 'T12:00').toLocaleDateString('es-PE', { weekday: 'short', day: 'numeric', month: 'short' })}</b>`;
+  const tabla = (h, f) => `<div class="tabla" style="margin-top:12px"><table><thead><tr>${h.map((x) => `<th>${x}</th>`).join('')}</tr></thead><tbody>${f}</tbody></table></div>`;
+  const nota = (t) => `<p class="muted" style="margin:4px 0 12px;font-size:12.5px">${t}</p>`;
+  const H = data?.shopify || [], C = data?.carritos || [], S = suma(H), K = suma(C);
+  const ll = S('llegaron'), ce = S('contraentrega'), ad = S('adelanto'), solo = ce + ad;
+  const ca = K('contactados'), rb = K('bot_solo'), ra = K('con_asesora');
+  const PA = (ases || []).filter((x) => x.llegaron), CA = (ases || []).filter((x) => x.carritos).sort((x, y) => y.carritos - x.carritos);
+  const corto = (n) => `<b title="${esc(n)}" style="white-space:nowrap">${esc(String(n).toLowerCase().replace(/(^|\s)\S/g, (l) => l.toUpperCase()).split(/\s+/).slice(0, 2).join(' '))}</b>`;
+  const conTotal = (L, f) => { if (!L.length) return '<tr><td colspan="12" class="muted">Sin datos en estas fechas.</td></tr>'; const t = { nombre: 'Total' }; Object.keys(L[0]).forEach((q) => { if (q !== 'nombre' && q !== 'asesora') t[q] = L.reduce((z, x) => z + Number(x[q] || 0), 0); }); return L.map((x) => f(x, false)).join('') + f(t, true); };
+  const filaAs = (L) => conTotal(L, (x, t) => { const b = x.contraentrega + x.adelanto, v = b + x.propias; return `<tr${t ? ' style="font-weight:700"' : ''}><td>${corto(x.nombre)}</td><td>${x.llegaron}</td><td>${x.contraentrega}</td><td>${x.adelanto}</td><td style="color:var(--ok);font-weight:700">${pc(b, x.llegaron)}</td><td>${x.propias}</td><td>${pc(x.propias, x.llegaron)}</td><td><b>${pc(v, x.llegaron)}</b></td><td>${pc(b, v)}</td><td>${din(x.bot_monto)}</td><td>${x.sin_cerrar}</td></tr>`; });
+  const filaCa = (L) => conTotal(L, (x, t) => `<tr${t ? ' style="font-weight:700"' : ''}><td>${corto(x.nombre)}</td><td>${x.carritos}</td><td>${x.contactados}</td><td>${x.respondieron}</td><td>${x.carr_bot}</td><td>${x.carr_asesora}</td><td style="color:var(--ok);font-weight:700">${pc(x.carr_bot + x.carr_asesora, x.contactados)}</td><td>${din(x.carr_monto)}</td></tr>`);
+  el.innerHTML = `<div class="card"><h3>Pedidos de Shopify que cerró el bot solo</h3>${nota('De cada pedido de Shopify que llegó ese día, cuántos cerró el bot sin que ninguna asesora le escribiera antes al cliente. No incluye carritos abandonados ni pedidos manuales. Los últimos días pueden subir mientras se siguen cerrando pedidos.')}
+    <div class="kpis">${k('Cerró el bot solo', pc(solo, ll), solo + ' de ' + ll + ' pedidos de Shopify · ' + din(S('contraentrega_monto') + S('adelanto_monto')), 'var(--ok)')}${k('Contraentrega', ce, pc(ce, ll) + ' de los que llegaron · ' + din(S('contraentrega_monto')))}${k('Con adelanto', ad, pc(ad, ll) + ' de los que llegaron · ' + din(S('adelanto_monto')), 'var(--mo)')}${k('Cerró con asesora', S('asesora'), pc(S('asesora'), ll) + ' de los que llegaron')}${k('Sin cerrar', S('sin_cerrar'), pc(S('sin_cerrar'), ll) + ' de los que llegaron')}</div>
+    ${S('por_revisar') ? `<div class="muted" style="margin-top:10px;font-size:12.5px"><b>${S('por_revisar')}</b> de los que cerró solo siguen sin confirmar por la asesora en Unbox System.</div>` : ''}
+    ${tabla(['Día', 'Llegaron', 'Contraentrega (bot)', 'Adelanto (bot)', 'Bot solo', '% bot solo', '', 'Con asesora', 'Sin cerrar'], H.map((x) => { const b = x.contraentrega + x.adelanto; return `<tr><td>${fecha(x.dia)}</td><td>${x.llegaron}</td><td>${x.contraentrega}</td><td>${x.adelanto}</td><td><b>${b}</b></td><td style="color:var(--ok);font-weight:700">${pc(b, x.llegaron)}</td><td>${barra([x.contraentrega / x.llegaron * 100, 'var(--ok)'], [x.adelanto / x.llegaron * 100, 'var(--mo)'])}</td><td>${x.asesora}</td><td>${x.sin_cerrar}</td></tr>`; }).join(''))}</div>
+  <div class="card"><h3>Carritos abandonados que recuperó el bot</h3>${nota('El bot escribe a los 15 minutos, de 8 a. m. a 9 p. m. Recuperado: compró hasta 7 días después del mensaje. Si Meta no entrega el mensaje, lo reintenta una vez al día siguiente.')}
+    <div class="kpis">${k('Recuperados', rb + ra, pc(rb + ra, ca) + ' de los contactados · ' + din(K('bot_solo_monto') + K('con_asesora_monto')), 'var(--ok)')}${k('Cerró el bot solo', rb, din(K('bot_solo_monto')))}${k('Los terminó una asesora', ra, din(K('con_asesora_monto')) + ' · el bot escribió primero')}${k('Contactados por el bot', ca, 'de ' + K('carritos') + ' carritos sin compra')}${k('Respondieron', K('respondieron'), pc(K('respondieron'), K('entregados')) + ' de los ' + K('entregados') + ' que recibieron el mensaje')}</div>
+    ${tabla(['Día', 'Carritos', 'Contactados', 'Recibieron', 'Respondieron', 'Bot solo', 'Con asesora', '% recuperado', 'Monto'], C.map((x) => `<tr><td>${fecha(x.dia)}</td><td>${x.carritos}</td><td>${x.contactados}</td><td>${x.entregados}</td><td>${x.respondieron}</td><td><b>${x.bot_solo}</b></td><td>${x.con_asesora}</td><td style="color:var(--ok);font-weight:700">${pc(x.bot_solo + x.con_asesora, x.contactados)}</td><td>${din(Number(x.bot_solo_monto) + Number(x.con_asesora_monto))}</td></tr>`).join(''))}</div>
+  <div class="card"><h3>Cuánto ayuda el bot a cada asesor</h3>${nota('Pedidos de Shopify asignados a cada asesor en las fechas elegidas arriba. Cada venta cuenta una sola vez: o la cerró el bot solo o la cerró el asesor. "% total" es su confirmación completa (bot más asesor). "Ayuda del bot" es qué parte de sus ventas cerró el bot sin que él escribiera.')}
+    ${errA ? `<div class="err">No pude cargar los asesores: ${esc(errA.message)}</div>` : tabla(['Asesor', 'Pedidos', 'Contra. bot', 'Adel. bot', '% bot', 'Cerró asesor', '% asesor', '% total', 'Ayuda del bot', 'Monto bot', 'Sin cerrar'], filaAs(PA))}</div>
+  <div class="card"><h3>Carritos abandonados por asesor</h3>${nota('Carritos asignados a cada asesor en las fechas elegidas. El bot escribe primero; se cuenta quién terminó la venta.')}
+    ${errA ? '' : tabla(['Asesor', 'Carritos', 'Contactó el bot', 'Respondieron', 'Cerró el bot solo', 'Cerró el asesor', '% recuperado', 'Monto recuperado'], filaCa(CA))}</div>`;
+}
 async function vistaVentasBot() {
   const cont = $('#p-ventasbot'); cont.innerHTML = '<div class="muted">Calculando…</div>';
   const hasta = new Date(); const desde = new Date();
@@ -2229,8 +2268,9 @@ async function vistaVentasBot() {
   const topP = Object.entries(prod).sort((a, b) => b[1].m - a[1].m).slice(0, 8);
   const ETQ = { confirmada: ['✅ Confirmada', 'var(--ok)'], adelanto: ['💳 Adelanto recibido', 'var(--mo)'], abierto: ['⏳ Sin cerrar', 'var(--tx2, #888)'], cancelado: ['✖ Cancelada', 'var(--rd)'] };
   const vis = vbFiltro === 'cerradas' ? cerr : vbFiltro === 'todos' ? P : P.filter((p) => p._e === vbFiltro);
-  cont.innerHTML = `<div class="cab"><div><h2>🤖 Ventas del bot</h2><p>Pedidos que el bot creó y cerró solo: confirmados o con adelanto recibido.</p></div>
+  cont.innerHTML = `<div class="cab"><div><h2>🤖 Ventas del bot</h2><p>Arriba, lo que cerró sin ayuda y los carritos recuperados. Abajo, todos los pedidos que creó el bot, con o sin ayuda de una asesora.</p></div>
       <div class="fila"><select id="vb-r" style="width:auto">${[['hoy', 'Hoy'], ['7', 'Últimos 7 días'], ['15', 'Últimos 15 días'], ['30', 'Últimos 30 días'], ['90', 'Últimos 90 días']].map(([v, t]) => `<option value="${v}" ${v === vbRango ? 'selected' : ''}>${t}</option>`).join('')}</select><button class="btn ico" id="vb-rec" title="Actualizar">${ic('recargar')}</button></div></div>
+    <div id="vb-solo" style="display:grid;gap:12px;grid-template-columns:minmax(0,1fr)"><div class="card muted">Calculando la estadística del bot…</div></div>
     <div class="kpis">${k('Ventas cerradas por el bot', cerr.length, din(sum(cerr)), 'var(--ok)')}${k('Confirmadas', conf.length, din(sum(conf)) + ' · Lima o adelanto validado', 'var(--ok)')}${k('Con adelanto por validar', adel.length, din(sum(adel)) + ' · falta que la asesora valide', 'var(--mo)')}${k('Adelantos recibidos', din(cobrado), pagos.length + ' comprobantes')}</div>
     <div class="kpis">${k('Pedidos creados por el bot', P.length, din(sum(P)))}${k('Tasa de cierre', pct(cerr.length, P.length), 'cerrados ÷ pedidos creados')}${k('Chats atendidos por el bot', chats, pct(cerr.length, chats) + ' terminaron en venta')}${k('Sin cerrar', abiertos.length, din(sum(abiertos)) + ' esperando adelanto o confirmación', abiertos.length ? 'var(--rd)' : '')}</div>
     <div class="grid2" style="align-items:start">
@@ -2241,6 +2281,7 @@ async function vistaVentasBot() {
     <div class="card"><div class="entre"><h3>Detalle de pedidos</h3><div class="tabs" id="vb-f">${[['cerradas', 'Cerradas'], ['confirmada', 'Confirmadas'], ['adelanto', 'Adelanto por validar'], ['abierto', 'Sin cerrar'], ['todos', 'Todos']].map(([v, t]) => `<button data-f="${v}" class="${v === vbFiltro ? 'on' : ''}">${t}</button>`).join('')}</div></div>
       ${vis.length ? `<div class="tabla" style="margin-top:10px"><table><thead><tr><th>Pedido</th><th>Cliente</th><th>Productos</th><th>Destino</th><th>Total</th><th>Adelanto</th><th>Estado</th><th>Fecha</th><th></th></tr></thead><tbody>${vis.map((p) => { const g = pagoDe[p.id] || []; const e = ETQ[p._e]; return `<tr><td><b>${esc(p.numero || '')}</b></td><td>${esc(p.contactos?.nombre || '')}<div class="muted" style="font-size:11.5px">${esc(p.contactos?.telefono || '')}</div></td><td style="font-size:12.5px">${((p.productos || [])).map((x) => `${x.cantidad} x ${esc(x.nombre)}`).join('<br>')}</td><td style="font-size:12.5px">${esc([p.provincia, p.departamento].filter(Boolean).join(', '))}${p.tipo_entrega ? `<div class="muted">${esc(p.tipo_entrega)}</div>` : ''}</td><td style="font-weight:700">${din(p.total)}</td><td>${g.length ? din(g.reduce((s, x) => s + Number(x.monto || 0), 0)) + (g.some((x) => x.verificacion === 'revisar') ? ' ⚠️' : ' ✅') : (Number(p.adelanto) ? '<span class="muted">' + din(p.adelanto) + ' pendiente</span>' : '—')}</td><td><span class="chip" style="color:${e[1]}">${e[0]}</span></td><td style="font-size:12px">${new Date(p.created_at).toLocaleString('es-PE', { timeZone: 'America/Lima', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</td><td>${p.conversacion_id ? `<button class="btn" data-abrir="${p.conversacion_id}">Ver chat</button>` : ''}</td></tr>`; }).join('')}</tbody></table></div>` : '<div class="muted" style="margin-top:10px">No hay pedidos en este filtro.</div>'}
     </div>`;
+  pintarCierreSolo();
   $('#vb-r').onchange = (e) => { vbRango = e.target.value; vistaVentasBot(); };
   $('#vb-rec').onclick = vistaVentasBot;
   $$('#vb-f button').forEach((b) => b.onclick = () => { vbFiltro = b.dataset.f; vistaVentasBot(); });
@@ -2520,9 +2561,28 @@ async function vistaComentarios() {
 }
 
 /* ======================= CONEXIONES ======================= */
+// Shopify: conectado si entró un pedido o carrito en los últimos 3 días. Facebook e Instagram: páginas activas y suscritas.
+function estadoConexiones(x, paginas, pedido, carrito, ahora = Date.now()) {
+  const ult = Math.max(0, ...[pedido, carrito].filter(Boolean).map((d) => new Date(d).getTime()));
+  const vivas = (paginas || []).filter((p) => p.activo && p.suscrita);
+  const ig = vivas.filter((p) => p.ig_id);
+  return {
+    shopify: { ok: !!x?.shopify?.webhook_listo || (ult > 0 && ahora - ult < 3 * 864e5), ultimo: ult || null },
+    facebook: { ok: vivas.length > 0, n: vivas.length },
+    instagram: { ok: ig.length > 0, cuentas: ig.map((p) => '@' + (p.ig_usuario || p.nombre)) },
+  };
+}
 async function vistaConexiones() {
   const cont = $('#p-conexiones'); cont.innerHTML = '<div class="muted">Revisando conexiones…</div>';
   let x = {}; try { x = await llamar('shopify', { accion: 'conexiones' }); } catch (e) { toast(e.message); }
+  // El estado sale de lo que de verdad está llegando al CRM, no de llaves antiguas del servidor
+  const nada = { data: null };
+  const [mp, up, uc] = await Promise.all([
+    sb.rpc('meta_paginas_lista'),
+    sb.from('erp_pedidos').select('creado').eq('canal', 'shopify').order('creado', { ascending: false }).limit(1),
+    sb.from('carritos').select('created_at').order('created_at', { ascending: false }).limit(1),
+  ].map((q) => Promise.resolve(q).catch(() => nada)));
+  const con = estadoConexiones(x, mp.data, up.data?.[0]?.creado, uc.data?.[0]?.created_at);
   const estado = (ok, txt) => `<span class="chip" style="${ok ? 'color:var(--ok);border-color:#16A34A55;background:var(--ok2)' : ''}"><span class="punto" style="background:${ok ? 'var(--ok)' : 'var(--mu)'}"></span>${txt || (ok ? 'Conectado' : 'Sin conectar')}</span>`;
   const tarjeta = (icono, titulo, sub, desc, est, accion) => `<div class="card"><div class="fila"><div style="width:42px;height:42px;border-radius:12px;background:var(--p3);display:flex;align-items:center;justify-content:center;font-size:22px">${icono}</div><div><b>${titulo}</b><div class="muted" style="font-size:11px;text-transform:uppercase;letter-spacing:.05em">${sub}</div></div></div><div class="muted" style="font-size:13px;flex:1">${desc}</div><div class="entre">${est}${accion || ''}</div></div>`;
   const w = x.whatsapp || {};
@@ -2533,10 +2593,10 @@ async function vistaConexiones() {
     <div class="card col" style="gap:10px" id="cx-meta"><div class="muted">Cargando páginas…</div></div>
     <h3>Integraciones</h3>
     <div class="conx">
-      ${tarjeta('🛍️', 'Shopify', 'Pedidos y productos', `Tienda: ${esc(x.shopify?.dominio || '—')}<br>${x.shopify?.ultima_sincronizacion ? 'Productos actualizados ' + horaLarga(x.shopify.ultima_sincronizacion) : 'Productos sin traer'}`, estado(x.shopify?.webhook_listo, x.shopify?.webhook_listo ? 'Recibe pedidos' : 'Falta webhook'), `<button class="btn sm" data-ir="confirmacion">Administrar</button>`)}
+      ${tarjeta('🛍️', 'Shopify', 'Pedidos y productos', `Tienda: ${esc(x.shopify?.dominio || '—')}<br>${x.shopify?.ultima_sincronizacion ? 'Productos actualizados ' + horaLarga(x.shopify.ultima_sincronizacion) : 'Productos sin traer'}${con.shopify.ultimo ? '<br>Último pedido o carrito recibido: ' + horaLarga(con.shopify.ultimo) : ''}`, estado(con.shopify.ok, con.shopify.ok ? 'Conectado' : 'Sin pedidos en 3 días'), `<button class="btn sm" data-ir="confirmacion">Administrar</button>`)}
       ${tarjeta('🤖', 'Claude (IA)', 'Cerebro del bot', 'El bot vendedor, las sugerencias y la lectura de comprobantes.', estado(x.ia?.conectada))}
-      ${tarjeta('📸', 'Instagram', 'Comentarios y mensajes', 'Responde comentarios y manda DM con palabras clave.', estado(x.instagram?.conectado))}
-      ${tarjeta('📘', 'Facebook', 'Página y comentarios', 'Responde y oculta comentarios de tu página y tus anuncios.', estado(x.facebook?.conectado))}
+      ${tarjeta('📸', 'Instagram', 'Comentarios y mensajes', `Responde comentarios y manda DM con palabras clave.${con.instagram.ok ? '<br>' + esc(con.instagram.cuentas.join(' · ')) : ''}`, estado(con.instagram.ok))}
+      ${tarjeta('📘', 'Facebook', 'Página y comentarios', `Responde y oculta comentarios de tu página y tus anuncios.${con.facebook.ok ? `<br>${con.facebook.n} página${con.facebook.n === 1 ? '' : 's'} conectada${con.facebook.n === 1 ? '' : 's'}` : ''}`, estado(con.facebook.ok))}
       ${tarjeta('📦', 'Unbox System', 'ERP · pedidos, envíos y cobranza', 'Los pedidos del ERP llegan solos cada 3 minutos; cada venta confirmada aquí se crea o confirma en el ERP con su asesora. Cobranza se llena desde el ERP.', estado(true))}
       ${tarjeta('🎵', 'TikTok', 'Mensajes y comentarios', 'Requiere aprobación de TikTok para desarrolladores.', estado(false, 'Muy pronto'))}
     </div>`;
@@ -3932,16 +3992,17 @@ async function pintarNumerosWA(w) {
   const ases = equipo.filter((p) => p.activo && p.rol === 'asesora').sort((a, b) => String(a.nombre).localeCompare(String(b.nombre)));
   const chip = (t, col) => `<span class="chip" style="color:${col};border-color:${col}55;background:${col}14">${t}</span>`;
   caja.innerHTML = L.map((n) => `<div class="card col" style="gap:8px;border-left:5px solid ${esc(n.color || '#0FA968')}">
-      <div class="fila" style="gap:10px"><div style="width:42px;height:42px;border-radius:12px;background:var(--p3);display:flex;align-items:center;justify-content:center;font-size:22px">${n.coexistencia ? '🔳' : '🟢'}</div>
+      <div class="fila" style="gap:10px"><div style="width:42px;height:42px;border-radius:12px;background:var(--p3);display:flex;align-items:center;justify-content:center;font-size:22px">${String(n.phone_number_id || '').startsWith('qr-') ? '📱' : n.coexistencia ? '🔳' : '🟢'}</div>
         <div style="min-width:0"><b>${esc(n.etiqueta || n.nombre || 'WhatsApp')}</b><div class="muted" style="font-size:12px">${esc(n.telefono || '')}${n.nombre && n.etiqueta ? ' · ' + esc(n.nombre) : ''}</div></div></div>
-      <div class="fila" style="gap:6px;flex-wrap:wrap">${n.principal ? chip('⭐ Principal', '#0FA968') : ''}${n.coexistencia ? chip('WhatsApp Business por QR', '#2563EB') : chip('API oficial', '#475467')}${n.activo ? chip('Activo', '#16A34A') : chip('Apagado', '#B42318')}${n.calidad ? chip('Calidad ' + esc(n.calidad), n.calidad === 'GREEN' ? '#16A34A' : '#D97706') : ''}</div>
+      <div class="fila" style="gap:6px;flex-wrap:wrap">${n.principal ? chip('⭐ Principal', '#0FA968') : ''}${String(n.phone_number_id || '').startsWith('qr-') ? chip('QR directo', '#7C3AED') + (n.estado === 'DISCONNECTED' ? chip('Desconectado', '#B42318') : '') : n.coexistencia ? chip('WhatsApp Business por QR (Meta)', '#2563EB') : chip('API oficial', '#475467')}${n.activo ? chip('Activo', '#16A34A') : chip('Apagado', '#B42318')}${n.calidad ? chip('Calidad ' + esc(n.calidad), n.calidad === 'GREEN' ? '#16A34A' : '#D97706') : ''}</div>
       ${!n.principal && jefa ? `<div class="col" style="gap:6px"><div style="font-size:12.5px;font-weight:700">👩 Quién atiende esta línea hoy <span class="muted" style="font-weight:400">${(n.asesoras || []).length ? '(solo ellas ven estos chats)' : '(nadie fijo: se reparte entre todas)'}</span></div>
         <div class="fila" style="gap:6px;flex-wrap:wrap">${ases.map((a) => { const on = (n.asesoras || []).includes(a.id); return `<button type="button" class="btn sm" data-wa-as="${n.id}" data-as="${a.id}" style="${on ? `background:${esc(n.color || '#7C3AED')};color:#fff;border-color:transparent` : ''}">${on ? '✓ ' : ''}${esc(String(a.nombre).split(' ')[0])}</button>`; }).join('')}</div></div>` : ''}
       ${admin ? `<div class="fila" style="justify-content:flex-end"><button class="btn sm" data-wa-ed="${n.id}">Editar</button></div>` : ''}</div>`).join('')
     + `<div class="card col" style="gap:10px"><div class="fila" style="gap:10px"><div style="width:42px;height:42px;border-radius:12px;background:var(--p3);display:flex;align-items:center;justify-content:center;font-size:22px">➕</div><div><b>Agregar WhatsApp</b><div class="muted" style="font-size:11px;text-transform:uppercase;letter-spacing:.05em">Otra línea</div></div></div>
       <div class="muted" style="font-size:12.5px">Todos los chats llegan a la misma bandeja con la etiqueta de su línea y se responden desde ese número. El bot atiende en todas.</div>
       ${admin ? `<button class="btn pri" id="wa-con-api">📲 Conectar número (API oficial)</button>
-      <button class="btn" id="wa-con-qr">🔳 Conectar WhatsApp Business por QR</button>
+      <button class="btn" id="wa-con-qrd">📱 Conectar WhatsApp por QR (directo)</button>
+      <button class="btn" id="wa-con-qr">🔳 WhatsApp Business por QR con Meta (coexistencia)</button>
       <button class="btn sm" id="wa-sync">🔄 Buscar números de mi cuenta</button>` : '<div class="muted" style="font-size:12px">Solo un administrador puede agregar números.</div>'}</div>`;
   $$('[data-wa-ed]', caja).forEach((b) => b.onclick = () => editarNumeroWA(numerosWA[b.dataset.waEd]));
   $$('[data-wa-as]', caja).forEach((b) => b.onclick = async () => {
@@ -3955,6 +4016,7 @@ async function pintarNumerosWA(w) {
   const api = $('#wa-con-api'), qr = $('#wa-con-qr'), sy = $('#wa-sync');
   if (api) api.onclick = () => conectarWA(false);
   if (qr) qr.onclick = () => conectarWA(true);
+  const qrd = $('#wa-con-qrd'); if (qrd) qrd.onclick = () => conectarQRDirecto();
   if (sy) sy.onclick = async () => { sy.disabled = true; try { const r = await llamar('wa-conectar', { accion: 'sincronizar' }); toast(`✓ ${(r.numeros || []).length} número(s) encontrados`); } catch (e) { toast(e.message); } pintarNumerosWA(); };
 }
 function editarNumeroWA(n) {
@@ -3965,7 +4027,15 @@ function editarNumeroWA(n) {
     <label>Color<input id="wn-co" type="color" value="${esc(n.color || '#0FA968')}" style="height:42px;padding:4px"></label>
     <label class="fila" style="flex-direction:row;gap:8px"><input type="checkbox" id="wn-ac" ${n.activo ? 'checked' : ''}>Línea activa</label>
     ${n.principal ? '<div class="muted" style="font-size:12px">⭐ Es la línea principal: desde aquí salen los mensajes automáticos a clientes nuevos.</div>' : '<label class="fila" style="flex-direction:row;gap:8px"><input type="checkbox" id="wn-pr">Hacerla la línea principal</label>'}
+    ${String(n.phone_number_id || '').startsWith('qr-') ? '<button type="button" class="btn sm" id="wn-qrd" style="align-self:flex-start;color:#B42318">⛔ Desconectar esta línea QR</button>' : ''}
     <div class="fila" style="justify-content:flex-end"><button class="btn" data-cerrar>Cancelar</button><button class="btn pri" id="wn-ok">Guardar</button></div>`);
+  const bq = $('#wn-qrd', c);
+  if (bq) bq.onclick = async () => {
+    if (!confirmarSimple(bq, '¿Seguro? Toca otra vez para desconectar')) return;
+    const { error } = await sb.from('wa_qr_lineas').update({ pedido: 'desconectar' }).eq('numero_id', n.id).neq('estado', 'cerrado');
+    if (error) return toast(error.message);
+    cerrarModal(); toast('Desconectando la línea…'); setTimeout(() => pintarNumerosWA(), 6000);
+  };
   $('#wn-tt', c).onclick = () => { $('#wn-et', c).value = 'TikTok'; $('#wn-co', c).value = '#7C3AED'; };
   $('#wn-ok', c).onclick = async () => {
     try {
@@ -3982,6 +4052,73 @@ function cargarSDKFacebook() {
     sc.onerror = () => rej(new Error('No se pudo abrir la ventana de Meta (revisa bloqueadores de anuncios)'));
     document.body.appendChild(sc);
   });
+}
+// Pide confirmación con un segundo toque (sin ventanas del navegador)
+function confirmarSimple(boton, texto) {
+  if (boton.dataset.ok === '1') return true;
+  boton.dataset.ok = '1'; const antes = boton.textContent; boton.textContent = texto;
+  setTimeout(() => { boton.dataset.ok = ''; boton.textContent = antes; }, 4000);
+  return false;
+}
+function cargarQRLib() {
+  return new Promise((res, rej) => {
+    if (window.qrcode) return res();
+    const sc = document.createElement('script'); sc.src = 'vendor/qrcode-generator.js';
+    sc.onload = () => res(); sc.onerror = () => rej(new Error('No se pudo cargar el generador de QR'));
+    document.body.appendChild(sc);
+  });
+}
+// WhatsApp por QR directo (sesión tipo WhatsApp Web en el servidor wa-qr)
+async function conectarQRDirecto() {
+  try { await cargarQRLib(); } catch (e) { return toast(e.message); }
+  const c = abrirModal(`<div class="entre"><h3>📱 Conectar WhatsApp por QR</h3><button class="btn ico sm" data-cerrar>✕</button></div>
+    <label>Nombre de la línea (lo ven las asesoras en cada chat)<input id="qd-nom" placeholder="Ej.: Tienda 2, Postventa"></label>
+    <div class="muted" style="font-size:12px">Funciona con WhatsApp normal o WhatsApp Business. El número sigue funcionando en tu celular. Las plantillas de Meta no se usan en esta línea.</div>
+    <div id="qd-caja" class="col" style="align-items:center;gap:10px"></div>
+    <div class="fila" style="justify-content:flex-end"><button class="btn" data-cerrar>Cerrar</button><button class="btn pri" id="qd-ok">Generar código QR</button></div>`);
+  let id = null, vivo = true, desde = 0, ultimoQR = '';
+  const caja = $('#qd-caja', c), ok = $('#qd-ok', c);
+  const obs = new MutationObserver(() => { if (!document.body.contains(c)) { vivo = false; obs.disconnect(); } });
+  obs.observe(document.body, { childList: true, subtree: true });
+  const pintar = (html) => { caja.innerHTML = html; };
+  async function vigilar() {
+    if (!vivo || !id) return;
+    const { data: l } = await sb.from('wa_qr_lineas').select('estado,qr,error,telefono').eq('id', id).maybeSingle();
+    if (!vivo) return;
+    if (l?.estado === 'conectado') {
+      pintar(`<div style="font-size:40px">✅</div><b>${esc(l.telefono || 'Número')} conectado</b><div class="muted" style="font-size:12px">Ya puedes recibir y responder sus chats desde la bandeja.</div>`);
+      ok.textContent = 'Listo'; ok.disabled = false; ok.onclick = cerrarModal;
+      pintarNumerosWA(); return;
+    }
+    if (l?.error && l.estado !== 'esperando_qr') {
+      pintar(`<div style="color:#B42318;text-align:center">⚠️ ${esc(l.error)}</div>`);
+      ok.disabled = false; ok.textContent = 'Intentar otra vez'; return;
+    }
+    if (l?.estado === 'esperando_qr' && l.qr) {
+      if (l.qr !== ultimoQR) {
+        ultimoQR = l.qr;
+        const q = qrcode(0, 'M'); q.addData(l.qr); q.make();
+        pintar(`<div style="background:#fff;padding:12px;border-radius:12px">${q.createSvgTag(6, 0)}</div>
+          <ol style="font-size:13px;margin:0;padding-left:18px;line-height:1.6"><li>Abre WhatsApp en el celular del número.</li><li>Toca <b>⋮</b> (o Configuración) → <b>Dispositivos vinculados</b>.</li><li>Toca <b>Vincular un dispositivo</b> y escanea este código.</li></ol>
+          <div class="muted" style="font-size:11.5px">El código se renueva solo. Si no lo escaneas en 3 minutos se cancela.</div>`);
+      }
+    } else if (Date.now() - desde > 25000) {
+      pintar('<div style="color:#B42318;text-align:center">⚠️ El servidor de QR no responde. Todavía no está encendido o se detuvo: avísale a Claude.</div>');
+    } else pintar('<div class="muted">Preparando el código QR…</div>');
+    setTimeout(vigilar, 2000);
+  }
+  ok.onclick = async () => {
+    ok.disabled = true; ok.textContent = 'Esperando…'; desde = Date.now(); ultimoQR = '';
+    pintar('<div class="muted">Preparando el código QR…</div>');
+    const nombre = $('#qd-nom', c).value.trim() || null;
+    if (id) await sb.from('wa_qr_lineas').update({ pedido: 'conectar', error: null, estado: 'pendiente' }).eq('id', id);
+    else {
+      const { data, error } = await sb.from('wa_qr_lineas').insert({ nombre, pedido: 'conectar' }).select('id').single();
+      if (error) { ok.disabled = false; ok.textContent = 'Generar código QR'; return toast(error.message); }
+      id = data.id;
+    }
+    vigilar();
+  };
 }
 async function conectarWA(porQR) {
   if (!WA_CONFIG_ID) return toast('El botón todavía se está configurando en Meta. Pídeselo a Claude.');
@@ -4018,7 +4155,14 @@ vistaConexiones = async function (...a) {
     const tit = card.querySelector('b')?.textContent?.trim(); const k = Object.keys(INTEG).find((x) => INTEG[x].t === tit); if (!k) return;
     const fila = card.querySelector('.entre:last-child') || card.lastElementChild; const it = I[k] || {};
     const conf = it.estado === 'configurado';
-    const chip = fila.querySelector('.chip'); if (chip && conf) { chip.innerHTML = '<span class="punto" style="background:var(--am)"></span>Listo para activar'; chip.style.color = 'var(--am)'; }
+    const chip = fila.querySelector('.chip');
+    if (k !== 'tiktok') { // Facebook e Instagram se conectan y administran en «Messenger e Instagram», aquí mismo
+      const ok = chip?.textContent.trim() === 'Conectado';
+      fila.insertAdjacentHTML('beforeend', `<button class="btn sm ${ok ? '' : 'pri'}" data-ver-meta>${ok ? 'Administrar' : 'Conectar'}</button>`);
+      fila.querySelector('[data-ver-meta]').onclick = () => { $('#cx-meta')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); };
+      return;
+    }
+    if (chip && conf) { chip.innerHTML = '<span class="punto" style="background:var(--am)"></span>Listo para activar'; chip.style.color = 'var(--am)'; }
     fila.insertAdjacentHTML('beforeend', `<button class="btn sm ${conf ? '' : 'pri'}" data-integ="${k}">${k === 'tiktok' ? 'Avisarme' : conf ? 'Editar' : 'Conectar'}</button>`);
   });
   $$('[data-integ]').forEach((b) => b.onclick = () => modalInteg(b.dataset.integ, I[b.dataset.integ] || {}));

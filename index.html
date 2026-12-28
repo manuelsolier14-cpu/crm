@@ -859,9 +859,12 @@ function ventanaRestante(c, ahora = Date.now()) {
   return Number.isFinite(inicio) ? DURACION_VENTANA_WA - (ahora - inicio) : -1;
 }
 function ventanaWhatsAppCerrada(c, ahora = Date.now()) {
-  return esChatWhatsApp(c) && ventanaRestante(c, ahora) <= 0;
+  return esChatWhatsApp(c) && !esLineaQR(c) && ventanaRestante(c, ahora) <= 0;
 }
+// Las líneas por QR directo no tienen la ventana de 24 h de Meta
+function esLineaQR(c) { return !!c?.wa_numero_id && typeof numerosWA !== 'undefined' && String(numerosWA[c.wa_numero_id]?.phone_number_id || '').startsWith('qr-'); }
 function textoVentana(c) {
+  if (esLineaQR(c)) return 'Línea por QR';
   const r = ventanaRestante(c);
   if (r <= 0) return 'Ventana de 24 h cerrada';
   const h = Math.floor(r / 3600e3), m = Math.floor(r % 3600e3 / 60000);
@@ -2557,9 +2560,28 @@ async function vistaComentarios() {
 }
 
 /* ======================= CONEXIONES ======================= */
+// Shopify: conectado si entró un pedido o carrito en los últimos 3 días. Facebook e Instagram: páginas activas y suscritas.
+function estadoConexiones(x, paginas, pedido, carrito, ahora = Date.now()) {
+  const ult = Math.max(0, ...[pedido, carrito].filter(Boolean).map((d) => new Date(d).getTime()));
+  const vivas = (paginas || []).filter((p) => p.activo && p.suscrita);
+  const ig = vivas.filter((p) => p.ig_id);
+  return {
+    shopify: { ok: !!x?.shopify?.webhook_listo || (ult > 0 && ahora - ult < 3 * 864e5), ultimo: ult || null },
+    facebook: { ok: vivas.length > 0, n: vivas.length },
+    instagram: { ok: ig.length > 0, cuentas: ig.map((p) => '@' + (p.ig_usuario || p.nombre)) },
+  };
+}
 async function vistaConexiones() {
   const cont = $('#p-conexiones'); cont.innerHTML = '<div class="muted">Revisando conexiones…</div>';
   let x = {}; try { x = await llamar('shopify', { accion: 'conexiones' }); } catch (e) { toast(e.message); }
+  // El estado sale de lo que de verdad está llegando al CRM, no de llaves antiguas del servidor
+  const nada = { data: null };
+  const [mp, up, uc] = await Promise.all([
+    sb.rpc('meta_paginas_lista'),
+    sb.from('erp_pedidos').select('creado').eq('canal', 'shopify').order('creado', { ascending: false }).limit(1),
+    sb.from('carritos').select('created_at').order('created_at', { ascending: false }).limit(1),
+  ].map((q) => Promise.resolve(q).catch(() => nada)));
+  const con = estadoConexiones(x, mp.data, up.data?.[0]?.creado, uc.data?.[0]?.created_at);
   const estado = (ok, txt) => `<span class="chip" style="${ok ? 'color:var(--ok);border-color:#16A34A55;background:var(--ok2)' : ''}"><span class="punto" style="background:${ok ? 'var(--ok)' : 'var(--mu)'}"></span>${txt || (ok ? 'Conectado' : 'Sin conectar')}</span>`;
   const tarjeta = (icono, titulo, sub, desc, est, accion) => `<div class="card"><div class="fila"><div style="width:42px;height:42px;border-radius:12px;background:var(--p3);display:flex;align-items:center;justify-content:center;font-size:22px">${icono}</div><div><b>${titulo}</b><div class="muted" style="font-size:11px;text-transform:uppercase;letter-spacing:.05em">${sub}</div></div></div><div class="muted" style="font-size:13px;flex:1">${desc}</div><div class="entre">${est}${accion || ''}</div></div>`;
   const w = x.whatsapp || {};
@@ -2570,10 +2592,10 @@ async function vistaConexiones() {
     <div class="card col" style="gap:10px" id="cx-meta"><div class="muted">Cargando páginas…</div></div>
     <h3>Integraciones</h3>
     <div class="conx">
-      ${tarjeta('🛍️', 'Shopify', 'Pedidos y productos', `Tienda: ${esc(x.shopify?.dominio || '—')}<br>${x.shopify?.ultima_sincronizacion ? 'Productos actualizados ' + horaLarga(x.shopify.ultima_sincronizacion) : 'Productos sin traer'}`, estado(x.shopify?.webhook_listo, x.shopify?.webhook_listo ? 'Recibe pedidos' : 'Falta webhook'), `<button class="btn sm" data-ir="confirmacion">Administrar</button>`)}
+      ${tarjeta('🛍️', 'Shopify', 'Pedidos y productos', `Tienda: ${esc(x.shopify?.dominio || '—')}<br>${x.shopify?.ultima_sincronizacion ? 'Productos actualizados ' + horaLarga(x.shopify.ultima_sincronizacion) : 'Productos sin traer'}${con.shopify.ultimo ? '<br>Último pedido o carrito recibido: ' + horaLarga(con.shopify.ultimo) : ''}`, estado(con.shopify.ok, con.shopify.ok ? 'Conectado' : 'Sin pedidos en 3 días'), `<button class="btn sm" data-ir="confirmacion">Administrar</button>`)}
       ${tarjeta('🤖', 'Claude (IA)', 'Cerebro del bot', 'El bot vendedor, las sugerencias y la lectura de comprobantes.', estado(x.ia?.conectada))}
-      ${tarjeta('📸', 'Instagram', 'Comentarios y mensajes', 'Responde comentarios y manda DM con palabras clave.', estado(x.instagram?.conectado))}
-      ${tarjeta('📘', 'Facebook', 'Página y comentarios', 'Responde y oculta comentarios de tu página y tus anuncios.', estado(x.facebook?.conectado))}
+      ${tarjeta('📸', 'Instagram', 'Comentarios y mensajes', `Responde comentarios y manda DM con palabras clave.${con.instagram.ok ? '<br>' + esc(con.instagram.cuentas.join(' · ')) : ''}`, estado(con.instagram.ok))}
+      ${tarjeta('📘', 'Facebook', 'Página y comentarios', `Responde y oculta comentarios de tu página y tus anuncios.${con.facebook.ok ? `<br>${con.facebook.n} página${con.facebook.n === 1 ? '' : 's'} conectada${con.facebook.n === 1 ? '' : 's'}` : ''}`, estado(con.facebook.ok))}
       ${tarjeta('📦', 'Unbox System', 'ERP · pedidos, envíos y cobranza', 'Los pedidos del ERP llegan solos cada 3 minutos; cada venta confirmada aquí se crea o confirma en el ERP con su asesora. Cobranza se llena desde el ERP.', estado(true))}
       ${tarjeta('🎵', 'TikTok', 'Mensajes y comentarios', 'Requiere aprobación de TikTok para desarrolladores.', estado(false, 'Muy pronto'))}
     </div>`;
@@ -4080,7 +4102,7 @@ async function conectarQRDirecto() {
           <div class="muted" style="font-size:11.5px">El código se renueva solo. Si no lo escaneas en 3 minutos se cancela.</div>`);
       }
     } else if (Date.now() - desde > 25000) {
-      pintar('<div style="color:#B42318;text-align:center">⚠️ El servidor de QR no responde. Revisa que el servicio wa-qr esté encendido en Railway.</div>');
+      pintar('<div style="color:#B42318;text-align:center">⚠️ El servidor de QR no responde. Todavía no está encendido o se detuvo: avísale a Claude.</div>');
     } else pintar('<div class="muted">Preparando el código QR…</div>');
     setTimeout(vigilar, 2000);
   }
@@ -4132,7 +4154,14 @@ vistaConexiones = async function (...a) {
     const tit = card.querySelector('b')?.textContent?.trim(); const k = Object.keys(INTEG).find((x) => INTEG[x].t === tit); if (!k) return;
     const fila = card.querySelector('.entre:last-child') || card.lastElementChild; const it = I[k] || {};
     const conf = it.estado === 'configurado';
-    const chip = fila.querySelector('.chip'); if (chip && conf) { chip.innerHTML = '<span class="punto" style="background:var(--am)"></span>Listo para activar'; chip.style.color = 'var(--am)'; }
+    const chip = fila.querySelector('.chip');
+    if (k !== 'tiktok') { // Facebook e Instagram se conectan y administran en «Messenger e Instagram», aquí mismo
+      const ok = chip?.textContent.trim() === 'Conectado';
+      fila.insertAdjacentHTML('beforeend', `<button class="btn sm ${ok ? '' : 'pri'}" data-ver-meta>${ok ? 'Administrar' : 'Conectar'}</button>`);
+      fila.querySelector('[data-ver-meta]').onclick = () => { $('#cx-meta')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); };
+      return;
+    }
+    if (chip && conf) { chip.innerHTML = '<span class="punto" style="background:var(--am)"></span>Listo para activar'; chip.style.color = 'var(--am)'; }
     fila.insertAdjacentHTML('beforeend', `<button class="btn sm ${conf ? '' : 'pri'}" data-integ="${k}">${k === 'tiktok' ? 'Avisarme' : conf ? 'Editar' : 'Conectar'}</button>`);
   });
   $$('[data-integ]').forEach((b) => b.onclick = () => modalInteg(b.dataset.integ, I[b.dataset.integ] || {}));
