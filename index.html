@@ -4119,25 +4119,31 @@ async function conectarQRDirecto() {
     vigilar();
   };
 }
+// Meta devuelve la cuenta y, según el tipo de registro, puede NO devolver el número (WhatsApp Business por QR)
+function datosRegistroMeta(d) {
+  const x = d.data || {};
+  return { ...x, evento: d.event, waba_id: x.waba_id || x.messaging_account_ids?.[0] || null, enCelular: d.event === 'FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING' || x.is_on_biz_app === true };
+}
 async function conectarWA(porQR) {
   if (!WA_CONFIG_ID) return toast('El botón todavía se está configurando en Meta. Pídeselo a Claude.');
   try { await cargarSDKFacebook(); } catch (e) { return toast(e.message); }
   let sesion = null;
   const oyente = (ev) => {
     try { if (!/(^|\.)facebook\.com$/.test(new URL(ev.origin).hostname)) return; } catch { return; }
-    try { const d = typeof ev.data === 'string' ? JSON.parse(ev.data) : ev.data; if (d?.type === 'WA_EMBEDDED_SIGNUP') sesion = { evento: d.event, ...(d.data || {}) }; } catch { /* */ }
+    try { const d = typeof ev.data === 'string' ? JSON.parse(ev.data) : ev.data; if (d?.type === 'WA_EMBEDDED_SIGNUP') sesion = datosRegistroMeta(d); } catch { /* */ }
   };
   window.addEventListener('message', oyente);
   FB.login((resp) => {
     (async () => {
       const code = resp?.authResponse?.code;
-      for (let i = 0; i < 15 && !(sesion?.phone_number_id) && code; i++) await new Promise((r) => setTimeout(r, 200));
+      for (let i = 0; i < 15 && !(sesion?.waba_id) && code; i++) await new Promise((r) => setTimeout(r, 200));
       window.removeEventListener('message', oyente);
       if (!code) return toast(sesion?.evento === 'CANCEL' ? 'Se canceló la conexión' : 'No se completó la conexión con Meta');
-      if (!sesion?.phone_number_id || !sesion?.waba_id) return toast('Meta no devolvió el número elegido. Intenta de nuevo.');
+      const coex = porQR || !!sesion?.enCelular;
+      if (!sesion?.waba_id || (!coex && !sesion?.phone_number_id)) return toast('Meta no devolvió el número elegido. Intenta de nuevo.');
       toast('Conectando el número…');
       try {
-        const r = await llamar('wa-conectar', { accion: 'conectar', code, waba_id: sesion.waba_id, phone_number_id: sesion.phone_number_id, coexistencia: porQR });
+        const r = await llamar('wa-conectar', { accion: 'conectar', code, waba_id: sesion.waba_id, phone_number_id: sesion.phone_number_id || null, coexistencia: coex });
         toast(`✓ ${r.numero?.telefono || 'Número'} conectado al CRM`);
         if (r.pin) abrirModal(`<div class="entre"><h3>✓ Número conectado</h3><button class="btn ico sm" data-cerrar>✕</button></div><div>Guarda este PIN de seguridad de WhatsApp para esta línea: <b style="font-size:20px">${esc(r.pin)}</b></div><div class="fila" style="justify-content:flex-end"><button class="btn pri" data-cerrar>Listo</button></div>`);
       } catch (e) { toast(e.message); }
